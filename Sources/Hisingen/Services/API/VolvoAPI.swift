@@ -152,7 +152,6 @@ actor VolvoAPI {
     /// results if a reset interleaved (same rationale as the Polestar epoch guard).
     var sessionEpoch = 0
     var vehicleDetailsCache: [String: VolvoVehicleDetailsDTO] = [:]
-    var capabilityCache: [String: (value: VolvoEnergyCapabilitiesDTO, expiresAt: Date)] = [:]
     var optionalTelemetryCache: [String: CapabilityCacheEntry] = [:]
     /// In-flight optional telemetry tasks keyed by `"\(vin)|\(key)"` so concurrent reads
     /// coalesce onto one HTTP request instead of re-entering the actor and firing duplicates.
@@ -194,6 +193,8 @@ actor VolvoAPI {
     /// locally instead of drawing an HTTP 429, which Volvo can escalate to a longer lockout.
     static let minCommandInterval: TimeInterval = 6
     var nextCommandDispatchAt: Date?
+    /// In-actor 429 cooldown so sibling `async let` requests short-circuit instead of compounding a lockout.
+    var rateLimitedUntil: Date?
 
     @MainActor
     init(keychain: KeychainStore = .app, imageCache: CarImageCache = CarImageCache.shared) {
@@ -245,21 +246,6 @@ actor VolvoAPI {
     var isConfigured: Bool {
         !(clientID?.isEmpty ?? true) && !(clientSecret?.isEmpty ?? true) && !(vccApiKey?.isEmpty ?? true)
     }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     func dispatchCommand(_ command: RemoteCommand, vin: String, accessToken: String) async throws -> RemoteCommandResult {
         // The endpoint name and the names the car advertises come from one table, so the
@@ -637,6 +623,13 @@ actor VolvoAPI {
     }
 
     private func authenticatedGET(_ path: String, scope: VehicleLogScope) async throws -> (Data, HTTPURLResponse) {
+        if let until = rateLimitedUntil {
+            let remaining = until.timeIntervalSinceNow
+            if remaining > 0 {
+                throw VolvoError.rateLimited(retryAfter: remaining)
+            }
+            rateLimitedUntil = nil
+        }
         try await refreshTokenIfNeeded()
         guard var token = accessToken, let vccApiKey else {
             throw VolvoError.authenticationRequired(.expiredSession)
@@ -647,6 +640,15 @@ actor VolvoAPI {
             request.setValue(vccApiKey, forHTTPHeaderField: "vcc-api-key")
             request.setValue("Hisingen/\(Self.appVersion)", forHTTPHeaderField: "User-Agent")
             let (data, response) = try await perform(request, operation: path, scope: scope)
+            if response.statusCode == 429 {
+                let retryAfter = ServiceResponseClassifier.retryAfter(from: response)
+                let cooldown = max(5, min(retryAfter ?? 60, 3_600))
+                let deadline = Date().addingTimeInterval(cooldown)
+                if rateLimitedUntil.map({ deadline > $0 }) ?? true {
+                    rateLimitedUntil = deadline
+                }
+                throw VolvoError.rateLimited(retryAfter: retryAfter)
+            }
             if response.statusCode == 401 {
                 let bodyString = String(data: data, encoding: .utf8) ?? ""
                 if bodyString.localizedCaseInsensitiveContains("VCC-API-KEY") || bodyString.localizedCaseInsensitiveContains("API-KEY") {
@@ -729,6 +731,7 @@ actor VolvoAPI {
         if !bypassCache,
            let cached = optionalTelemetryCache[backoffKey], cached.expiresAt > Date(),
            let value = cached.value as? Value { return value }
+        let epoch = sessionEpoch
         let flight: (id: UUID, task: Task<any Sendable, Error>)
         let coalesced: Bool
         if !bypassCache, let existing = optionalTelemetryFlights[backoffKey] {
@@ -749,6 +752,7 @@ actor VolvoAPI {
             if !bypassCache, optionalTelemetryFlights[backoffKey]?.id == flight.id {
                 optionalTelemetryFlights.removeValue(forKey: backoffKey)
             }
+            guard epoch == sessionEpoch else { throw CancellationError() }
             guard let value = raw as? Value else { return nil }
             let ttl = Self.optionalTelemetryTTL(for: key)
             if ttl > 0 {
@@ -768,7 +772,7 @@ actor VolvoAPI {
             case .permanent:
                 logger.info("Optional Volvo endpoint restricted: \(key, privacy: .public)")
             case .transient:
-                logger.warning("Optional Volvo endpoint unavailable: \(key, privacy: .public) – \(String(describing: error), privacy: .public)")
+                logger.warning("Optional Volvo endpoint unavailable: \(key, privacy: .public) – \(DiagnosticRedaction.describe(error), privacy: .public)")
             }
             return nil
         }
@@ -812,7 +816,7 @@ actor VolvoAPI {
         switch key {
         // `commands` left this list with the command-list age rule in `advertisedCommandList`:
         // it gates controls, so it is refreshed on its own shorter window instead of this TTL.
-        case "voc-subscription":
+        case "voc-subscription", "energy-capabilities":
             return 60 * 60
         case "odometer", "statistics", "fuel", "location", "brakes":
             return 15 * 60
@@ -856,7 +860,7 @@ actor VolvoAPI {
         configuration.timeoutIntervalForRequest = 20
         configuration.timeoutIntervalForResource = 30
         configuration.waitsForConnectivity = false
-        return URLSession(configuration: configuration)
+        return URLSession(configuration: configuration, delegate: CredentialRedirectGuard(), delegateQueue: nil)
     }
 
     private static var appVersion: String {

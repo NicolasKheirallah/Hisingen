@@ -37,6 +37,7 @@ public sealed class SecurityTests
     }
 
     [TestMethod]
+    [OSCondition(OperatingSystems.Windows)]
     public void DpapiStoreRoundTripsAndPurgesAcrossScopes()
     {
         var directory = Path.Combine(Path.GetTempPath(), $"hisingen-dpapi-{Guid.NewGuid():N}");
@@ -66,6 +67,7 @@ public sealed class SecurityTests
     }
 
     [TestMethod]
+    [OSCondition(OperatingSystems.Windows)]
     public void DpapiScopesCannotCollideOnTheUnderscoreSeparator()
     {
         var directory = Path.Combine(Path.GetTempPath(), $"hisingen-dpapi-{Guid.NewGuid():N}");

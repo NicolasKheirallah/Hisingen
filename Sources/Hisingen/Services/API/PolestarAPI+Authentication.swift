@@ -78,7 +78,7 @@ extension PolestarAPI {
         } catch {
             // A locked or unreadable Keychain does not mean "never authorized": the token may be
             // there, so report storage trouble instead of sending the user back to Settings.
-            logger.error("Polestar command token could not be read from Keychain: \(DiagnosticRedaction.redact(String(describing: error)), privacy: .public)")
+            logger.error("Polestar command token could not be read from Keychain: \(DiagnosticRedaction.describe(error), privacy: .public)")
             return .storageFailure
         }
         guard let refresh = stored, !refresh.isEmpty else { return .notAuthorized }
@@ -139,7 +139,7 @@ extension PolestarAPI {
         } catch {
             // Transient: offline, 5xx, rate limit, decode. The authorization is probably
             // still good – keep the stored refresh token and let a later command retry.
-            logger.warning("Polestar command-token refresh failed transiently: \(DiagnosticRedaction.redact(String(describing: error)), privacy: .public)")
+            logger.warning("Polestar command-token refresh failed transiently: \(DiagnosticRedaction.describe(error), privacy: .public)")
             return .unavailable
         }
     }
@@ -214,7 +214,7 @@ extension PolestarAPI {
     func clearCommandAuthorization() {
         invalidateCommandAuthorization()
         do { try keychain.deleteCommandSessionToken() } catch {
-            logger.error("Polestar command token could not be deleted from Keychain: \(DiagnosticRedaction.redact(String(describing: error)), privacy: .public)")
+            logger.error("Polestar command token could not be deleted from Keychain: \(DiagnosticRedaction.describe(error), privacy: .public)")
         }
     }
 
@@ -273,7 +273,7 @@ extension PolestarAPI {
         } catch {
             // Not fatal to the web session: `commandClientAuthorization` reads the Keychain again when a
             // remote command needs it, and reports the failure then.
-            logger.error("Polestar command token could not be read during restore: \(DiagnosticRedaction.redact(String(describing: error)), privacy: .public)")
+            logger.error("Polestar command token could not be read during restore: \(DiagnosticRedaction.describe(error), privacy: .public)")
         }
         try await discoverOIDCConfiguration()
         try requireSession(epoch)
@@ -321,27 +321,34 @@ extension PolestarAPI {
             do { try delete() } catch { storageError = storageError ?? error }
         }
         // Local state is gone before the first suspension. Revocation owns a separate
-        // transport and never touches a session that starts while the server responds.
+        // transport and never touches a session that starts while the server responds. Nobody
+        // waits for it: the next account cannot take the slots until sign-out returns.
         await grpc.invalidateDiscoveredHost()
         if let endpoint {
-            let revocationSession = URLSession(configuration: revocationConfiguration)
-            defer { revocationSession.invalidateAndCancel() }
-            for (clientID, token) in tokens {
-                guard let token else { continue }
-                var request = URLRequest(url: endpoint)
-                request.timeoutInterval = 10
-                request.httpMethod = "POST"
-                request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-                request.httpBody = Self.formBody([
-                    "client_id": clientID, "token": token, "token_type_hint": "refresh_token"
-                ])
-                _ = try? await HTTPExchange.data(
-                    for: request, using: revocationSession, limit: 64_000,
-                    operation: "session revocation", provider: .polestar,
-                    scope: .account, diagnosticLog: diagnosticLog)
-            }
+            Task { await Self.revoke(tokens, at: endpoint, configuration: revocationConfiguration, diagnosticLog: diagnosticLog) }
         }
         if let storageError { throw storageError }
+    }
+
+    private static func revoke(_ tokens: [(clientID: String, token: String?)], at endpoint: URL,
+                               configuration: URLSessionConfiguration, diagnosticLog: APIDiagnosticLogStore) async {
+        let revocationSession = URLSession(
+            configuration: configuration, delegate: CredentialRedirectGuard(), delegateQueue: nil)
+        defer { revocationSession.invalidateAndCancel() }
+        for (clientID, token) in tokens {
+            guard let token else { continue }
+            var request = URLRequest(url: endpoint)
+            request.timeoutInterval = 10
+            request.httpMethod = "POST"
+            request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+            request.httpBody = Self.formBody([
+                "client_id": clientID, "token": token, "token_type_hint": "refresh_token"
+            ])
+            _ = try? await HTTPExchange.data(
+                for: request, using: revocationSession, limit: 64_000,
+                operation: "session revocation", provider: .polestar,
+                scope: .account, diagnosticLog: diagnosticLog)
+        }
     }
 
     func cancelAuthorization(state: String?) {

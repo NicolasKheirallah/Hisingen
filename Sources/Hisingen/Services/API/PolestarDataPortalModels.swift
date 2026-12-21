@@ -260,9 +260,7 @@ extension PolestarBatteryDTO {
             return .unknown
         }()
 
-        let breakdown: EnergyBreakdownSnapshot? = {
-            let whSource = energyConsumptionWhSinceCharge ?? energyConsumptionWhAutomatic ?? energyConsumptionWhManual
-            let pctSource = energyConsumptionPercentageSinceCharge ?? energyConsumptionPercentageAutomatic ?? energyConsumptionPercentageManual
+        func period(_ whSource: PolestarEnergyBreakdownDTO?, _ pctSource: PolestarEnergyBreakdownDTO?) -> EnergyBreakdownSnapshot? {
             guard whSource != nil || pctSource != nil else { return nil }
             return EnergyBreakdownSnapshot(
                 driving: EnergyBreakdownItem(wattHours: whSource?.driving, percentage: pctSource?.driving),
@@ -270,7 +268,12 @@ extension PolestarBatteryDTO {
                 battery: EnergyBreakdownItem(wattHours: whSource?.battery, percentage: pctSource?.battery),
                 other: EnergyBreakdownItem(wattHours: whSource?.other, percentage: pctSource?.other)
             )
-        }()
+        }
+        let periods = EnergyBreakdownByPeriod(
+            manualTrip: period(energyConsumptionWhManual, energyConsumptionPercentageManual),
+            automaticTrip: period(energyConsumptionWhAutomatic, energyConsumptionPercentageAutomatic),
+            sinceCharge: period(energyConsumptionWhSinceCharge, energyConsumptionPercentageSinceCharge)
+        )
 
         let diag = BatteryDiagnostics(
             timeToTargetMinutes: nil,
@@ -286,7 +289,8 @@ extension PolestarBatteryDTO {
             energyUsedSinceChargeWh: totalEnergyConsumptionWhSinceCharge,
             energyUsedManualTripWh: totalEnergyConsumptionWh,
             energyUsedAutomaticTripWh: totalEnergyConsumptionWhAutomatic,
-            energyBreakdown: breakdown,
+            energyBreakdown: periods.sinceCharge ?? periods.automaticTrip ?? periods.manualTrip,
+            energyBreakdownByPeriod: periods.hasData ? periods : nil,
             powerLimitKw: dischargeInfo?.powerLimit,
             energyAvailableKwh: dischargeInfo?.energyAvailable
         )

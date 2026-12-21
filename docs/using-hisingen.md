@@ -153,6 +153,16 @@ signed out and asks you to sign in again even when notifications are off.
 
 Notification behaviour can be configured in Settings.
 
+**Alerts on your phone** are optional. Under **Settings → Notifications**, choose one:
+
+* **ntfy.** Pick a topic name that is hard to guess, because anyone who knows it can read the
+  alerts, and subscribe to it in the ntfy app. You can use your own server and an access token.
+* **Home Assistant.** Uses the connection from Home Charging and the companion app's action, such
+  as `notify.mobile_app_my_phone`.
+
+Hisingen sends the same text as the banner, so Private Notification Banners applies to both. The
+Mac has to be awake to send it.
+
 ## Reports
 
 In **Log**, press **⌘F** or select the magnifying glass to search the current period.
@@ -293,6 +303,14 @@ for the next event, and checks again after sleep or a calendar change. The clima
 the same capability and feature checks as the manual control. It runs without the device-owner
 prompt so it can start while you are away from the Mac.
 
+### Battery, cable and price triggers
+
+Settings → Automations can run a command when the battery falls below or reaches a level, the
+cable is plugged in or out, or the electricity price crosses a value. Each runs once when the
+reading changes to what you chose, and Hisingen checks only while it is running and the Mac is awake.
+Schedules, places and these triggers can also run a saved routine. A routine with a step that
+needs your approval is refused.
+
 ### Reminders
 
 The cards that report a service inspection warning, tyre-pressure warnings, or a battery at
@@ -330,6 +348,7 @@ App Intents. The actions are:
 | --- | --- |
 | Status | Get Vehicle Battery, Get Vehicle Status, Get Garage Status, Get Charging Status, Get Recent Trip Summary, Get Energy Breakdown, Get Tire Pressures, Where Is My Car, Refresh Vehicle Data |
 | Charging | Set Charge Target, Set Charging Current, Charge Now, Resume Charging Schedule |
+| Home charging | Get Electricity Price, Get Cheapest Charging Window, Get Home Charger Status, Start Home Charger, Pause Home Charger |
 | Climate | Start Cabin Climate, Stop Cabin Climate, Start Cabin Pre-Cleaning, Stop Cabin Pre-Cleaning, Start Engine, Stop Engine |
 | Security | Lock Vehicle, Unlock Vehicle (authenticated), Flash Vehicle Lights, Honk and Flash Vehicle |
 
@@ -556,6 +575,16 @@ for credentials.
   position produces no track, and a trip with one recorded end keeps that single point. The menu
   also offers a **Full Backup (JSON)**, and Settings can export your settings (see
   [Make it yours](#make-it-yours)).
+* **Mileage log.** The Log tab's export menu makes a CSV with one row per business trip: dates,
+  places, reason, distance, odometer readings and the amount at your rate. **Add Trip** records a
+  drive Hisingen missed, and **Details** adds places and a reason to one it found. Addresses are
+  looked up with Apple only when you ask. Check what your tax authority requires before you file.
+* **Polestar Journey Log.** **Import Journey Log…** reads the CSV the in-car app exports. Imported
+  trips replace the parts of detected trips they cover. The importer has not been tried on a real
+  export yet, so check the totals before you accept.
+* **Automatic backup.** Choose a folder under **Settings → Backup** and Hisingen copies the
+  database there every week. It keeps the last four copies and one a month for a year. The copies
+  include vehicle identifiers and saved places, and erasing history does not remove them.
 * **Vehicle report.** The report menu on the Car tab offers **Copy Vehicle Report**, which
   puts the whole report on the clipboard, and **Share Vehicle Report…**, which shares it as a
   PDF through the share sheet. Both follow Screenshot Privacy: with privacy on, the VIN is

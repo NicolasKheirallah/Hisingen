@@ -116,6 +116,9 @@ final class HomeChargingModel: ObservableObject {
     @Published private(set) var gridTariff: GridTariff = .none
     private var consumptionCache: (homeID: String, from: Date, fetchedAt: Date, hours: [TibberConsumptionHour])?
     private var productionCache: (homeID: String, from: Date, fetchedAt: Date, hours: [TibberProductionHour])?
+    /// The last answer about household demand, kept even when there was none: the planner asks every
+    /// minute, and a service that is down should not be asked that often.
+    var plannerPeaks: (rule: MonthlyDemandPeaks.Rule, askedAt: Date, peaks: MonthlyDemandPeaks?)?
     @Published private(set) var lastNexBlueImport: HomeSessionSync.ImportReceipt?
     /// Bumped whenever a sync changed history, so the charging card reloads its sessions.
     @Published private(set) var historyRevision = 0
@@ -134,7 +137,7 @@ final class HomeChargingModel: ObservableObject {
     /// the house the Perific meter would, and the production a grid meter cannot see.
     let tibberLive: TibberLiveModel
 
-    private let preferences: PreferencesStore
+    let preferences: PreferencesStore
     let database: VehicleDatabase
     let dependencies: Dependencies
     private(set) var store: HomeChargingStore
@@ -142,7 +145,18 @@ final class HomeChargingModel: ObservableObject {
 
     private(set) var table: [String: HAEntityState] = [:]
     var client: HomeAssistantClient?
-    private var directProvider: (any DirectChargerProvider)?
+    private var directProvider: (any DirectChargerProvider)? {
+        didSet {
+            let provider = directProvider as? EaseeProvider
+            if provider?.session !== houseMeter.easee?.session { houseMeter.easee = provider }
+        }
+    }
+    private var easeeValues: [Int: String] = [:]
+    private var easeeReadAt = Date.distantPast
+    private var easeeChanges: [Int: Date] = [:]
+    private var easeeStreaming = false
+    private var secondaryDirectProviders: [String: any DirectChargerProvider] = [:]
+    private let historyWriteQueue = DispatchQueue(label: "io.kheirallah.hisingen.home-charging.history", qos: .utility)
     private var socket: HomeAssistantSocket?
     private var loopTask: Task<Void, Never>?
     private var eventTask: Task<Void, Never>?
@@ -169,6 +183,8 @@ final class HomeChargingModel: ObservableObject {
     private var lastSyncAt: Date?
     private var syncInFlight = false
     private let nexBlueRefreshQueue = SerialAsyncQueue()
+    private let easeeGrantQueue = SerialAsyncQueue()
+    private var unsavedEaseeLogin: (replacing: VendorLogin, login: VendorLogin)?
     private var timerWriteInFlight = false
     private var pairingRevision = 0
     private var wakeObserver: (any NSObjectProtocol)?
@@ -264,6 +280,7 @@ final class HomeChargingModel: ObservableObject {
         secondaryPollTask?.cancel(); secondaryPollTask = nil
         loopTask?.cancel(); loopTask = nil
         eventTask?.cancel(); eventTask = nil
+        easeeStreaming = false
         clockTask?.cancel(); clockTask = nil
         pollSleeper?.cancel(); pollSleeper = nil
         syncTask?.cancel(); syncTask = nil
@@ -271,6 +288,7 @@ final class HomeChargingModel: ObservableObject {
         socket = nil
         client = nil
         directProvider = nil
+        secondaryDirectProviders.removeAll()
         if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
         wakeObserver = nil
         if let sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver) }
@@ -287,10 +305,26 @@ final class HomeChargingModel: ObservableObject {
         invalidateLiveSessionPrices()
         loopTask?.cancel(); loopTask = nil
         eventTask?.cancel(); eventTask = nil
+        easeeStreaming = false
         pollSleeper?.cancel(); pollSleeper = nil
         if let socket { Task { await socket.close() } }
         socket = nil
         launchLoop()
+        launchSecondaryPolls()
+    }
+
+    /// Nothing reads the clock, the sockets or the other chargers while the Mac sleeps.
+    /// `refreshNow()` relaunches all of it when the Mac wakes.
+    func suspendForSleep() {
+        generation &+= 1
+        clockTask?.cancel(); clockTask = nil
+        loopTask?.cancel(); loopTask = nil
+        eventTask?.cancel(); eventTask = nil
+        easeeStreaming = false
+        pollSleeper?.cancel(); pollSleeper = nil
+        secondaryPollTask?.cancel(); secondaryPollTask = nil
+        if let socket { Task { await socket.close() } }
+        socket = nil
     }
 
     private func installWakeObserver() {
@@ -300,14 +334,10 @@ final class HomeChargingModel: ObservableObject {
         ) { [weak self] _ in
             Task { @MainActor in self?.refreshNow() }
         }
-        // Nothing reads the clock while the Mac sleeps, and the wake handler above relaunches it.
         sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in
-                self?.clockTask?.cancel()
-                self?.clockTask = nil
-            }
+            Task { @MainActor in self?.suspendForSleep() }
         }
     }
 
@@ -354,7 +384,9 @@ final class HomeChargingModel: ObservableObject {
                 await loadComponentInfo()
                 try await poll(generation: current) {
                     try await refreshStates(client: client, pairing: pairing)
+                    guard current == generation, !Task.isCancelled else { return }
                     link = .live
+                    if socket == nil && !command.isPending { await openSocket(pairing: pairing, generation: current) }
                 }
             } catch HomeAssistantError.unauthorized {
                 link = .unauthorized
@@ -379,7 +411,15 @@ final class HomeChargingModel: ObservableObject {
     private func poll(generation current: Int, read: () async throws -> Void) async throws {
         while !Task.isCancelled, current == generation {
             if shouldSyncSessions() { syncTask = Task { await syncAndReprice() } }
-            let interval = command.isPending ? Self.pendingPollInterval : Self.pollInterval
+            let interval: TimeInterval
+            if command.isPending {
+                interval = Self.pendingPollInterval
+            } else if socket != nil || easeeStreaming {
+                // WebSocket is live; keep a 5-minute safety-net poll instead of 60s REST fan-out.
+                interval = Self.secondaryPollInterval
+            } else {
+                interval = Self.pollInterval
+            }
             await sleepForPoll(interval)
             guard !Task.isCancelled, current == generation else { return }
             try await read()
@@ -408,7 +448,17 @@ final class HomeChargingModel: ObservableObject {
             do {
                 if link != .live { link = .connecting }
                 try await readDirect(provider: provider, pairing: pairing)
+                if let easee = provider as? EaseeProvider, dependencies.transport is URLSessionHomeAssistantTransport {
+                    startEaseeStream(easee, pairing: pairing, generation: current)
+                }
                 backoff = 2
+                defer {
+                    if current == generation {
+                        eventTask?.cancel()
+                        eventTask = nil
+                        easeeStreaming = false
+                    }
+                }
                 try await poll(generation: current) {
                     try await readDirect(provider: provider, pairing: pairing)
                 }
@@ -436,9 +486,59 @@ final class HomeChargingModel: ObservableObject {
         }
     }
 
+    private func startEaseeStream(_ provider: EaseeProvider, pairing: HomeChargingPairing, generation current: Int) {
+        eventTask?.cancel()
+        eventTask = Task { [weak self] in
+            var delay = 2
+            while !Task.isCancelled {
+                do {
+                    let token = try await provider.session.currentToken()
+                    try Task.checkCancellation()
+                    try await EaseeSignalR.listen(serial: pairing.chargerID, token: token) { [weak self] id, value, stamp in
+                        guard let self, self.generation == current, !Task.isCancelled else { return }
+                        self.easeeStreaming = true
+                        let now = self.dependencies.now()
+                        guard stamp > self.easeeReadAt, stamp <= now.addingTimeInterval(60),
+                              stamp > self.easeeChanges[id, default: .distantPast] else { return }
+                        self.easeeChanges[id] = stamp
+                        self.easeeValues[id] = value
+                        self.telemetry = EaseeProvider.telemetry(values: self.easeeValues, now: self.easeeReadAt, changes: self.easeeChanges)
+                        self.lastContact = now
+                        self.clock = now
+                        self.trackSessionPeak()
+                        self.trackLiveChargingCost(for: pairing, now: now)
+                        self.publishSnapshot(for: pairing)
+                    }
+                } catch {
+                    guard !Task.isCancelled, self?.generation == current else { return }
+                    if self?.easeeStreaming == true {
+                        self?.easeeStreaming = false
+                        self?.nudgePoll()
+                        delay = 2
+                    }
+                    try? await Task.sleep(for: .seconds(delay))
+                    delay = min(delay * 2, 120)
+                }
+            }
+        }
+    }
+
     private func readDirect(provider: any DirectChargerProvider, pairing: HomeChargingPairing) async throws {
         let now = dependencies.now()
-        let fresh = try await provider.telemetry(chargerID: pairing.chargerID, now: now)
+        let fresh: HomeChargerTelemetry
+        if let easee = provider as? EaseeProvider {
+            var values = try await easee.observations(chargerID: pairing.chargerID)
+            try Task.checkCancellation()
+            guard now >= easeeReadAt || eventTask == nil else { return }
+            if eventTask == nil { easeeChanges.removeAll() }
+            easeeChanges = easeeChanges.filter { $0.value > now }
+            for id in easeeChanges.keys { values[id] = easeeValues[id] }
+            easeeValues = values
+            easeeReadAt = now
+            fresh = EaseeProvider.telemetry(values: values, now: now, changes: easeeChanges)
+        } else {
+            fresh = try await provider.telemetry(chargerID: pairing.chargerID, now: now)
+        }
         try Task.checkCancellation()
         telemetry = fresh
         lastContact = now
@@ -456,8 +556,65 @@ final class HomeChargingModel: ObservableObject {
             guard let token = try? store.nexBlueRefreshToken(), !token.isEmpty else { return nil }
             return nexBlueProvider()
         }
-        guard let credentials = (try? store.credentials(for: pairing.source)) ?? nil, credentials.isComplete else { return nil }
-        return DirectChargerProviders.make(pairing.source, credentials: credentials, transport: dependencies.transport)
+        return savedProvider(for: pairing.source)
+    }
+
+    /// A provider that signs in from the saved login, or `nil` when none is saved.
+    private func savedProvider(for source: ChargerSource) -> (any DirectChargerProvider)? {
+        guard let login = (try? store.login(for: source)) ?? nil else { return nil }
+        if source == .easee { return easeeProvider() }
+        guard case .password(let credentials) = login, credentials.isComplete else { return nil }
+        return DirectChargerProviders.make(source, credentials: credentials, transport: dependencies.transport)
+    }
+
+    /// An Easee provider that works from whatever login is saved when it needs a token. A password
+    /// left by an earlier version is used once and replaced with the refresh token it earns. Grants
+    /// run one at a time because each refresh token works once.
+    private func easeeProvider() -> EaseeProvider {
+        let queue = easeeGrantQueue
+        return EaseeProvider(transport: dependencies.transport, now: dependencies.now) { [weak self] transport in
+            try await queue.run { [weak self] in
+                guard let self else { throw CancellationError() }
+                return try await self.easeeGrant(transport: transport)
+            }
+        }
+    }
+
+    private func easeeGrant(transport: any HomeAssistantTransport) async throws -> BearerSession.Token {
+        guard let saved = try store.login(for: .easee) else { throw DirectChargerError.unauthorized }
+        let current = unsavedEaseeLogin.flatMap { $0.replacing == saved ? $0.login : nil } ?? saved
+        let grant = switch current {
+        case .session(let session): try await EaseeProvider.refresh(session.token, transport: transport)
+        case .password(let credentials): try await EaseeProvider.login(credentials, transport: transport)
+        }
+        let next = grant.login(username: current.username, otherwise: current)
+        do {
+            try store.replaceLogin(saved, with: next, for: .easee)
+            unsavedEaseeLogin = nil
+        } catch is KeychainError {
+            // The saved token is spent. Until the Keychain takes the new one it lives here.
+            unsavedEaseeLogin = (saved, next)
+        }
+        return grant.bearer
+    }
+
+    /// Signs in with a login the reader just typed and reads the chargers it reaches, saving
+    /// nothing. The second value is what belongs in the Keychain once the caller accepts it.
+    private func verifyLogin(_ credentials: DirectChargerCredentials, for source: ChargerSource)
+    async throws -> (chargers: [DirectChargerSummary], login: VendorLogin) {
+        let typed = VendorLogin.password(credentials)
+        if source == .easee {
+            let grant = try await EaseeProvider.login(credentials, transport: dependencies.transport)
+            let provider = EaseeProvider(transport: dependencies.transport, now: dependencies.now, initialToken: grant.bearer) { _ in
+                throw DirectChargerError.unauthorized
+            }
+            let username = credentials.username.trimmingCharacters(in: .whitespaces)
+            return (try await provider.chargers(), grant.login(username: username, otherwise: typed))
+        }
+        guard let provider = DirectChargerProviders.make(source, credentials: credentials, transport: dependencies.transport) else {
+            throw DirectChargerError.unauthorized
+        }
+        return (try await provider.chargers(), typed)
     }
 
     /// A NexBlue provider that signs in from the saved refresh token, so no password is held.
@@ -539,7 +696,7 @@ final class HomeChargingModel: ObservableObject {
                 guard tracked.contains(change.entityID) else { continue }
                 await MainActor.run {
                     guard let self, self.generation == current else { return }
-                    if let new = change.newState { self.apply(new) }
+                    if let new = change.newState { self.apply(new) } else { self.table[change.entityID] = nil }
                     self.lastContact = self.dependencies.now()
                     self.recompute()
                 }
@@ -550,6 +707,7 @@ final class HomeChargingModel: ObservableObject {
                 // may already have installed its own.
                 guard let self, self.socket === opened else { return }
                 self.socket = nil
+                self.nudgePoll()
             }
         }
     }
@@ -673,7 +831,10 @@ final class HomeChargingModel: ObservableObject {
     /// paired to, and no more than once a minute.
     private func recordChargerPower(_ kilowatts: Double, at timestamp: Date?) {
         guard preferences.storeChargingHistory, let vin = pairing?.vin, !vin.isEmpty, let timestamp else { return }
-        database.history.recordChargerPower(vin: vin, kilowatts: kilowatts, timestamp: timestamp)
+        let db = database
+        historyWriteQueue.async {
+            db.history.recordChargerPower(vin: vin, kilowatts: kilowatts, timestamp: timestamp)
+        }
     }
 
     // MARK: - More than one charger
@@ -706,7 +867,14 @@ final class HomeChargingModel: ObservableObject {
     private func readSnapshot(for candidate: HomeChargingPairing) async throws -> HomeChargingChargerSnapshot {
         let now = dependencies.now()
         if candidate.source.isDirect {
-            guard let provider = makeDirectProvider(for: candidate) else { throw DirectChargerError.unauthorized }
+            let provider: any DirectChargerProvider
+            if let cached = secondaryDirectProviders[candidate.identity] {
+                provider = cached
+            } else {
+                guard let created = makeDirectProvider(for: candidate) else { throw DirectChargerError.unauthorized }
+                secondaryDirectProviders[candidate.identity] = created
+                provider = created
+            }
             let telemetry = try await provider.telemetry(chargerID: candidate.chargerID, now: now)
             return HomeChargingChargerSnapshot(
                 link: .live, telemetry: telemetry, lastContact: now, planStatus: nil, sessionPeakKw: nil)
@@ -855,13 +1023,10 @@ final class HomeChargingModel: ObservableObject {
             try store.saveNexBlueRefreshToken(result.refreshToken)
             return result.chargers
         }
-        guard let provider = DirectChargerProviders.make(source, credentials: credentials, transport: dependencies.transport) else {
-            throw DirectChargerError.unauthorized
-        }
-        let chargers = try await provider.chargers()
+        let verified = try await verifyLogin(credentials, for: source)
         try Task.checkCancellation()
-        try store.saveCredentials(credentials, for: source)
-        return chargers
+        try store.saveLogin(verified.login, for: source)
+        return verified.chargers
     }
 
     func hasSavedCredentials(for source: ChargerSource) -> Bool { store.hasCredentials(for: source) }
@@ -875,22 +1040,18 @@ final class HomeChargingModel: ObservableObject {
             guard let token = try store.nexBlueRefreshToken(), !token.isEmpty else { return nil }
             return try await nexBlueProvider().chargers()
         }
-        guard let credentials = try store.credentials(for: source), credentials.isComplete,
-              let provider = DirectChargerProviders.make(source, credentials: credentials, transport: dependencies.transport) else {
-            return nil
-        }
-        return try await provider.chargers()
+        return try await savedProvider(for: source)?.chargers()
     }
 
     /// Forgets a login that was saved before any charger was paired. A paired vendor keeps its login:
     /// the pairing needs it, and Remove Connection is the way out of that.
-    func forgetDirectLogin(_ source: ChargerSource) {
+    func forgetDirectLogin(_ source: ChargerSource) throws {
         guard pairing?.source != source else { return }
-        store.deleteCredentials(for: source)
+        try store.deleteCredentials(for: source)
     }
 
     func savedUsername(for source: ChargerSource) -> String? {
-        ((try? store.credentials(for: source)) ?? nil)?.username
+        ((try? store.login(for: source)) ?? nil)?.username
     }
 
     /// New login for the existing pairing and a fresh start. For an account whose password changed.
@@ -905,7 +1066,14 @@ final class HomeChargingModel: ObservableObject {
             }
             try store.saveNexBlueRefreshToken(result.refreshToken)
         } else {
-            try store.saveCredentials(credentials, for: pairing.source)
+            // Verified first, so a mistyped password cannot take the place of a login that works.
+            let verified = try await verifyLogin(credentials, for: pairing.source)
+            try Task.checkCancellation()
+            guard pairing == self.pairing else { return }
+            guard verified.chargers.contains(where: { $0.id == pairing.chargerID }) else {
+                throw DirectChargerError.forbidden
+            }
+            try store.saveLogin(verified.login, for: pairing.source)
         }
         directProvider = nil
         link = .connecting
@@ -1057,8 +1225,8 @@ final class HomeChargingModel: ObservableObject {
         updateGridTariff(seeded)
     }
 
-    func disconnectTibber() {
-        store.clearTibber()
+    func disconnectTibber() throws {
+        try store.clearTibber()
         consumptionCache = nil
         productionCache = nil
         tibberHome = nil
@@ -1118,10 +1286,10 @@ final class HomeChargingModel: ObservableObject {
     }
 
     /// Unpairs a direct charger and forgets its login. Signing in again is all it takes to come back.
-    func signOutDirect() {
+    func signOutDirect() throws {
         guard let source = pairing?.source, source.isDirect else { return }
+        try store.deleteCredentials(for: source)
         unpair()
-        store.deleteCredentials(for: source)
     }
 
     func pair(_ newPairing: HomeChargingPairing) {
@@ -1190,11 +1358,14 @@ final class HomeChargingModel: ObservableObject {
     }
 
     /// Everything Home Charging holds, the token included. History rows already written stay.
-    func eraseEverything() {
+    /// Throws and keeps the pairing when a secret could not be deleted, so the button stays there to
+    /// try again.
+    func eraseEverything() throws {
+        guard store.deleteAllCredentials() else { throw CredentialEraseError() }
         stop()
-        houseMeter.disconnect()
         pairingRevision &+= 1
         store.eraseAll()
+        houseMeter.forgetMeter()
         consumptionCache = nil
         gridTariff = .none
         tibberHome = nil
@@ -1431,10 +1602,44 @@ final class HomeChargingModel: ObservableObject {
         }
     }
 
+    // MARK: - Zaptec installation
+
+    private var zaptecUpdates: [UUID: Date] = [:]
+    private var updatingZaptec = false
+
+    func zaptecInstallation(chargerID: String) async throws -> ZaptecProvider.Installation {
+        guard link == .live, pairing?.chargerID == chargerID, pairing?.source == .zaptec,
+              let provider = directProvider as? ZaptecProvider else { throw DirectChargerError.chargerOffline }
+        return try await provider.installation(chargerID: chargerID)
+    }
+
+    func updateZaptecInstallation(_ expected: ZaptecProvider.Installation, chargerID: String,
+                                  amps: Int) async throws -> ZaptecProvider.Installation {
+        guard link == .live, pairing?.chargerID == chargerID, pairing?.source == .zaptec,
+              !updatingZaptec, !command.isPending, let provider = directProvider as? ZaptecProvider else {
+            throw DirectChargerError.forbidden
+        }
+        let revision = pairingRevision
+        updatingZaptec = true
+        defer { updatingZaptec = false }
+        let updated = try await provider.setAvailableCurrent(amps, expected: expected, chargerID: chargerID) {
+            guard self.pairingRevision == revision, self.link == .live, !self.command.isPending else {
+                throw DirectChargerError.forbidden
+            }
+            let now = self.dependencies.now()
+            if let last = self.zaptecUpdates[expected.id], now.timeIntervalSince(last) < 900 {
+                throw DirectChargerError.rateLimited(retryAfter: 900 - now.timeIntervalSince(last))
+            }
+            self.zaptecUpdates[expected.id] = now
+        }
+        nudgePoll()
+        return updated
+    }
+
     // MARK: - NexBlue timer
 
     private func nexBlueTimerConnection() throws -> (HomeChargingPairing, NexBlueProvider) {
-        guard let pairing, pairing.source == .nexBlue else { throw NexBlueTimerError.changed }
+        guard let pairing, pairing.source == .nexBlue, pairing.canControlSchedule else { throw NexBlueTimerError.changed }
         guard link == .live, let provider = directProvider as? NexBlueProvider else {
             throw DirectChargerError.unreachable
         }
@@ -1473,6 +1678,46 @@ final class HomeChargingModel: ObservableObject {
         let revision = pairingRevision
         try await provider.saveTimer(preview, now: dependencies.now) {
             self.pairingRevision == revision && self.link == .live && self.preferences.electricityPriceZone == preview.zone
+        }
+        nudgePoll()
+    }
+
+    func changeNexBlueTimer(chargerID: String, expected: NexBlueSchedule, index: Int, item: NexBlueScheduleItem?) async throws {
+        let (pairing, provider) = try nexBlueTimerConnection()
+        guard pairing.chargerID == chargerID, !timerWriteInFlight, !command.isPending else { throw NexBlueTimerError.changed }
+        timerWriteInFlight = true
+        defer { timerWriteInFlight = false }
+        let revision = pairingRevision
+        try await provider.changeTimer(chargerID: chargerID, expected: expected, index: index, item: item) {
+            self.pairingRevision == revision && self.link == .live && !self.command.isPending
+        }
+        nudgePoll()
+    }
+
+    // MARK: - Easee night schedule
+
+    private func easeeScheduleConnection() throws -> (HomeChargingPairing, EaseeProvider) {
+        guard let pairing, pairing.source == .easee else { throw EaseeScheduleError.changed }
+        guard link == .live, let provider = directProvider as? EaseeProvider else { throw DirectChargerError.unreachable }
+        return (pairing, provider)
+    }
+
+    func readEaseeNightSchedule() async throws -> EaseeNightSchedule? {
+        let (pairing, provider) = try easeeScheduleConnection()
+        let revision = pairingRevision
+        let schedule = try await provider.nightSchedule(chargerID: pairing.chargerID)
+        guard pairingRevision == revision else { throw EaseeScheduleError.changed }
+        return schedule
+    }
+
+    func saveEaseeNightSchedule(_ schedule: EaseeNightSchedule?, expected: EaseeNightSchedule?) async throws {
+        let (pairing, provider) = try easeeScheduleConnection()
+        guard !timerWriteInFlight, !command.isPending else { throw EaseeScheduleError.changed }
+        timerWriteInFlight = true
+        defer { timerWriteInFlight = false }
+        let revision = pairingRevision
+        try await provider.saveNightSchedule(schedule, expected: expected, chargerID: pairing.chargerID) {
+            self.pairingRevision == revision && self.link == .live && !self.command.isPending
         }
         nudgePoll()
     }

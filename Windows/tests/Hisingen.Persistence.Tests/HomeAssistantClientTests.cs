@@ -240,6 +240,8 @@ public sealed class HomeAssistantClientTests
         transport.Set("POST", "/api/services/switch/turn_on", new HomeAssistantResponse(200, "{}"));
         await client.DiscoverAsync();
         var socket = await ConnectedSocketAsync(client, transport);
+        StringAssert.Contains(socket.Sent[1], "subscribe_trigger");
+        StringAssert.Contains(socket.Sent[1], "sensor.nx1_charging_state");
         var receipt = await client.SendChargeCommandAsync(ChargerId, ChargerAction.Start, Start);
 
         client.Apply(Status("charging", Start));
@@ -323,6 +325,7 @@ public sealed class HomeAssistantClientTests
 
         var reconnected = new FakeSocket();
         reconnected.ScriptAuth(Token);
+        reconnected.ScriptResult(1, success: true);
         transport.NextSocket = reconnected;
         Assert.IsTrue(await client.ConnectAsync());
         Assert.IsTrue(client.Generation > generation);
@@ -393,10 +396,60 @@ public sealed class HomeAssistantClientTests
         return (client, transport, credentials, timing);
     }
 
+    [TestMethod]
+    public async Task OneMissingEntityDoesNotStopTheOthersFromRefreshing()
+    {
+        var (client, transport, _, _) = await NewConfiguredClientAsync();
+        await client.DiscoverAsync();
+        transport.Set("GET", "/api/states/sensor.nx1_charging_state", new HomeAssistantResponse(200,
+            """{"entity_id":"sensor.nx1_charging_state","state":"charging","attributes":{},"last_reported":"2026-11-29T12:05:00Z"}"""));
+        var map = new HomeChargerEntityMap
+        {
+            Power = "sensor.nx1_power",
+            ChargingState = "sensor.nx1_charging_state"
+        };
+
+        await client.RefreshChargerStatesAsync(CancellationToken.None, map);
+
+        Assert.AreEqual("charging", client.States.Single(state => state.EntityId == "sensor.nx1_charging_state").State);
+        Assert.IsFalse(client.States.Any(state => state.EntityId == "sensor.nx1_power"));
+    }
+
+    [TestMethod]
+    public async Task ARefreshStillReportsARejectedToken()
+    {
+        var (client, transport, _, _) = await NewConfiguredClientAsync();
+        transport.Set("GET", "/api/states/sensor.nx1_power", new HomeAssistantResponse(401, "{}"));
+
+        var failure = await Assert.ThrowsExactlyAsync<HomeAssistantException>(() => client.RefreshChargerStatesAsync(
+            CancellationToken.None, new HomeChargerEntityMap { Power = "sensor.nx1_power" }));
+
+        Assert.AreEqual(HomeAssistantFailure.Unauthorized, failure.Error.Kind);
+    }
+
+    [TestMethod]
+    public async Task ARefusedTriggerFallsBackToStateChanges()
+    {
+        var (client, transport, _, _) = await NewConfiguredClientAsync();
+        await client.DiscoverAsync();
+        var socket = new FakeSocket();
+        socket.ScriptAuth(Token);
+        socket.ScriptResult(1, success: false);
+        socket.ScriptResult(2, success: true);
+        transport.NextSocket = socket;
+
+        Assert.IsTrue(await client.ConnectAsync());
+
+        Assert.AreEqual(3, socket.Sent.Count);
+        StringAssert.Contains(socket.Sent[2], "subscribe_events");
+        StringAssert.Contains(socket.Sent[2], "state_changed");
+    }
+
     private static async Task<FakeSocket> ConnectedSocketAsync(HomeAssistantClient client, FakeTransport transport)
     {
         var socket = new FakeSocket();
         socket.ScriptAuth(Token);
+        socket.ScriptResult(1, success: true);
         transport.NextSocket = socket;
         Assert.IsTrue(await client.ConnectAsync());
         return socket;
@@ -462,21 +515,29 @@ public sealed class HomeAssistantClientTests
             _ = token;
         }
 
+        public void ScriptResult(int id, bool success) =>
+            frames.Enqueue(JsonSerializer.Serialize(new { id, type = "result", success }));
+
         public void EmitState(string entityId, string state, DateTimeOffset at)
         {
             var frame = JsonSerializer.Serialize(new
             {
                 type = "event",
-                event_type = "state_changed",
-                data = new
+                @event = new
                 {
-                    entity_id = entityId,
-                    new_state = new
+                    variables = new
                     {
-                        entity_id = entityId,
-                        state,
-                        attributes = new { },
-                        last_reported = at.ToString("O")
+                        trigger = new
+                        {
+                            entity_id = entityId,
+                            to_state = new
+                            {
+                                entity_id = entityId,
+                                state,
+                                attributes = new { },
+                                last_reported = at.ToString("O")
+                            }
+                        }
                     }
                 }
             });

@@ -22,9 +22,12 @@ struct LocationTrigger: Codable, Equatable, Identifiable, Sendable {
     var isEnabled: Bool
     /// Optional target VIN; `nil` applies to whichever vehicle experienced the location change.
     var targetVIN: String? = nil
+    /// A saved routine to run in place of `command`.
+    var routineID: UUID? = nil
 
     init(id: UUID = UUID(), event: Event, locationID: String? = nil,
-         command: RemoteCommand, isEnabled: Bool = true, targetVIN: String? = nil) {
+         command: RemoteCommand, isEnabled: Bool = true, targetVIN: String? = nil,
+         routineID: UUID? = nil) {
         self.id = id
         self.event = event
         self.locationID = locationID
@@ -32,10 +35,11 @@ struct LocationTrigger: Codable, Equatable, Identifiable, Sendable {
         self.isEnabled = isEnabled
         let normalized = targetVIN?.normalizedVIN
         self.targetVIN = (normalized?.isEmpty == false) ? normalized : nil
+        self.routineID = routineID
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, event, locationID, command, isEnabled, targetVIN
+        case id, event, locationID, command, isEnabled, targetVIN, routineID
     }
 
     init(from decoder: Decoder) throws {
@@ -46,7 +50,8 @@ struct LocationTrigger: Codable, Equatable, Identifiable, Sendable {
             locationID: try c.decodeIfPresent(String.self, forKey: .locationID),
             command: try c.decode(RemoteCommand.self, forKey: .command),
             isEnabled: try c.decode(Bool.self, forKey: .isEnabled),
-            targetVIN: try c.decodeIfPresent(String.self, forKey: .targetVIN)
+            targetVIN: try c.decodeIfPresent(String.self, forKey: .targetVIN),
+            routineID: try c.decodeIfPresent(UUID.self, forKey: .routineID)
         )
     }
 
@@ -62,5 +67,5 @@ struct LocationTrigger: Codable, Equatable, Identifiable, Sendable {
         return watched == locationID
     }
 
-    var isRunnable: Bool { isEnabled && AutomationCommandPolicy.allows(command) }
+    var isRunnable: Bool { isEnabled && (routineID != nil || AutomationCommandPolicy.allows(command)) }
 }

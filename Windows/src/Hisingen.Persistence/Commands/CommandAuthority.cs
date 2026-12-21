@@ -72,20 +72,23 @@ public interface ICommandTransport
 }
 
 /// <summary>
-/// The terminal's answer where the app would ask the owner to confirm. The CLI dispatcher
-/// refuses every write without <c>--confirm</c> before this verifier is reached, so reaching it
-/// proves the reader confirmed explicitly. A headless process has no window for a Windows Hello
-/// prompt; the explicit flag is the confirmation in that case.
+/// Headless CLI owner verifier used when no Windows Hello owner window exists. Fails closed for
+/// every <see cref="CommandRiskLevel.SecuritySensitive"/> or <see cref="CommandRiskLevel.Destructive"/>
+/// command and whenever <paramref name="requiredForEveryCommand"/> is enabled, matching macOS where
+/// <c>--confirm</c> satisfies confirmation but never bypasses device-owner authentication.
 /// </summary>
 public sealed class CommandLineOwnerVerifier(bool requiredForEveryCommand) : IOwnerVerifier
 {
     public bool RequiredForEveryCommand => requiredForEveryCommand;
 
     public Task<bool> VerifyAsync(CancellationToken cancellationToken) =>
-        Task.FromResult(!cancellationToken.IsCancellationRequested);
+        Task.FromResult(false);
 
     public Task<bool> VerifyAsync(CommandRequest request, CancellationToken cancellationToken) =>
-        VerifyAsync(cancellationToken);
+        Task.FromResult(
+            !cancellationToken.IsCancellationRequested
+            && !requiredForEveryCommand
+            && CommandRisk.LevelFor(request.Case) == CommandRiskLevel.Routine);
 }
 
 /// <summary>The source risk tiers. Only the non-routine tiers prompt and offer an undo.</summary>

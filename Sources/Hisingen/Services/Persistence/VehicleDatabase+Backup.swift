@@ -284,43 +284,59 @@ extension VehicleDatabase {
     /// caller explicitly opts in, mirroring the location-history preference elsewhere.
     /// Note: this is a snapshot for humans/backup tooling; there is deliberately no import,
     /// to keep a tampered file from injecting fake telemetry.
+    private struct BackupDocument: Encodable {
+        let schema: String
+        let exportedAt: String
+        let includesCoordinates: Bool
+        let chargingSessions: [BackupSession]
+        let telemetry: [BackupTelemetry]
+        let chargingSamples: [HistoricalChargingSample]
+        let batteryHealth: [BackupBatteryHealth]
+        let airQuality: [BackupAirQuality]
+        let tyrePressure: [TyrePressureRecord]
+        let warningEvents: [WarningEventRecord]
+        let remoteCommands: [BackupCommandAudit]
+        let connectivity: [ConnectivityRecord]
+        let cabinClimate: [CabinClimateRecord]
+        let fuelEntries: [FuelEntry]
+        let maintenanceEntries: [BackupMaintenanceEntry]
+        let ownership: [BackupOwnership]
+        let tripTags: [BackupTripTag]
+        let loggedTrips: [BackupLoggedTrip]
+        let tripDetails: [BackupTripDetails]
+        let vehicleMetrics: [BackupVehicleMetric]
+        let monthlyTotals: [ArchivedMonth]
+    }
+
     func exportBackupJSON(includeCoordinates: Bool) throws -> Data {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
 
-        var payload: [String: Any] = [
-            "schema": "hisingen-backup-v1",
-            "exportedAt": Format.iso8601.string(from: Date()),
-            "includesCoordinates": includeCoordinates,
-        ]
-
-        payload["chargingSessions"] = try JSONSerialization.jsonObject(
-            with: encoder.encode(backupChargingSessions(includeCoordinates: includeCoordinates)))
-        payload["telemetry"] = try JSONSerialization.jsonObject(
-            with: encoder.encode(backupTelemetry(includeCoordinates: includeCoordinates)))
-        payload["chargingSamples"] = try JSONSerialization.jsonObject(
-            with: encoder.encode(chargingSamplesAll()))
-        payload["batteryHealth"] = try JSONSerialization.jsonObject(
-            with: encoder.encode(batteryHealthHistoryAll()))
-        payload["airQuality"] = try JSONSerialization.jsonObject(
-            with: encoder.encode(airQualityAll()))
-        payload["tyrePressure"] = try JSONSerialization.jsonObject(
-            with: encoder.encode(tyrePressureAll()))
-        payload["warningEvents"] = try JSONSerialization.jsonObject(
-            with: encoder.encode(warningEventsAll()))
-        payload["remoteCommands"] = try JSONSerialization.jsonObject(
-            with: encoder.encode(commandAuditsAll()))
-        payload["connectivity"] = try JSONSerialization.jsonObject(
-            with: encoder.encode(connectivityAll()))
-        payload["cabinClimate"] = try JSONSerialization.jsonObject(
-            with: encoder.encode(cabinClimateAll()))
-        payload["fuelEntries"] = try JSONSerialization.jsonObject(
-            with: encoder.encode(fuelEntriesAll()))
-        payload["maintenanceEntries"] = try JSONSerialization.jsonObject(
-            with: encoder.encode(maintenanceEntriesAll()))
-        payload["ownership"] = try JSONSerialization.jsonObject(
-            with: encoder.encode(ownershipAll()))
-        return try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
+        let document = BackupDocument(
+            schema: "hisingen-backup-v1",
+            exportedAt: Format.iso8601String(from: Date()),
+            includesCoordinates: includeCoordinates,
+            chargingSessions: try backupChargingSessions(includeCoordinates: includeCoordinates),
+            telemetry: try backupTelemetry(includeCoordinates: includeCoordinates),
+            chargingSamples: try chargingSamplesAll(),
+            batteryHealth: try batteryHealthHistoryAll(),
+            airQuality: try airQualityAll(),
+            tyrePressure: try tyrePressureAll(),
+            warningEvents: try warningEventsAll(),
+            remoteCommands: try commandAuditsAll(),
+            connectivity: try connectivityAll(),
+            cabinClimate: try cabinClimateAll(),
+            fuelEntries: try fuelEntriesAll(),
+            maintenanceEntries: try maintenanceEntriesAll(),
+            ownership: try ownershipAll(),
+            tripTags: try tripTagsAll(),
+            loggedTrips: try loggedTripsAll(includeCoordinates: includeCoordinates),
+            tripDetails: try tripDetailsAll(includePlaces: includeCoordinates),
+            vehicleMetrics: try vehicleMetricsAll(),
+            monthlyTotals: try archivedMonthsAll()
+        )
+        return try encoder.encode(document)
     }
 
     // MARK: - Backup internals
@@ -357,7 +373,10 @@ extension VehicleDatabase {
         let wallboxCost: Double?
         let wallboxCostMethod: String?
         let wallboxPriceSource: String?
+        let wallboxCurrency: String?
         let place: String
+        let costManuallyEdited: Bool
+        let spotEstimatedCost: Double?
     }
 
     private func backupChargingSessions(includeCoordinates: Bool) throws -> [BackupSession] {
@@ -370,19 +389,18 @@ extension VehicleDatabase {
                night_tariff_end_hour, estimated_cost, currency_symbol, target_soc,
                summary_version, wallbox_charger_id, wallbox_energy_kwh, wallbox_energy_source,
                wallbox_measured_at, wallbox_cost, wallbox_cost_method, wallbox_price_source,
-               charging_place
+               charging_place, wallbox_currency, cost_manually_edited, spot_estimated_cost
         FROM charging_sessions ORDER BY started_at DESC;
         """
-        let df = Format.iso8601
-        return try db.query(sql: sql) { _ in } process: { stmt -> [BackupSession] in
+        return try db.readQuery(sql: sql) { _ in } process: { stmt -> [BackupSession] in
             var out: [BackupSession] = []
             while try stmt.stepOrThrow() {
                 guard let vin = stmt.columnText(at: 0), let startedAt = stmt.columnDate(at: 1),
                       let startSoc = stmt.columnDouble(at: 3) else { continue }
                 out.append(BackupSession(
                     vin: vin,
-                    startedAt: df.string(from: startedAt),
-                    endedAt: stmt.columnDate(at: 2).map { df.string(from: $0) },
+                    startedAt: Format.iso8601String(from: startedAt),
+                    endedAt: stmt.columnDate(at: 2).map { Format.iso8601String(from: $0) },
                     startSoc: startSoc,
                     endSoc: stmt.columnDouble(at: 4),
                     energyKwh: stmt.columnDouble(at: 5) ?? 0,
@@ -407,11 +425,14 @@ extension VehicleDatabase {
                     wallboxChargerID: stmt.columnText(at: 24),
                     wallboxEnergyKwh: stmt.columnDouble(at: 25),
                     wallboxEnergySource: stmt.columnText(at: 26),
-                    wallboxMeasuredAt: stmt.columnDate(at: 27).map { df.string(from: $0) },
+                    wallboxMeasuredAt: stmt.columnDate(at: 27).map { Format.iso8601String(from: $0) },
                     wallboxCost: stmt.columnDouble(at: 28),
                     wallboxCostMethod: stmt.columnText(at: 29),
                     wallboxPriceSource: stmt.columnText(at: 30),
-                    place: stmt.columnText(at: 31) ?? "home"
+                    wallboxCurrency: stmt.columnText(at: 32),
+                    place: stmt.columnText(at: 31) ?? "home",
+                    costManuallyEdited: (stmt.columnInt64(at: 33) ?? 0) != 0,
+                    spotEstimatedCost: stmt.columnDouble(at: 34)
                 ))
             }
             return out
@@ -434,14 +455,13 @@ extension VehicleDatabase {
         SELECT \(HistoryRowDecoder.Columns.telemetry)
         FROM telemetry_logs ORDER BY timestamp DESC;
         """
-        let df = Format.iso8601
-        return try db.query(sql: sql) { _ in } process: { stmt in
+        return try db.readQuery(sql: sql) { _ in } process: { stmt in
             try HistoryRowDecoder.rows(stmt, decode: HistoryRowDecoder.telemetry).map { row in
                 // Coordinates are dropped here rather than at the query, which is where the
                 // guarantee has always lived: `includeCoordinates` decides what reaches the
                 // file, and the file is what leaves the machine.
                 BackupTelemetry(
-                    vin: row.vin, timestamp: df.string(from: row.timestamp),
+                    vin: row.vin, timestamp: Format.iso8601String(from: row.timestamp),
                     odometerKm: row.odometerKm,
                     averageConsumption: row.averageConsumption,
                     unit: row.averageConsumptionUnit,
@@ -458,7 +478,7 @@ extension VehicleDatabase {
         SELECT \(HistoryRowDecoder.Columns.chargingSample)
         FROM charging_samples ORDER BY timestamp ASC;
         """
-        return try db.query(sql: sql) { _ in } process: { stmt in
+        return try db.readQuery(sql: sql) { _ in } process: { stmt in
             try HistoryRowDecoder.rows(stmt, decode: HistoryRowDecoder.chargingSample)
         }
     }
@@ -468,7 +488,7 @@ extension VehicleDatabase {
         SELECT \(HistoryRowDecoder.Columns.connectivity)
         FROM connectivity_history ORDER BY timestamp DESC;
         """
-        return try db.query(sql: sql) { _ in } process: { stmt in
+        return try db.readQuery(sql: sql) { _ in } process: { stmt in
             try HistoryRowDecoder.rows(stmt, decode: HistoryRowDecoder.connectivity)
         }
     }
@@ -478,7 +498,7 @@ extension VehicleDatabase {
         SELECT \(HistoryRowDecoder.Columns.cabinClimate)
         FROM cabin_climate_history ORDER BY timestamp DESC;
         """
-        return try db.query(sql: sql) { _ in } process: { stmt in
+        return try db.readQuery(sql: sql) { _ in } process: { stmt in
             try HistoryRowDecoder.rows(stmt, decode: HistoryRowDecoder.cabinClimate)
         }
     }
@@ -488,7 +508,7 @@ extension VehicleDatabase {
         SELECT \(HistoryRowDecoder.Columns.tyrePressure)
         FROM tyre_pressure_history ORDER BY timestamp DESC;
         """
-        return try db.query(sql: sql) { _ in } process: { stmt in
+        return try db.readQuery(sql: sql) { _ in } process: { stmt in
             try HistoryRowDecoder.rows(stmt, decode: HistoryRowDecoder.tyrePressure)
         }
     }
@@ -498,7 +518,7 @@ extension VehicleDatabase {
         SELECT \(HistoryRowDecoder.Columns.warningEvent)
         FROM vehicle_warning_events ORDER BY first_seen DESC;
         """
-        return try db.query(sql: sql) { _ in } process: { stmt in
+        return try db.readQuery(sql: sql) { _ in } process: { stmt in
             try HistoryRowDecoder.rows(stmt, decode: HistoryRowDecoder.warningEvent)
         }
     }
@@ -508,7 +528,7 @@ extension VehicleDatabase {
         SELECT \(HistoryRowDecoder.Columns.fuelEntry)
         FROM fuel_entries ORDER BY date DESC;
         """
-        return try db.query(sql: sql) { _ in } process: { stmt in
+        return try db.readQuery(sql: sql) { _ in } process: { stmt in
             try HistoryRowDecoder.rows(stmt, decode: HistoryRowDecoder.fuelEntry)
         }
     }
@@ -518,12 +538,12 @@ extension VehicleDatabase {
         SELECT vin, date, odometer_km, kind, title, notes, cost
         FROM maintenance_entries ORDER BY date DESC;
         """
-        return try db.query(sql: sql) { _ in } process: { stmt in
+        return try db.readQuery(sql: sql) { _ in } process: { stmt in
             var rows: [BackupMaintenanceEntry] = []
             while try stmt.stepOrThrow() {
                 rows.append(BackupMaintenanceEntry(
                     vin: stmt.columnText(at: 0) ?? "",
-                    date: stmt.columnDate(at: 1).map { Format.iso8601.string(from: $0) } ?? "",
+                    date: stmt.columnDate(at: 1).map { Format.iso8601String(from: $0) } ?? "",
                     odometerKm: stmt.columnInt64(at: 2).map(Int.init),
                     kind: stmt.columnText(at: 3) ?? "",
                     title: stmt.columnText(at: 4) ?? "",
@@ -538,14 +558,125 @@ extension VehicleDatabase {
         let sql = """
         SELECT vin, purchase_price, purchase_date, annual_decline_percent FROM vehicle_ownership;
         """
-        return try db.query(sql: sql) { _ in } process: { stmt in
+        return try db.readQuery(sql: sql) { _ in } process: { stmt in
             var rows: [BackupOwnership] = []
             while try stmt.stepOrThrow() {
                 rows.append(BackupOwnership(
                     vin: stmt.columnText(at: 0) ?? "",
                     purchasePrice: stmt.columnDouble(at: 1) ?? 0,
-                    purchaseDate: stmt.columnDate(at: 2).map { Format.iso8601.string(from: $0) } ?? "",
+                    purchaseDate: stmt.columnDate(at: 2).map { Format.iso8601String(from: $0) } ?? "",
                     annualDeclinePercent: stmt.columnDouble(at: 3) ?? 0))
+            }
+            return rows
+        }
+    }
+
+    private struct BackupTripTag: Encodable {
+        let tripID: String
+        let vin: String
+        let purpose: String
+        let updatedAt: String
+    }
+
+    private func tripTagsAll() throws -> [BackupTripTag] {
+        let sql = "SELECT trip_id, vin, purpose, updated_at FROM trip_tags ORDER BY updated_at DESC;"
+        return try db.readQuery(sql: sql) { _ in } process: { stmt in
+            var rows: [BackupTripTag] = []
+            while try stmt.stepOrThrow() {
+                guard let tripID = stmt.columnText(at: 0),
+                      let vin = stmt.columnText(at: 1),
+                      let purpose = stmt.columnText(at: 2) else { continue }
+                rows.append(BackupTripTag(
+                    tripID: tripID,
+                    vin: vin,
+                    purpose: purpose,
+                    updatedAt: stmt.columnDate(at: 3).map { Format.iso8601String(from: $0) } ?? ""))
+            }
+            return rows
+        }
+    }
+
+    private struct BackupLoggedTrip: Encodable {
+        let id: String
+        let vin: String
+        let startedAt: String
+        let endedAt: String
+        let distanceKm: Double
+        let startOdometerKm: Double?
+        let endOdometerKm: Double?
+        let startLatitude: Double?
+        let startLongitude: Double?
+        let endLatitude: Double?
+        let endLongitude: Double?
+        let source: String
+    }
+
+    private func loggedTripsAll(includeCoordinates: Bool) throws -> [BackupLoggedTrip] {
+        try db.readQuery(sql: "SELECT \(HistoryRowDecoder.Columns.loggedTrip) FROM logged_trips ORDER BY ended_at DESC;") { _ in
+        } process: { stmt in
+            try HistoryRowDecoder.rows(stmt, decode: HistoryRowDecoder.loggedTrip)
+        }.map { trip in
+            BackupLoggedTrip(
+                id: trip.id, vin: trip.vin, startedAt: Format.iso8601String(from: trip.startedAt),
+                endedAt: Format.iso8601String(from: trip.endedAt), distanceKm: trip.distanceKm,
+                startOdometerKm: trip.startOdometerKm, endOdometerKm: trip.endOdometerKm,
+                startLatitude: includeCoordinates ? trip.startLatitude : nil,
+                startLongitude: includeCoordinates ? trip.startLongitude : nil,
+                endLatitude: includeCoordinates ? trip.endLatitude : nil,
+                endLongitude: includeCoordinates ? trip.endLongitude : nil,
+                source: trip.source.rawValue)
+        }
+    }
+
+    private struct BackupTripDetails: Encodable {
+        let tripID: String
+        let vin: String
+        let startPlace: String?
+        let endPlace: String?
+        let note: String
+    }
+
+    /// An address says where the car was as plainly as a coordinate does, so it follows the same choice.
+    private func tripDetailsAll(includePlaces: Bool) throws -> [BackupTripDetails] {
+        let sql = "SELECT trip_id, vin, start_place, end_place, note FROM trip_details ORDER BY updated_at DESC;"
+        return try db.readQuery(sql: sql) { _ in } process: { stmt in
+            var rows: [BackupTripDetails] = []
+            while try stmt.stepOrThrow() {
+                guard let tripID = stmt.columnText(at: 0), let vin = stmt.columnText(at: 1) else { continue }
+                rows.append(BackupTripDetails(
+                    tripID: tripID, vin: vin,
+                    startPlace: includePlaces ? stmt.columnText(at: 2) : nil,
+                    endPlace: includePlaces ? stmt.columnText(at: 3) : nil,
+                    note: stmt.columnText(at: 4) ?? ""))
+            }
+            return rows
+        }
+    }
+
+    private struct BackupVehicleMetric: Encodable {
+        let vin: String
+        let timestamp: String
+        let metric: String
+        let value: Double?
+        let text: String?
+        let ref: String?
+    }
+
+    private func vehicleMetricsAll() throws -> [BackupVehicleMetric] {
+        let sql = "SELECT vin, timestamp, metric, value, text, ref FROM vehicle_metric_log ORDER BY timestamp DESC;"
+        return try db.readQuery(sql: sql) { _ in } process: { stmt in
+            var rows: [BackupVehicleMetric] = []
+            while try stmt.stepOrThrow() {
+                guard let vin = stmt.columnText(at: 0),
+                      let timestamp = stmt.columnDate(at: 1),
+                      let metric = stmt.columnText(at: 2) else { continue }
+                rows.append(BackupVehicleMetric(
+                    vin: vin,
+                    timestamp: Format.iso8601String(from: timestamp),
+                    metric: metric,
+                    value: stmt.columnDouble(at: 3),
+                    text: stmt.columnText(at: 4),
+                    ref: stmt.columnText(at: 5)))
             }
             return rows
         }
@@ -595,7 +726,7 @@ extension VehicleDatabase {
         WHERE \(BatteryHealthRecord.measurementSourceFilter)
         ORDER BY timestamp DESC;
         """
-        return try db.query(sql: sql) { _ in } process: { stmt in
+        return try db.readQuery(sql: sql) { _ in } process: { stmt in
             try HistoryRowDecoder.rows(stmt, decode: HistoryRowDecoder.batteryHealth)
         }
     }
@@ -614,11 +745,10 @@ extension VehicleDatabase {
         SELECT \(HistoryRowDecoder.Columns.airQuality)
         FROM air_quality_history ORDER BY timestamp DESC;
         """
-        let df = Format.iso8601
-        return try db.query(sql: sql) { _ in } process: { stmt in
+        return try db.readQuery(sql: sql) { _ in } process: { stmt in
             try HistoryRowDecoder.rows(stmt, decode: HistoryRowDecoder.airQuality).map { row in
                 BackupAirQuality(
-                    vin: row.vin, timestamp: df.string(from: row.timestamp),
+                    vin: row.vin, timestamp: Format.iso8601String(from: row.timestamp),
                     aqi: row.airQualityIndex, pm25: row.particulateMatter25,
                     pm10: row.particulateMatter10, filterPercent: row.filterRemainingPercent)
             }
@@ -639,12 +769,11 @@ extension VehicleDatabase {
         SELECT \(HistoryRowDecoder.Columns.commandAudit)
         FROM remote_commands_log ORDER BY executed_at DESC;
         """
-        let iso = Format.iso8601
-        return try db.query(sql: sql) { _ in } process: { stmt in
+        return try db.readQuery(sql: sql) { _ in } process: { stmt in
             try HistoryRowDecoder.rows(stmt, decode: HistoryRowDecoder.commandAudit).map { row in
                 BackupCommandAudit(
                     vin: row.vin, command: row.command, status: row.status,
-                    executedAt: iso.string(from: row.executedAt),
+                    executedAt: Format.iso8601String(from: row.executedAt),
                     durationMs: row.durationMs, errorMessage: row.errorMessage)
             }
         }

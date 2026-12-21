@@ -472,6 +472,7 @@ public sealed class DiagnosticCallbackTests
     // DpapiCredentialStore: a blob protected under another entropy reads absent and reports
     // the decrypt fault instead of failing silently.
     [TestMethod]
+    [OSCondition(OperatingSystems.Windows)]
     public void DpapiReportsADecryptFaultAndReadsAbsent()
     {
         var directory = Path.Combine(

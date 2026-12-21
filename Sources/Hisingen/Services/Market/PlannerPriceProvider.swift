@@ -9,6 +9,7 @@ import OSLog
 enum PlannerPriceOrigin: Equatable, Sendable {
     case tibber
     case elpriser
+    case entsoe
 }
 
 /// A price series with the origin that decides how it is read.
@@ -62,13 +63,33 @@ struct PlannerPrices: Equatable, Sendable {
     /// policy's markup and VAT are already inside it; a market price gets the policy applied and
     /// any configured grid transfer fee added once without double-applying VAT.
     func currentRate(policy: ElectricityRatePolicy, at date: Date) -> Double? {
+        currentBreakdown(policy: policy, tibberGridTariff: .none, at: date)?.total
+    }
+
+    /// ``currentRate(policy:at:)`` with its parts. `tibberGridTariff` is the reader's tariff, used to
+    /// name the grid fee inside an all-in series that already carries it.
+    func currentBreakdown(policy: ElectricityRatePolicy, tibberGridTariff: GridTariff, at date: Date) -> PricePerKwhBreakdown? {
         let basePoints = isAllIn ? points : (rawMarketPoints ?? points)
         let settled = policy.contract.settle(basePoints, calendar: calendar)
         guard let slot = settled.first(where: { $0.startDate <= date && date < $0.endDate }) else {
             return nil
         }
-        if isAllIn { return slot.sekPerKwh }
-        return policy.retailPrice(for: slot, gridTariff: gridTariff)
+        if isAllIn {
+            return .supplier(slot: slot, includedGridTariff: includesNetworkFee && tibberGridTariff.hasFee ? tibberGridTariff : nil)
+        }
+        return .market(spot: slot, policy: policy, gridTariff: gridTariff)
+    }
+}
+
+extension PlannerPrices {
+    /// The currency of ``readerPrice(policy:at:)``. Elpriser's prices are Swedish kronor.
+    var readerCurrency: String { currency?.uppercased() ?? "SEK" }
+
+    /// The reader's price at `date`. ENTSO-E prices are used as published, because the rate policy's
+    /// charges are in kronor.
+    func readerPrice(policy: ElectricityRatePolicy, at date: Date) -> Double? {
+        if origin == .entsoe { return ChargingPlanner.currentPrice(prices: points, at: date) }
+        return currentBreakdown(policy: policy, tibberGridTariff: .none, at: date)?.total
     }
 }
 
@@ -115,6 +136,17 @@ actor PlannerPriceProvider: ChargingPlannerPriceSource {
     private let now: @Sendable () -> Date
     private let logger = AppLog.logger("elpriser")
 
+    struct EuropeanSource: Sendable {
+        let zone: EuropeanSpotZone
+        let fetch: @Sendable () async -> EuropeanSpotPrices?
+    }
+
+    private let europeanSource = OSAllocatedUnfairLock<@Sendable () async -> EuropeanSource?>(initialState: { nil })
+
+    nonisolated func setEuropeanSource(_ source: @escaping @Sendable () async -> EuropeanSource?) {
+        europeanSource.withLock { $0 = source }
+    }
+
     private let tibberSource = OSAllocatedUnfairLock<@Sendable () async -> TibberSource?>(initialState: { nil })
     private let marketPricingSource = OSAllocatedUnfairLock<@Sendable () async -> MarketPricing?>(initialState: { nil })
     private var cachedHomeID: String?
@@ -152,6 +184,18 @@ actor PlannerPriceProvider: ChargingPlannerPriceSource {
 
     func resolve(zone: ElspotZone) async -> PlannerPrices {
         let current = now()
+        let european = europeanSource.withLock { $0 }
+        if let source = await european() {
+            forgetTibber()
+            let result = await source.fetch()
+            let loaded = await ENTSOEDayAheadClient.shared.fetchedAt(for: source.zone)
+            let currentZone = await european()?.zone
+            return remember(PlannerPrices(
+                points: currentZone == source.zone && !Task.isCancelled ? result?.points ?? [] : [],
+                origin: .entsoe, fetchedAt: loaded, tibberConnected: false,
+                currency: result?.currency, timeZoneIdentifier: source.zone.calendar.timeZone.identifier
+            ))
+        }
         let provide = tibberSource.withLock { $0 }
         guard let source = await provide() else {
             forgetTibber()
@@ -263,7 +307,7 @@ actor PlannerPriceProvider: ChargingPlannerPriceSource {
             if generation == tibberGeneration { lastAttempt = nil }
         } catch {
             guard generation == tibberGeneration else { return }
-            logger.error("Tibber price fetch failed: \(String(describing: error), privacy: .public)")
+            logger.error("Tibber price fetch failed: \(DiagnosticRedaction.describe(error), privacy: .public)")
             tibberProblem = (error as? DirectChargerError)?.errorDescription ?? error.localizedDescription
         }
     }

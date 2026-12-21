@@ -1,0 +1,1 @@
+- **More complete vehicle readings.** Polestar keeps separate trip and charging energy figures, shows conditioning details and reuses cached readings without spending request quota. Volvo shares simultaneous command and energy capability checks and reports unavailable fuel, tyre, brake and lighting readings.

@@ -1,0 +1,1 @@
+- **Automatic charging with ENTSO-E.** Confirm auto-start for your selected bidding zone in Plan Automations. Hisingen reuses published prices and completed Perific hours across launches.

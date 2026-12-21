@@ -20,13 +20,14 @@ struct NowInstrument: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.panelRefresh) private var panelRefresh
     @State private var showsReadingTimes = false
     @State private var cardsShown = false
     @State private var summaryExpanded = false
 
     private var summaryOnly: Bool { preferences.compactNowSummary && !summaryExpanded }
 
-    private var condensed: Bool { HisingenTheme.layoutWidth < 540 }
+    private var condensed: Bool { HisingenTheme.readingWidth < 540 }
     private var inset: CGFloat { HisingenTheme.cardPadding }
     private var showsLastReading: Bool {
         state.freshness.isCached || state.hasOldData() || !state.freshness.retainedDataCategories.isEmpty
@@ -61,6 +62,15 @@ struct NowInstrument: View {
         if usesCompactOverview, state.isCharging,
            visibleQuickControls.contains(.charging), state.hasFreshReading(.charging) { return nil }
         return state.activeVerdict
+    }
+
+    /// The controls are off only because the data is too old to act on. Said once above the cards,
+    /// with the button that fixes it, instead of on every card.
+    private var needsRefresh: Bool {
+        guard panelRefresh != nil else { return false }
+        let lock: RemoteCommand = state.exteriorStatus?.isLocked == true ? .unlock : .lock
+        return [lock, .stopClimate, .startChargingOverride, .setChargeTarget(chargeBounds.targetRange.upperBound)]
+            .contains { commandGate.availability($0) == .unavailableUntilRefresh }
     }
 
     private var modelName: String { state.identity.modelName ?? state.model.displayName }
@@ -275,6 +285,16 @@ struct NowInstrument: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .contentTransition(reduceMotion ? .identity : .opacity)
             }
+            if needsRefresh {
+                HStack(alignment: .center, spacing: 10) {
+                    Text(panelRefresh?.blockedReason ?? L10n.text("Refresh to use the controls."))
+                        .hisType(.label)
+                        .foregroundStyle(HisingenTheme.inkMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    InlineRefreshButton()
+                }
+                .padding(.top, 2)
+            }
             if !usesCompactOverview, let attentionMessage {
                 Label(attentionMessage.message, systemImage: attentionSymbol(for: attentionMessage))
                     .hisType(.subhead)
@@ -360,7 +380,7 @@ struct NowInstrument: View {
     }
 
     private var profileHeight: CGFloat {
-        if typeSize.isAccessibilitySize && condensed { return 48 }
+        if typeSize >= .accessibility3 && condensed { return 48 }
         if usesCompactOverview { return condensed ? 64 : min(104, HisingenTheme.layoutWidth * 0.18) }
         return condensed ? 104 : min(196, HisingenTheme.layoutWidth * 0.30)
     }
@@ -758,7 +778,7 @@ struct NowInstrument: View {
     }
 
     /// The note line under a limit stepper's value. A queued change says what is coming, the
-    /// top of the range says why the verb reads "Lower", and otherwise a setting the car has
+    /// top of the range says why plus is off, and otherwise a setting the car has
     /// not touched for over a month says when it was last set, with the same wording the
     /// charging card's rows carry. Static so tests can pin the choice without rendering.
     static func limitControlNote(
@@ -778,51 +798,28 @@ struct NowInstrument: View {
         current: Int?,
         queued: Int?,
         changedAt: Date? = nil,
-        format: (Int) -> String,
+        format: @escaping (Int) -> String,
         command: @escaping (Int) -> RemoteCommand
     ) -> some View {
-        // Step from the queued value so repeated presses advance before the car applies them.
         let base = queued ?? current
-        let press = base.map { LimitStepping.pressed($0, within: range, step: preferences.nowLimitStep) }
-        let note = Self.limitControlNote(
-            queued: queued, base: base, upperBound: range.upperBound,
-            changedAt: changedAt, format: format
-        )
-        let action = press.map {
-            $0.restarts
-                ? L10n.format("Lower to %@", format($0.value))
-                : L10n.format("Raise to %@", format($0.value))
+        let awaiting = state.commandState.receipts.contains {
+            $0.status.isAwaiting && $0.commandIdentifier == command(range.upperBound).identifier
         }
-        return quickControl(
-            symbol: symbol,
-            name: name,
-            value: current.map(format) ?? L10n.text("Unavailable"),
-            reading: .charging, hasReading: current != nil,
-            note: note,
+        return LimitStepperCard(
+            symbol: symbol, name: name, range: range, step: preferences.nowLimitStep,
+            current: current, queued: queued,
+            note: awaiting ? L10n.text("Command sent: waiting for the vehicle") : Self.limitControlNote(
+                queued: queued, base: base, upperBound: range.upperBound,
+                changedAt: changedAt, format: format
+            ),
+            age: current == nil ? nil : ownAge(.charging),
+            vin: state.identity.vin,
             entry: current.map {
                 LimitEntry(title: name, unit: unit, range: range, current: $0,
                            rangeText: L10n.format("From %1$@ to %2$@", format(range.lowerBound), format(range.upperBound)),
                            command: command)
             },
-            // One VoiceOver adjustment gesture: increment matches the card's press (a step up,
-            // or the restart value at the ceiling); decrement is the same step downwards, which
-            // the pointer never needed because the card only climbs.
-            adjustment: { direction in
-                guard let base else { return nil }
-                let limitDirection: LimitStepping.Direction?
-                switch direction {
-                case .increment: limitDirection = .up
-                case .decrement: limitDirection = .down
-                @unknown default: limitDirection = nil
-                }
-                guard let limitDirection else { return nil }
-                return LimitStepping.adjusted(base, within: range,
-                                              step: preferences.nowLimitStep,
-                                              direction: limitDirection)
-                    .map(command)
-            },
-            action: action,
-            command: command(press?.value ?? base ?? range.upperBound)
+            gate: commandGate, refreshIsExplained: needsRefresh, format: format, command: command
         )
     }
 
@@ -838,9 +835,7 @@ struct NowInstrument: View {
         readout: String? = nil,
         countdown: CardCountdownSource? = nil,
         note: String? = nil,
-        entry: LimitEntry? = nil,
         valueIsWarning: Bool = false,
-        adjustment: ((AccessibilityAdjustmentDirection) -> RemoteCommand?)? = nil,
         action: String?,
         command: RemoteCommand
     ) -> some View {
@@ -861,7 +856,8 @@ struct NowInstrument: View {
             let sending = commandGate.isSending(command)
             let commandTitle = command.title(temperatureUnit: preferences.temperatureUnit)
             let visibleAction = sending ? L10n.text("Sending…") : action
-            let blockedReason = availability.isAvailable || sending || awaiting ? nil : availability.shortReason
+            let blockedReason = availability.isAvailable || sending || awaiting
+                || (needsRefresh && availability == .unavailableUntilRefresh) ? nil : availability.shortReason
             Button {
                 commandGate.send(command)
             } label: {
@@ -880,20 +876,6 @@ struct NowInstrument: View {
             .accessibilityLabel(sending ? visibleAction : commandTitle)
             .accessibilityValue(spoken)
             .accessibilityHint(availability.shortReason ?? "")
-            .accessibilityAdjustableActionIf(adjustment != nil) { direction in
-                guard let next = adjustment?(direction),
-                      commandGate.availability(next).isAvailable else { return }
-                commandGate.send(next)
-            }
-            .overlay(alignment: .bottomTrailing) {
-                if let entry {
-                    LimitEntryButton(
-                        entry: entry, isAvailable: availability.isAvailable,
-                        color: activity?.secondary ?? HisingenTheme.inkMuted, send: commandGate.send
-                    )
-                    .padding(6)
-                }
-            }
         } else {
             quickControlLabel(symbol: symbol, name: name, value: value, valueColor: valueColor, detail: detail,
                               activity: reportedActivity, symbolMotion: symbolMotion, waiting: awaiting,

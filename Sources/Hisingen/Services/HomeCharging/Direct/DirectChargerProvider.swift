@@ -161,17 +161,27 @@ actor BearerSession {
         }
     }
 
+    static let refusedSignInBackoff: TimeInterval = 15 * 60
+    static let throttledSignInBackoff: TimeInterval = 5 * 60
+    private var signInBlockedUntil: Date?
+    private var signInBlockedError: DirectChargerError?
+
     func signOut() {
         authentication?.cancel()
         authentication = nil
         authenticationID = nil
         token = nil
         expiry = nil
+        signInBlockedUntil = nil
+        signInBlockedError = nil
     }
 
-    private func currentToken() async throws -> String {
+    func currentToken() async throws -> String {
         try Task.checkCancellation()
         if let token, let expiry, expiry > now() { return token }
+        if let until = signInBlockedUntil, until > now(), let blocked = signInBlockedError {
+            throw blocked
+        }
         if let authentication {
             return try await authentication.value
         }
@@ -187,6 +197,16 @@ actor BearerSession {
             do {
                 fresh = try await authenticate(transport)
             } catch let error as DirectChargerError {
+                switch error {
+                case .unauthorized:
+                    signInBlockedUntil = now().addingTimeInterval(Self.refusedSignInBackoff)
+                    signInBlockedError = error
+                case .rateLimited(let retryAfter):
+                    signInBlockedUntil = now().addingTimeInterval(retryAfter ?? Self.throttledSignInBackoff)
+                    signInBlockedError = error
+                default:
+                    break
+                }
                 throw error
             } catch is CancellationError {
                 throw CancellationError()
@@ -194,6 +214,8 @@ actor BearerSession {
                 throw DirectChargerError.unreachable
             }
             try Task.checkCancellation()
+            signInBlockedUntil = nil
+            signInBlockedError = nil
             token = fresh.value
             expiry = now().addingTimeInterval(fresh.lifetime - min(fresh.lifetime / 2, Self.renewalMargin))
             return fresh.value

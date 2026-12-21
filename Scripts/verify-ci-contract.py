@@ -113,7 +113,7 @@ class ChangeDetectionTests(unittest.TestCase):
         spec.loader.exec_module(self.changes)
 
     def test_documentation_only_changes_skip_the_native_lanes(self):
-        for paths in (["README.md"], ["CHANGELOG.md", "docs/install.md"], ["site/updates/appcast.xml"], ["home-assistant/custom_components/x.py"], [".github/pull_request_template.md"]):
+        for paths in (["README.md"], ["CHANGELOG.md", "docs/install.md"], ["site/updates/appcast.xml"], ["home-assistant/tests/x.py"], ["custom_components/x.py"], [".github/pull_request_template.md"]):
             with self.subTest(paths=paths):
                 self.assertFalse(self.changes.needs_native(paths))
 

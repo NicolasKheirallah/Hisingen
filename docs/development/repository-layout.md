@@ -22,10 +22,16 @@
 ├── Sources/HisingenIntents/  Shared AppIntent types, command router and widget snapshot wire format
 ├── Sources/HisingenWidget/  WidgetKit extension target: desktop widget + Control Center controls
 ├── Tests/HisingenTests/
-│   ├── Unit/             18 files, Swift Testing, no network
-│   ├── Integration/      2 files, real network calls, credential-gated
-│   └── Fixtures/         26 sanitized JSON response fixtures
+│   ├── Unit/             Deterministic Swift Testing unit suites, no network
+│   ├── Integration/      Real network suites, always credential-gated
+│   └── Fixtures/         Sanitized JSON, protobuf, and text fixtures
 ├── Tests/HisingenWidgetTests/  Snapshot round-trip tests importing both the app and widget targets
+├── Windows/              Native Windows 11 WinUI 3 app, Domain/Persistence libraries, and tests
+├── custom_components/    Home Assistant component (`hisingen_home_charging`), at the root because HACS looks there
+├── home-assistant/       Python tests for the component
+├── Shared/               Cross-platform shared contract fixtures and specifications
+├── site/                 Static documentation and Sparkle update feed fallback assets
+├── changelog.d/          Per-change unreleased changelog fragments
 ├── docs/                 This documentation set (+ oauth-callback.html, the Volvo redirect bridge)
 ├── Scripts/              doctor.sh, test.sh, check-localization.py (translation coverage/duplicate-key check)
 ├── .github/
@@ -90,7 +96,7 @@ What follows from that:
 
 **`UI/`**: AppKit shell (`StatusItemController`) and every SwiftUI view. Should only ever import `Domain` types and call through `VehicleProviding`-adjacent closures, never a provider-specific DTO.
 
-**`Tests/HisingenTests/Unit/`**: no network calls, ever. **`Integration/`**: real network calls, always credential-gated via a runtime `.disabled(if:)` trait, never a compile flag. **`Fixtures/`**: sanitized JSON only;
+**`Tests/HisingenTests/Unit/`**: no network calls, ever. **`Integration/`**: real network calls, always credential-gated via a runtime `.disabled(if:)` trait, never a compile flag. **`Fixtures/`**: sanitized fixtures only (never live tokens, VINs, or personal data).
 ## Important entry points
 
 | If you're... | Start here |

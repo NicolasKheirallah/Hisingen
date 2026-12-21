@@ -37,6 +37,7 @@ struct SettingsAppearanceCard: View {
     @State private var carRenderAngle: CarRenderAngle = .frontThreeQuarter
     @State private var panelSize = PanelSize.standard
     @State private var contentDensity = ContentDensity.standard
+    @State private var textSize = TextSize.standard
     @State private var customSizeEnabled = false
     @State private var customWidth: Double = 0
     @State private var customHeight: Double = 0
@@ -94,11 +95,13 @@ struct SettingsAppearanceCard: View {
     private func resetPanelGeometry() {
         panelSize = .standard
         contentDensity = .standard
+        textSize = .standard
         customSizeEnabled = false
         customWidth = Double(PanelSize.standard.width)
         customHeight = Double(PanelSize.standard.idealHeight)
         preferences.panelSize = .standard
         preferences.contentDensity = .standard
+        preferences.textSize = .standard
         preferences.customPanelSizeEnabled = false
         preferences.customPanelWidth = customWidth
         preferences.customPanelHeight = customHeight
@@ -152,6 +155,8 @@ struct SettingsAppearanceCard: View {
                     floatingChargingPanelRow.settingsMatch(L10n.text("Floating Charging Panel"))
                     panelSizeSection.settingsMatch(L10n.text("Panel Size"))
                     Divider().opacity(HisingenTheme.dividerOpacity)
+                    textSizeSection.settingsMatch(L10n.text("Text Size"))
+                    Divider().opacity(HisingenTheme.dividerOpacity)
                     contentDensitySection.settingsMatch(L10n.text("Content Density"))
                 }
             }
@@ -161,6 +166,11 @@ struct SettingsAppearanceCard: View {
         }
         .onChange(of: contentDensity) { _, newDensity in
             applyContentDensity(newDensity)
+        }
+        .onChange(of: textSize) { _, newSize in
+            preferences.textSize = newSize
+            binder.bump()
+            binder.notify(.presentation)
         }
         .sheet(item: $editingTheme) { definition in
             CustomThemeEditor(
@@ -196,6 +206,7 @@ struct SettingsAppearanceCard: View {
             }
             panelSize = preferences.panelSize
             contentDensity = preferences.contentDensity
+            textSize = preferences.textSize
             customSizeEnabled = preferences.customPanelSizeEnabled
             customWidth = preferences.customPanelWidth > 0
                 ? preferences.customPanelWidth
@@ -704,6 +715,23 @@ struct SettingsAppearanceCard: View {
         }
     }
 
+    private var textSizeSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(L10n.text("Text Size"))
+                .hisType(.body, weight: .medium)
+            UnderlineSegments(
+                options: TextSize.allCases.map { ($0, $0.title) },
+                selection: $textSize,
+                accessibilityLabel: L10n.text("Text Size")
+            )
+            Text(L10n.text("Applies to the panel and Settings. From 125% cards stack in one column."))
+                .hisType(.label)
+                .hisCaptionLeading()
+                .foregroundStyle(HisingenTheme.inkMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     @ViewBuilder
     private var contentDensitySection: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -711,7 +739,7 @@ struct SettingsAppearanceCard: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(L10n.text("Content Density"))
                         .hisType(.body, weight: .medium)
-                    Text(L10n.text("Type size and spacing, independently of the panel size"))
+                    Text(L10n.text("How tightly rows and cards are packed"))
                         .hisType(.caption)
                         .hisCaptionLeading()
                         .fixedSize(horizontal: false, vertical: true)

@@ -317,7 +317,14 @@ public sealed class DpapiCredentialStore(
             }
             finally
             {
-                LocalFree(output.Data);
+                if (output.Data != IntPtr.Zero)
+                {
+                    for (var index = 0; index < output.Size; index++)
+                    {
+                        Marshal.WriteByte(output.Data, index, 0);
+                    }
+                    LocalFree(output.Data);
+                }
                 if (description != IntPtr.Zero)
                 {
                     LocalFree(description);

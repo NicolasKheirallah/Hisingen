@@ -145,9 +145,9 @@ let package = Package(
         ),
         .testTarget(
             name: "HisingenWidgetTests",
-            // Round-trip tests need both sides: the app's snapshot writer and the widget's
-            // snapshot reader live in separate targets with no shared module between them,
-            // so this suite imports both and pins the JSON they exchange.
+            // Round-trip tests exercise both sides: the app's snapshot writer and the widget's
+            // snapshot reader exchange `VehicleWidgetSnapshot` (defined in `HisingenIntents`),
+            // and this suite imports both targets to pin the JSON they exchange.
             dependencies: ["HisingenWidget", "Hisingen", "HisingenDomain", "HisingenSupport", "HisingenIntents"],
             path: "Tests/HisingenWidgetTests",
             swiftSettings: testSwiftSettings,

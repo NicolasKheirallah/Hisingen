@@ -134,7 +134,8 @@ public sealed partial class App
 
         window?.RequestRemoteCommand(new NowCommandRequest(
             mapped.Control, mapped.Command, mapped.Parameters,
-            RequiresValue: false, VehicleId: CarId(scope)));
+            RequiresValue: false, VehicleId: CarId(scope),
+            RequiresConfirmation: true));
     }
 
     /// <summary>

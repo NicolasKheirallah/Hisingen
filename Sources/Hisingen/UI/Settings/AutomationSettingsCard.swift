@@ -2,8 +2,8 @@ import SwiftUI
 @testable import HisingenDomain
 @testable import HisingenSupport
 
-/// The reader's unattended actions: what runs at a time, what runs when the car arrives or
-/// leaves a saved charge location, and one command sent to every vehicle at once.
+/// The reader's unattended actions: what runs at a time, when the car arrives or leaves a saved
+/// charge location, or when a reading changes, and one command sent to every vehicle at once.
 ///
 /// Everything here is opt-in and empty by default. Each row's action is limited to the commands
 /// that need no confirmation (`AutomationCommandPolicy`), because these fire with nobody at the
@@ -18,6 +18,7 @@ struct AutomationSettingsCards: View {
         VStack(spacing: HisingenTheme.sectionSpacing) {
             ScheduledActionsCard(binder: binder, fleet: fleet)
             LocationTriggersCard(binder: binder, locations: savedLocations)
+            ConditionTriggersCard(binder: binder, fleet: fleet)
             FleetBroadcastCard(binder: binder)
             RecurringReportCard(binder: binder)
         }
@@ -149,10 +150,12 @@ private struct ScheduledActionsCard: View {
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .controlSize(.mini)
-                .accessibilityLabel(L10n.format("Enable %@", schedule.command.title))
+                .accessibilityLabel(L10n.format("Enable %@", automationActionTitle(
+                    command: schedule.command, routineID: schedule.routineID, routines: preferences.commandRoutines)))
 
-                commandMenu(command: schedule.command) { command in
-                    mutate(index) { $0.command = command }
+                automationActionMenu(command: schedule.command, routineID: schedule.routineID,
+                                     routines: preferences.commandRoutines) { command, routineID in
+                    mutate(index) { $0.command = command; $0.routineID = routineID }
                 }
 
                 Spacer(minLength: 0)
@@ -171,20 +174,15 @@ private struct ScheduledActionsCard: View {
                 .accessibilityLabel(L10n.text("Delete"))
             }
             HStack(spacing: 10) {
-                DatePicker("", selection: Binding(
-                    get: { Format.clockDate(hour: schedule.hour, minute: schedule.minute) },
-                    set: { date in
-                        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+                ClockTimePicker(label: L10n.text("Time"), minuteOfDay: Binding(
+                    get: { schedule.hour * 60 + schedule.minute },
+                    set: { picked in
                         mutate(index) {
-                            $0.hour = parts.hour ?? $0.hour
-                            $0.minute = parts.minute ?? $0.minute
+                            $0.hour = picked / 60
+                            $0.minute = picked % 60
                         }
-                    }
-                ), displayedComponents: .hourAndMinute)
-                .labelsHidden()
-                .controlSize(.small)
+                    }))
                 .frame(width: 82)
-                .accessibilityLabel(L10n.text("Time"))
 
                 weekdayChips(schedule: schedule, index: index)
                 Spacer(minLength: 0)
@@ -322,7 +320,8 @@ private struct LocationTriggersCard: View {
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .controlSize(.mini)
-                .accessibilityLabel(L10n.format("Enable %@", trigger.command.title))
+                .accessibilityLabel(L10n.format("Enable %@", automationActionTitle(
+                    command: trigger.command, routineID: trigger.routineID, routines: preferences.commandRoutines)))
 
                 Picker("", selection: Binding(
                     get: { trigger.event },
@@ -355,8 +354,9 @@ private struct LocationTriggersCard: View {
                 .help(L10n.text("Delete"))
                 .accessibilityLabel(L10n.text("Delete"))
             }
-            commandMenu(command: trigger.command) { command in
-                mutate(index) { $0.command = command }
+            automationActionMenu(command: trigger.command, routineID: trigger.routineID,
+                                 routines: preferences.commandRoutines) { command, routineID in
+                mutate(index) { $0.command = command; $0.routineID = routineID }
             }
         }
     }
@@ -409,7 +409,7 @@ private struct FleetBroadcastCard: View {
                 CardHeader(symbol: "car.2", title: L10n.text("Send to Every Vehicle"),
                            color: HisingenTheme.chartAttention)
                 HStack(spacing: 10) {
-                    commandMenu(command: command) { command = $0 }
+                    automationActionMenu(command: command) { chosen, _ in command = chosen }
                     Spacer(minLength: 0)
                     Button(L10n.text("Send now")) {
                         binder.notify(.broadcastCommand(command))
@@ -486,18 +486,28 @@ private struct RecurringReportCard: View {
 
 // MARK: - Shared menu
 
-/// The action menu a schedule and a trigger share. It lists only what
-/// `AutomationCommandPolicy` allows, so the reader cannot build a row that would be refused
-/// silently at its firing moment.
+/// The action menu every unattended rule shares. It lists only what `AutomationCommandPolicy`
+/// allows, and only the routines made entirely of such commands, so the reader cannot build a row
+/// that would be refused silently at its firing moment.
 @MainActor
-private func commandMenu(command: RemoteCommand, select: @escaping (RemoteCommand) -> Void) -> some View {
-    Menu {
+func automationActionMenu(command: RemoteCommand, routineID: UUID? = nil, routines: [CommandRoutine] = [],
+                          select: @escaping (RemoteCommand, UUID?) -> Void) -> some View {
+    let title = automationActionTitle(command: command, routineID: routineID, routines: routines)
+    return Menu {
         ForEach(Array(AutomationCommandPolicy.choices().enumerated()), id: \.offset) { _, choice in
-            Button(choice.title) { select(choice) }
+            Button(choice.title) { select(choice, nil) }
+        }
+        let runnable = routines.filter(\.runsUnattended)
+        if !runnable.isEmpty {
+            Section(L10n.text("Routines")) {
+                ForEach(runnable) { routine in
+                    Button(routine.name) { select(command, routine.id) }
+                }
+            }
         }
     } label: {
         HStack(spacing: 4) {
-            Text(command.title)
+            Text(title)
                 .hisType(.caption)
                 .lineLimit(1)
             Image(systemName: "chevron.up.chevron.down")
@@ -508,5 +518,11 @@ private func commandMenu(command: RemoteCommand, select: @escaping (RemoteComman
     .menuStyle(.borderlessButton)
     .controlSize(.small)
     .frame(maxWidth: 190)
-    .accessibilityLabel(command.title)
+    .accessibilityLabel(title)
+}
+
+@MainActor
+func automationActionTitle(command: RemoteCommand, routineID: UUID?, routines: [CommandRoutine]) -> String {
+    guard let routineID else { return command.title }
+    return routines.first { $0.id == routineID }?.name ?? L10n.text("Deleted routine")
 }

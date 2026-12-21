@@ -6,6 +6,58 @@ import Testing
 
 struct ENTSOEDayAheadTests {
     @Test
+    func europeanPlannerPreservesCurrencyAndNeverFallsThroughToSwedishPrices() async throws {
+        let series = try #require(ENTSOEDayAheadXML.parse(xml(), matching: EuropeanSpotZone.no2.eic))
+        let provider = PlannerPriceProvider()
+        provider.setEuropeanSource { .init(zone: .no2) { series } }
+        let prices = await provider.resolve(zone: .se3)
+        #expect(prices.origin == .entsoe)
+        #expect(prices.currency == "EUR")
+        #expect(prices.points == series.points)
+        #expect(prices.timeZoneIdentifier == "Europe/Oslo")
+        provider.setEuropeanSource { .init(zone: .no2) { nil } }
+        #expect(await provider.prices(for: .se3).isEmpty)
+    }
+
+    @Test
+    func energyCacheSurvivesReopeningAndClearsOnRemoval() throws {
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let series = try #require(ENTSOEDayAheadXML.parse(xml(), matching: EuropeanSpotZone.no2.eic))
+        EnergyCache("test", directory: directory).write(series)
+        func mode(_ url: URL) throws -> Int? {
+            try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int
+        }
+        #expect(try mode(directory) == 0o700)
+        #expect(try mode(directory.appending(path: "test.sqlite")) == 0o600)
+        let reopened = EnergyCache("test", directory: directory)
+        #expect(reopened.read(EuropeanSpotPrices.self)?.points == series.points)
+        reopened.clear()
+        #expect(reopened.read(EuropeanSpotPrices.self) == nil)
+    }
+
+    @Test("A failed refresh keeps the prices that still cover now, and drops them once they end")
+    func failedRefreshKeepsCurrentPrices() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [UnavailableENTSOETransport.self]
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let disk = EnergyCache("entsoe", directory: directory)
+        let prices = try #require(ENTSOEDayAheadXML.parse(xml(), matching: EuropeanSpotZone.no2.eic))
+        let start = try #require(prices.points.first?.startDate)
+        let end = try #require(prices.points.last?.endDate)
+        disk.write(SavedENTSOEPrices(zone: "NO2", loadedAt: start.addingTimeInterval(-3_600), prices: prices))
+
+        let client = ENTSOEDayAheadClient(disk: disk, configuration: configuration)
+        let during = start.addingTimeInterval(60)
+        #expect(await client.prices(zone: .no2, token: "fixture", now: during)?.points == prices.points)
+        // Inside the retry pause the same prices answer without another request.
+        #expect(await client.prices(zone: .no2, token: "fixture", now: during.addingTimeInterval(30))?.points == prices.points)
+        #expect(await client.fetchedAt(for: .no2) == start.addingTimeInterval(-3_600), "a failure is not a load")
+        #expect(await client.prices(zone: .no2, token: "fixture", now: end) == nil)
+    }
+
+    @Test
     func expandsBlockPricesAndPreservesNegativeValuesAndCurrency() throws {
         let prices = try #require(ENTSOEDayAheadXML.parse(xml(), matching: EuropeanSpotZone.no2.eic))
         #expect(prices.currency == "EUR")
@@ -80,6 +132,11 @@ struct ENTSOEDayAheadTests {
         #expect(preferences.chargingPlannerReadoutAvailable)
         #expect(!preferences.smartChargingPlannerAvailable)
         #expect(!preferences.hasPriceSource)
+        preferences.plannerAutoStartEnabled = true
+        #expect(preferences.smartChargingPlannerAvailable)
+        preferences.europeanSpotZone = .no1
+        #expect(!preferences.plannerAutoStartEnabled)
+        #expect(!preferences.smartChargingPlannerAvailable)
 
         preferences.europeanSpotZone = nil
         // With the zone gone the planner's own history infers Sweden again.
@@ -143,6 +200,11 @@ struct ENTSOEDayAheadTests {
         preferences.europeanSpotZone = .no2
         #expect(preferences.marketCountry == .other)
         #expect(!preferences.hasPriceSource)
+        preferences.plannerAutoStartEnabled = true
+        #expect(preferences.smartChargingPlannerAvailable)
+        preferences.europeanSpotZone = .no1
+        #expect(!preferences.plannerAutoStartEnabled)
+        #expect(!preferences.smartChargingPlannerAvailable)
 
         preferences.europeanSpotZone = nil
         #expect(preferences.marketCountry == .sweden)
@@ -229,5 +291,21 @@ struct ENTSOEDayAheadTests {
               \(series.joined(separator: "\n"))
             </Publication_MarketDocument>
             """.utf8)
+    }
+}
+
+/// What the client keeps on disk, in the shape it writes.
+private struct SavedENTSOEPrices: Codable {
+    let zone: String
+    let loadedAt: Date
+    let prices: EuropeanSpotPrices
+}
+
+private final class UnavailableENTSOETransport: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+    override func startLoading() {
+        client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
     }
 }

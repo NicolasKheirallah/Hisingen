@@ -29,7 +29,7 @@ struct HouseMeterInspectionTests {
         let preferences = PreferencesStore(defaults: defaults, keychain: keychain)
         preferences.features = FeatureSelection(enabled: [.smartChargingPlanner, .remoteCharging])
         let store = HomeChargingStore(defaults: defaults, keychain: keychain)
-        try store.saveCredentials(DirectChargerCredentials(username: "owner@example.se", password: "render"), for: .easee)
+        try store.saveLogin(.password(DirectChargerCredentials(username: "owner@example.se", password: "render")), for: .easee)
         store.pairing = HomeChargingPairing(
             baseURL: "", chargerID: "EH1", chargerName: "Garage", entities: HomeChargerEntityMap(), vin: "YSMTEST",
             locationID: "home-loc", locationAlias: "Home", timeZoneIdentifier: "Europe/Stockholm", source: .easee)
@@ -38,7 +38,10 @@ struct HouseMeterInspectionTests {
         transport.route({ $0.url?.path == "/api/accounts/login" }) { _ in .json(#"{"accessToken":"AT","expiresIn":3600}"#) }
         let rows = [(109, "3"), (120, carKw), (121, "12.42"), (96, "0"), (48, "16"), (250, "true")]
             .map { #"{"id":\#($0.0),"timestamp":"2026-11-10T08:00:00Z","dataType":3,"value":"\#($0.1)"}"# }
-        transport.route({ ($0.url?.path ?? "").hasSuffix("/observations") }) { _ in .json(#"{"observations":[\#(rows.joined(separator: ","))]}"#) }
+        let stamp = now.ISO8601Format()
+        transport.route("GET", "/state/EQ1/observations", .json(
+            #"{"observations":[{"id":40,"value":"3.2","timestamp":"\#(stamp)"},{"id":41,"value":"0","timestamp":"\#(stamp)"}]}"#))
+        transport.route({ $0.url?.path == "/state/EH1/observations" }) { _ in .json(#"{"observations":[\#(rows.joined(separator: ","))]}"#) }
         transport.route("GET", "/api/sessions/", .json("[]"))
 
         let ms = Int(now.addingTimeInterval(-packetAge).timeIntervalSince1970 * 1_000)
@@ -129,6 +132,12 @@ struct HouseMeterInspectionTests {
                              dark: dark, window: window, output: output, harness: setup)
             try await render(SettingsHouseMeterCard(meter: live.model.houseMeter), width: 560, name: "settings-connected",
                              dark: dark, window: window, output: output, harness: live)
+        }
+        setup.model.houseMeter.select(HouseMeter(id: "EQ1", name: "Garage (EQ1)", timeZoneIdentifier: nil, equalizer: true))
+        await eventually { setup.model.houseMeter.link == .live }
+        for dark in [false, true] {
+            try await render(SettingsHouseMeterCard(meter: setup.model.houseMeter), width: 560, name: "settings-equalizer",
+                             dark: dark, window: window, output: output, harness: setup)
         }
         // Perific stops accepting the saved login: the card asks for it again.
         refused.transport.route("PUT", "/createtoken", .json("{}", status: 401))

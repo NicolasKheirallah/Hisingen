@@ -30,7 +30,7 @@ extension PreferencesStore {
                 // the next read must actually retry instead of replaying a cached empty.
                 return ""
             } catch {
-                logger.error("Reading the account email from the Keychain failed; falling back to the legacy value: \(String(describing: error), privacy: .public)")
+                logger.error("Reading the account email from the Keychain failed; falling back to the legacy value: \(DiagnosticRedaction.describe(error), privacy: .public)")
             }
             let legacy = d.string(forKey: "polestar_email")
             if let legacy, !legacy.isEmpty {
@@ -41,7 +41,7 @@ extension PreferencesStore {
                         try keychain.saveEmail(legacy)
                         d.removeObject(forKey: "polestar_email")
                     } catch {
-                        logger.error("Migrating the account email to the Keychain failed; the legacy value stays in UserDefaults until the next launch: \(String(describing: error), privacy: .public)")
+                        logger.error("Migrating the account email to the Keychain failed; the legacy value stays in UserDefaults until the next launch: \(DiagnosticRedaction.describe(error), privacy: .public)")
                     }
                 }
                 cachedEmail = legacy
@@ -58,7 +58,7 @@ extension PreferencesStore {
                 do {
                     try keychain.deleteEmail()
                 } catch {
-                    logger.error("Deleting the account email from the Keychain failed: \(String(describing: error), privacy: .public)")
+                    logger.error("Deleting the account email from the Keychain failed: \(DiagnosticRedaction.describe(error), privacy: .public)")
                 }
                 d.removeObject(forKey: "polestar_email")
             } else {
@@ -70,7 +70,7 @@ extension PreferencesStore {
                     // value too, so in-session consumers don't rely on an email that will not
                     // survive relaunch.
                     cachedEmail = previous
-                    logger.error("Saving the account email to the Keychain failed; it will not persist across launches: \(String(describing: error), privacy: .public)")
+                    logger.error("Saving the account email to the Keychain failed; it will not persist across launches: \(DiagnosticRedaction.describe(error), privacy: .public)")
                 }
             }
         }

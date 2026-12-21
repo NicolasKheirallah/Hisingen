@@ -16,7 +16,7 @@ extension InfoTabView {
     /// Day and month only. A service date is a planning hint, not a timestamp.
     func serviceForecastDayText(_ date: Date) -> String {
         let formatter = DateFormatter()
-        formatter.locale = L10n.displayLocale
+        formatter.locale = L10n.dateLocale
         formatter.setLocalizedDateFormatFromTemplate("d MMM")
         return formatter.string(from: date)
     }

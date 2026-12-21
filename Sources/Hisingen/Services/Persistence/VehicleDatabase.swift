@@ -439,6 +439,36 @@ final class VehicleDatabase: @unchecked Sendable {
     );
     CREATE INDEX IF NOT EXISTS idx_trip_tags_vin ON trip_tags(vin, updated_at DESC);
 
+    -- Trips the reader typed in or imported, and the places and notes they put on any trip.
+    -- Additive tables, so an existing install picks them up without a schema-version migration.
+    CREATE TABLE IF NOT EXISTS logged_trips (
+        id TEXT NOT NULL,
+        vin TEXT NOT NULL,
+        started_at REAL NOT NULL,
+        ended_at REAL NOT NULL,
+        distance_km REAL NOT NULL,
+        start_odometer_km REAL,
+        end_odometer_km REAL,
+        average_consumption REAL,
+        start_latitude REAL,
+        start_longitude REAL,
+        end_latitude REAL,
+        end_longitude REAL,
+        source TEXT NOT NULL,
+        PRIMARY KEY (id, vin)
+    );
+    CREATE INDEX IF NOT EXISTS idx_logged_trips_vin ON logged_trips(vin, ended_at DESC);
+
+    CREATE TABLE IF NOT EXISTS trip_details (
+        trip_id TEXT NOT NULL,
+        vin TEXT NOT NULL,
+        start_place TEXT NOT NULL,
+        end_place TEXT NOT NULL,
+        note TEXT NOT NULL,
+        updated_at REAL NOT NULL,
+        PRIMARY KEY (trip_id, vin)
+    );
+
     CREATE TABLE IF NOT EXISTS remote_commands_log (
         id TEXT PRIMARY KEY NOT NULL,
         vin TEXT NOT NULL,

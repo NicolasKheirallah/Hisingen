@@ -36,6 +36,9 @@ private final class MockEaseeCloud: @unchecked Sendable {
             return status == 200 ? .json(#"{"accessToken":"AT","expiresIn":3600,"refreshToken":"RT","tokenType":"Bearer"}"#)
                                  : .json(#"{"title":"Bad credentials"}"#, status: status)
         }
+        transport.route("GET", "/api/chargers", .json(#"[{"id":"EH1","name":"Garage"}]"#))
+        transport.route("POST", "/api/accounts/refresh_token",
+                        .json(#"{"accessToken":"AT2","expiresIn":3600,"refreshToken":"RT2"}"#))
         transport.route({ $0.httpMethod == "GET" && ($0.url?.path ?? "").hasSuffix("/observations") }) { [weak self] _ in
             guard let self else { return .json("{}", status: 503) }
             let (mode, power, energy, reason, dynamic) = self.lock.withLock { (self.opMode, self.power, self.energy, self.reason, self.dynamicCurrent) }
@@ -82,7 +85,7 @@ private final class DirectHarness {
 
     init(shared: Bool = false, signedIn: Bool = true) throws {
         let store = HomeChargingStore(defaults: scoped.defaults, keychain: scoped.keychain)
-        if signedIn { try store.saveCredentials(DirectChargerCredentials(username: "owner@example.se", password: "pw-1"), for: .easee) }
+        if signedIn { try store.saveLogin(.password(DirectChargerCredentials(username: "owner@example.se", password: "pw-1")), for: .easee) }
         store.pairing = HomeChargingPairing(
             baseURL: "", chargerID: "EH1", chargerName: "Garage", entities: HomeChargerEntityMap(), vin: vin,
             locationID: "home-loc", locationAlias: "Home", isSharedCharger: shared,
@@ -96,6 +99,10 @@ private final class DirectHarness {
                 transport: cloud.transport, socketConnector: nil, now: { clock.now },
                 wait: { _ in try await Task.sleep(for: .seconds(3_600)) },
                 spotPrices: { _ in [] }, observesWake: false))
+    }
+
+    func savedLogin() throws -> VendorLogin? {
+        try HomeChargingStore(defaults: scoped.defaults, keychain: scoped.keychain).login(for: .easee)
     }
 
     func connect() async {
@@ -242,6 +249,33 @@ struct DirectChargerModelTests {
         harness.model.stop()
     }
 
+    @Test("A mistyped password is refused and the saved login stays")
+    func mistypedReplacementKeepsTheLogin() async throws {
+        let harness = try DirectHarness()
+        await harness.connect()
+        let before = try harness.savedLogin()
+        harness.cloud.setLogin(status: 400)
+        await #expect(throws: DirectChargerError.unauthorized) {
+            try await harness.model.replaceCredentials(DirectChargerCredentials(username: "owner@example.se", password: "typo"))
+        }
+        #expect(try harness.savedLogin() == before)
+        harness.model.stop()
+    }
+
+    @Test("A password saved by an earlier version is replaced by the refresh token it earns")
+    func passwordBecomesRefreshToken() async throws {
+        let harness = try DirectHarness()
+        await harness.connect()
+        #expect(try harness.savedLogin() == .session(VendorSession(username: "owner@example.se", token: "RT")))
+        #expect(harness.model.savedUsername(for: .easee) == "owner@example.se")
+
+        // A later start refreshes, stores the rotated token, and never signs in again.
+        _ = try await harness.model.resumeDirect(.easee)
+        #expect(try harness.savedLogin() == .session(VendorSession(username: "owner@example.se", token: "RT2")))
+        #expect(harness.cloud.transport.requests(path: "/api/accounts/login").count == 1)
+        harness.model.stop()
+    }
+
     @Test("With the service unreachable the last readings stay and the link says reconnecting")
     func unreachableKeepsReadings() async throws {
         let harness = try DirectHarness()
@@ -327,13 +361,13 @@ struct DirectChargerModelTests {
         let harness = try DirectHarness()
         await harness.connect()
         #expect(harness.model.hasSavedCredentials(for: .easee))
-        harness.model.signOutDirect()
+        try harness.model.signOutDirect()
         #expect(harness.model.pairing == nil)
         #expect(!harness.model.hasSavedCredentials(for: .easee))
         #expect(harness.model.link == .notConfigured)
 
         let again = try DirectHarness()
-        again.model.eraseEverything()
+        try again.model.eraseEverything()
         #expect(!again.model.hasSavedCredentials(for: .easee))
     }
 

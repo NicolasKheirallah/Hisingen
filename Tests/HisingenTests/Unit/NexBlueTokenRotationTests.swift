@@ -35,7 +35,7 @@ struct NexBlueTokenRotationTests {
     func aGrantFinishingAfterSignOutIsRefusedAndStoresNothing() throws {
         let store = makeStore()
         try store.saveNexBlueRefreshToken("t1")
-        store.deleteCredentials(for: .nexBlue)
+        try store.deleteCredentials(for: .nexBlue)
         #expect(throws: DirectChargerError.unauthorized) {
             try store.updateNexBlueRefreshToken("t2", previous: "t1")
         }

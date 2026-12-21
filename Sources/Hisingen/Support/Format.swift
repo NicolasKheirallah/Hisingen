@@ -41,7 +41,7 @@ enum Format {
     /// Locale decimal separator, grouping off unless asked: a live catch found a fixed "."
     /// rendering "591.0 km" beside "238,2 kWh" on the same sv-SE History screen.
     static func distance(km: Double, decimals: Int = 1, unit: DistanceUnit, grouped: Bool = false) -> String {
-        let value = unit == .kilometers ? km : km * UnitConversion.kilometersPerMile
+        let value = unit == .kilometers ? km : km * UnitConversion.milesPerKilometer
         let formatted = formattedNumber(value, decimals: decimals, grouping: grouped)
             ?? String(format: "%.*f", decimals, value)
         return "\(formatted) \(unit.suffix)"
@@ -72,13 +72,13 @@ enum Format {
         unit: DistanceUnit = .kilometers
     ) -> String {
         let kmH = chargingRateKmPerHour(powerWatts: powerWatts, consumptionWhPerKm: consumptionWhPerKm)
-        let converted = unit == .kilometers ? kmH : Int((Double(kmH) * UnitConversion.kilometersPerMile).rounded())
+        let converted = unit == .kilometers ? kmH : Int((Double(kmH) * UnitConversion.milesPerKilometer).rounded())
         let speedSuffix = unit == .kilometers ? "km/h" : "mph"
         return "+\(converted) \(speedSuffix)"
     }
 
     static func speed(kmH: Int, unit: DistanceUnit) -> String {
-        let converted = unit == .kilometers ? kmH : Int((Double(kmH) * UnitConversion.kilometersPerMile).rounded())
+        let converted = unit == .kilometers ? kmH : Int((Double(kmH) * UnitConversion.milesPerKilometer).rounded())
         return "\(converted) \(unit == .kilometers ? "km/h" : "mph")"
     }
 
@@ -242,10 +242,14 @@ enum Format {
         return formatter
     }
 
-    static var dateTimeFormatter: DateFormatter { localizedDateFormatter(dateStyle: .short) }
+    /// A date and time for reading: "17 Dec 2026, 22:52". The month is a word, so nobody has to
+    /// guess which number is the day, and the order follows the Mac's region.
+    static var dateTimeFormatter: DateFormatter {
+        localizedDateFormatter(dateStyle: .medium, locale: AppTimeFormat.current.locale(basedOn: L10n.dateLocale))
+    }
 
     static var dateFormatter: DateFormatter {
-        localizedDateFormatter(dateStyle: .short, timeStyle: .none, locale: L10n.displayLocale)
+        localizedDateFormatter(dateStyle: .medium, timeStyle: .none, locale: L10n.dateLocale)
     }
 
     static var timeFormatter: DateFormatter { localizedDateFormatter() }
@@ -260,6 +264,8 @@ enum Format {
         shortTime(date: clockDate(hour: hour, minute: minute), timeZone: clockTimeZone)
     }
 
+    private static let iso8601Lock = NSLock()
+
     /// Shared ISO-8601 formatter for exports (previously constructed per session row).
     nonisolated(unsafe) static let iso8601: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
@@ -267,12 +273,55 @@ enum Format {
         return formatter
     }()
 
+    /// Thread-safe ISO-8601 formatting using the shared formatter under a lock.
+    static func iso8601String(from date: Date) -> String {
+        iso8601Lock.lock()
+        defer { iso8601Lock.unlock() }
+        return iso8601.string(from: date)
+    }
+
     static func shortDate(date: Date) -> String {
-        dateFormatter.string(from: date)
+        dateFormattersLock.lock()
+        defer { dateFormattersLock.unlock() }
+        let key = DateFormatterKey(
+            locale: L10n.dateLocale, timeZone: .current,
+            dateStyle: .medium, timeStyle: .none, hourOnly: false
+        )
+        let formatter: DateFormatter
+        if let cached = dateFormatters[key] {
+            formatter = cached
+        } else {
+            let created = DateFormatter()
+            created.locale = key.locale
+            created.timeZone = key.timeZone
+            created.dateStyle = key.dateStyle
+            created.timeStyle = key.timeStyle
+            dateFormatters[key] = created
+            formatter = created
+        }
+        return formatter.string(from: date)
     }
 
     static func shortTime(date: Date, timeZone: TimeZone = .current) -> String {
-        localizedDateFormatter(timeZone: timeZone).string(from: date)
+        dateFormattersLock.lock()
+        defer { dateFormattersLock.unlock() }
+        let key = DateFormatterKey(
+            locale: L10n.clockLocale, timeZone: timeZone,
+            dateStyle: .none, timeStyle: .short, hourOnly: false
+        )
+        let formatter: DateFormatter
+        if let cached = dateFormatters[key] {
+            formatter = cached
+        } else {
+            let created = DateFormatter()
+            created.locale = key.locale
+            created.timeZone = key.timeZone
+            created.dateStyle = key.dateStyle
+            created.timeStyle = key.timeStyle
+            dateFormatters[key] = created
+            formatter = created
+        }
+        return formatter.string(from: date)
     }
 
 }

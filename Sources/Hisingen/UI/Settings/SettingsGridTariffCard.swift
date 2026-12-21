@@ -166,7 +166,7 @@ struct SettingsGridTariffCard: View {
                 case .sweden:
                     Text(L10n.text("Vattenfall single tariff (E4)")).tag(GridTariff.Kind.vattenfallSingle)
                     Text(L10n.text("Vattenfall time tariff (T4)")).tag(GridTariff.Kind.vattenfallTime)
-                    Text(L10n.text("Ellevio capacity tariff (effektavgift)")).tag(GridTariff.Kind.ellevioSweden)
+                    Text(L10n.text("Ellevio fuse tariff")).tag(GridTariff.Kind.ellevioSweden)
                 case .norway:
                     Text(L10n.text("Elvia day and night tariff")).tag(GridTariff.Kind.elviaNorway)
                 case .denmark:
@@ -260,23 +260,26 @@ struct SettingsGridTariffCard: View {
             if tariff.isTimeVarying {
                 KVRow(L10n.text("Other time"), L10n.format("%@ öre/kWh", Format.number(tariff.offPeakOrePerKwh, decimals: 1)))
             }
-            HStack {
-                Text(L10n.text("Main fuse")).hisType(.body, weight: .medium).foregroundStyle(HisingenTheme.ink)
-                Spacer(minLength: 8)
-                Picker("", selection: fuseBinding) {
-                    ForEach(GridTariff.vattenfallFuseSizes, id: \.self) { Text(Format.amps($0)).tag($0) }
+            if tariff.region == .sweden {
+                HStack {
+                    Text(L10n.text("Main fuse")).hisType(.body, weight: .medium).foregroundStyle(HisingenTheme.ink)
+                    Spacer(minLength: 8)
+                    Picker("", selection: fuseBinding) {
+                        ForEach(GridTariff.vattenfallFuseSizes, id: \.self) { Text(Format.amps($0)).tag($0) }
+                    }
+                    .labelsHidden()
+                    .accessibilityLabel(L10n.text("Main fuse"))
+                    .controlSize(.small)
+                    .frame(maxWidth: 100)
                 }
-                .labelsHidden()
-                .accessibilityLabel(L10n.text("Main fuse"))
-                .controlSize(.small)
-                .frame(maxWidth: 100)
             }
         }
     }
 
     private var fuseBinding: Binding<Int> {
         Binding(get: { defaultFuseAmps }, set: { amps in
-            var next = GridTariff.vattenfall(tariff.kind, fuseAmps: amps)
+            var next = tariff.kind == .ellevioSweden
+                ? GridTariff.ellevio(fuseAmps: amps) : .vattenfall(tariff.kind, fuseAmps: amps)
             next.region = tariff.region
             model.updateGridTariff(next)
             loadFields()

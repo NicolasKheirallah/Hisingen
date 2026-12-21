@@ -17,6 +17,9 @@ struct SettingsHomeChargingCard: View {
     @State private var isTesting = false
     @State private var discovery: HomeAssistantDiscovery?
     @State private var failure: String?
+    @State private var removalFailure: String?
+    /// The address the reader agreed to send the token to without encryption. Another address asks again.
+    @State private var cleartextConsent: String?
     @State private var selectedCharger = ""
     @State private var map = HomeChargerEntityMap()
     @State var vin = ""
@@ -80,7 +83,14 @@ struct SettingsHomeChargingCard: View {
             seededSource = true
         }
         .confirmationDialog(L10n.text("Remove Home Assistant from Hisingen?"), isPresented: $confirmsErase, titleVisibility: .visible) {
-            Button(L10n.text("Remove Connection and Token"), role: .destructive) { model.eraseEverything(); discovery = nil; token = "" }
+            Button(L10n.text("Remove Connection and Token"), role: .destructive) {
+                do {
+                    try model.eraseEverything()
+                    discovery = nil
+                    token = ""
+                    removalFailure = nil
+                } catch { removalFailure = CredentialEraseError().localizedDescription }
+            }
             Button(L10n.text("Cancel"), role: .cancel) {}
         } message: {
             Text(L10n.text("The saved token and the charger pairing are deleted. Charging history that was already recorded stays."))
@@ -120,6 +130,11 @@ struct SettingsHomeChargingCard: View {
                     .accessibilityLabel(L10n.text("Home Assistant address"))
             }
             cleartextHTTPWarning(address)
+            if HomeAssistantAddress.usesCleartextHTTP(address) {
+                toggleRow(L10n.text("Send the token without encryption"),
+                          detail: L10n.text("Anyone on the network between this Mac and Home Assistant can read it."),
+                          isOn: Binding(get: { hasCleartextConsent }, set: { cleartextConsent = $0 ? address : nil }))
+            }
             field(L10n.text("Long-lived access token"),
                   detail: L10n.text("Create it in your Home Assistant profile under Security. It is stored in the macOS Keychain and never exported.")) {
                 SecureField("", text: $token)
@@ -131,7 +146,8 @@ struct SettingsHomeChargingCard: View {
                     Text(isTesting ? L10n.text("Connecting…") : L10n.text("Connect and find chargers")).frame(minHeight: 24)
                 }
                 .buttonStyle(.hisProminent)
-                .disabled(isTesting || address.trimmingCharacters(in: .whitespaces).isEmpty || (token.isEmpty && !model.hasToken))
+                .disabled(isTesting || address.trimmingCharacters(in: .whitespaces).isEmpty
+                          || (token.isEmpty && !model.hasToken) || !hasCleartextConsent)
                 if model.hasToken && token.isEmpty {
                     Text(L10n.text("A saved token is used."))
                         .hisType(.caption).foregroundStyle(HisingenTheme.inkMuted)
@@ -203,12 +219,6 @@ struct SettingsHomeChargingCard: View {
             }
             .labelsHidden()
             .accessibilityLabel(L10n.text("Battery sensor"))
-        }
-        field(L10n.text("Network fee, öre per kWh"),
-              detail: L10n.text("Tibber's price leaves out the variable grid fee. Add yours here, or leave 0.")) {
-            TextField("", text: $feeText)
-                .hisField().frame(width: 90).multilineTextAlignment(.trailing)
-                .accessibilityLabel(L10n.text("Network fee in öre per kWh"))
         }
         if !map.missingRequired.isEmpty {
             Text(L10n.format("Still needed: %@.", map.missingRequired.joined(separator: ", ")))
@@ -351,23 +361,40 @@ struct SettingsHomeChargingCard: View {
             Text(L10n.text("Plans run inside Home Assistant. This charger is connected directly, so it offers status, Charge now, Pause and history."))
                 .hisType(.caption).foregroundStyle(HisingenTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
         }
-        // Tibber's price leaves out the grid fee, whichever way the charger is connected.
-        field(L10n.text("Network fee, öre per kWh"), detail: L10n.text("Added to Tibber prices when pricing sessions.")) {
+        // The grid fee is entered once, under Grid Tariff. A fee saved with the charger by an earlier
+        // version still wins over it, so it stays visible here until the reader lets it go.
+        if pairing.networkFeeOrePerKwh > 0 {
+        field(L10n.text("Network fee, öre per kWh"), detail: L10n.text("Saved with this charger and used instead of Grid Tariff.")) {
             TextField("", text: $feeText, onCommit: { model.updateNetworkFee(Double(feeText.replacingOccurrences(of: ",", with: ".")) ?? 0) })
                 .hisField().frame(width: 90).multilineTextAlignment(.trailing)
                 .accessibilityLabel(L10n.text("Network fee in öre per kWh"))
         }
         .onAppear { feeText = String(format: "%g", locale: L10n.displayLocale, pairing.networkFeeOrePerKwh) }
+        Button(L10n.text("Use Grid Tariff instead")) { model.updateNetworkFee(0) }
+            .buttonStyle(.hisSecondary)
+            .controlSize(.small)
+        }
         HStack(spacing: 8) {
             Button { Task { await model.unpairCancellingPlan(); discovery = nil } } label: { Text(L10n.text("Unpair charger")).frame(minHeight: 24) }
                 .buttonStyle(.hisSecondary)
             if pairing.source.isDirect {
-                Button { model.signOutDirect(); directChargers = nil; password = "" } label: { Text(L10n.text("Sign out")).frame(minHeight: 24) }
+                Button {
+                    do {
+                        try model.signOutDirect()
+                        directChargers = nil
+                        password = ""
+                        removalFailure = nil
+                    } catch { removalFailure = CredentialEraseError().localizedDescription }
+                } label: { Text(L10n.text("Sign out")).frame(minHeight: 24) }
                     .buttonStyle(.hisSecondary(HisingenTheme.semanticCritical))
             } else {
                 Button { confirmsErase = true } label: { Text(L10n.text("Remove token")).frame(minHeight: 24) }
                     .buttonStyle(.hisSecondary(HisingenTheme.semanticCritical))
             }
+        }
+        if let removalFailure {
+            Text(removalFailure).hisType(.label).foregroundStyle(HisingenTheme.semanticCritical)
+                .fixedSize(horizontal: false, vertical: true)
         }
         if case .finished(let summary) = model.syncState, summary.unassigned > 0 {
             Text(L10n.format("%d charger sessions could not be tied to a vehicle and are kept unassigned.", summary.unassigned))
@@ -490,7 +517,12 @@ struct SettingsHomeChargingCard: View {
 
     // MARK: - Actions
 
+    private var hasCleartextConsent: Bool {
+        !HomeAssistantAddress.usesCleartextHTTP(address) || cleartextConsent == address
+    }
+
     private func connect() async {
+        guard hasCleartextConsent else { return }
         isTesting = true
         failure = nil
         defer { isTesting = false }
@@ -524,8 +556,7 @@ struct SettingsHomeChargingCard: View {
             baseURL: HomeAssistantAddress.normalise(address).urlString ?? address,
             chargerID: chargerID, chargerName: charger?.name ?? L10n.text("Home charger"), entities: map, vin: vin,
             locationID: locationID.isEmpty ? nil : locationID, locationAlias: location?.alias ?? L10n.text("Home"),
-            isSharedCharger: isShared, timeZoneIdentifier: discovery.timeZone,
-            networkFeeOrePerKwh: Double(feeText.replacingOccurrences(of: ",", with: ".")) ?? 0)
+            isSharedCharger: isShared, timeZoneIdentifier: discovery.timeZone)
         model.pair(pairing)
         self.discovery = nil
     }

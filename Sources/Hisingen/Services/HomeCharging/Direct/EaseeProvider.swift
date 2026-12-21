@@ -3,15 +3,17 @@ import Foundation
 
 /// Easee's public cloud API (developer.easee.com), used with the owner's own Easee account.
 ///
-/// Authentication is a username and password exchanged for a one-hour bearer token. State comes
+/// A username and password are exchanged once for a one-hour bearer token and a single-use refresh
+/// token, and each refresh returns the next one. Only the refresh token is saved. State comes
 /// from the observations endpoint, commands from `/api/chargers/{id}/commands/...`, and finished
 /// sessions from the charger's session list. Two limits shape the polling: observations allow 100
 /// requests per five minutes, and the session endpoints 10 per hour.
 struct EaseeProvider: DirectChargerProvider {
+    static let endpoint = URL(string: "https://api.easee.com")!
     let source = ChargerSource.easee
     let sessionLookback: TimeInterval = 30 * 86_400
 
-    private let session: BearerSession
+    let session: BearerSession
     private let baseURL: URL
 
     /// Observation IDs read on every poll (developer.easee.com, Charger Observation IDs).
@@ -27,28 +29,88 @@ struct EaseeProvider: DirectChargerProvider {
         static let cableRating = 104
         static let phaseMode = 38
         static let currentConnection = 141
+        static let currents = [182: "T2", 183: "T3", 184: "T4", 185: "T5"]
+        static let voltages = [194: "T2–T3", 195: "T2–T4", 196: "T2–T5", 197: "T3–T4", 198: "T3–T5", 199: "T4–T5"]
         static let all = [opMode, cableLocked, totalPowerKw, sessionEnergyKwh, lifetimeEnergyKwh,
                           dynamicChargerCurrent, reasonForNoCurrent, connectedToCloud,
-                          cableRating, phaseMode, currentConnection]
+                          cableRating, phaseMode, currentConnection] + currents.keys.sorted() + voltages.keys.sorted()
     }
 
     init(credentials: DirectChargerCredentials, transport: any HomeAssistantTransport,
-         baseURL: URL = URL(string: "https://api.easee.com")!, now: @escaping @Sendable () -> Date = { Date() }) {
+         baseURL: URL = EaseeProvider.endpoint, now: @escaping @Sendable () -> Date = { Date() }) {
         self.baseURL = baseURL
+        let grants = PasswordGrants()
         session = BearerSession(baseURL: baseURL, transport: transport, now: now) { transport in
-            try await Self.signIn(credentials, baseURL: baseURL, transport: transport)
+            try await grants.token(credentials, baseURL: baseURL, transport: transport)
         }
+    }
+
+    init(transport: any HomeAssistantTransport, baseURL: URL = EaseeProvider.endpoint,
+         now: @escaping @Sendable () -> Date = { Date() }, initialToken: BearerSession.Token? = nil,
+         authenticate: @escaping BearerSession.Authenticate) {
+        self.baseURL = baseURL
+        session = BearerSession(baseURL: baseURL, transport: transport, now: now,
+                                initialToken: initialToken, authenticate: authenticate)
     }
 
     // MARK: Sign in
 
-    static func signIn(_ credentials: DirectChargerCredentials, baseURL: URL,
-                       transport: any HomeAssistantTransport) async throws -> BearerSession.Token {
+    /// What a login or a refresh returns. The refresh token works once; the next grant needs the
+    /// one that came with this answer.
+    struct Grant: Sendable {
+        var bearer: BearerSession.Token
+        var refreshToken: String?
+
+        /// The login to keep after this grant: the refresh token, or `fallback` when Easee sent none.
+        func login(username: String, otherwise fallback: VendorLogin) -> VendorLogin {
+            guard let refreshToken else { return fallback }
+            return .session(VendorSession(username: username, token: refreshToken))
+        }
+    }
+
+    /// A session that still holds the password: it refreshes while it can and signs in again when
+    /// the refresh token is refused.
+    private actor PasswordGrants {
+        private var refreshToken: String?
+
+        func token(_ credentials: DirectChargerCredentials, baseURL: URL,
+                   transport: any HomeAssistantTransport) async throws -> BearerSession.Token {
+            if let refreshToken {
+                do {
+                    return keep(try await EaseeProvider.refresh(refreshToken, baseURL: baseURL, transport: transport))
+                } catch DirectChargerError.unauthorized {
+                    self.refreshToken = nil
+                }
+            }
+            try Task.checkCancellation()
+            return keep(try await EaseeProvider.login(credentials, baseURL: baseURL, transport: transport))
+        }
+
+        private func keep(_ grant: Grant) -> BearerSession.Token {
+            if let rotated = grant.refreshToken { refreshToken = rotated }
+            return grant.bearer
+        }
+    }
+
+    static func refresh(_ token: String, baseURL: URL = EaseeProvider.endpoint,
+                        transport: any HomeAssistantTransport) async throws -> Grant {
+        var request = try BearerSession.request(baseURL: baseURL, method: "POST", path: "/api/accounts/refresh_token")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["refreshToken": token])
+        return try await grant(request, transport: transport)
+    }
+
+    static func login(_ credentials: DirectChargerCredentials, baseURL: URL = EaseeProvider.endpoint,
+                      transport: any HomeAssistantTransport) async throws -> Grant {
         var request = try BearerSession.request(baseURL: baseURL, method: "POST", path: "/api/accounts/login")
         request.httpBody = try JSONSerialization.data(withJSONObject: [
             "userName": credentials.username.trimmingCharacters(in: .whitespaces),
             "password": credentials.password
         ])
+        return try await grant(request, transport: transport)
+    }
+
+    private static func grant(_ base: URLRequest, transport: any HomeAssistantTransport) async throws -> Grant {
+        var request = base
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let (data, response) = try await BearerSession.send(request, through: transport)
@@ -62,7 +124,8 @@ struct EaseeProvider: DirectChargerProvider {
               let token = object["accessToken"] as? String, !token.isEmpty else {
             throw DirectChargerError.malformedResponse
         }
-        return BearerSession.Token(value: token, lifetime: LooseJSON.double(object["expiresIn"]) ?? 3_600)
+        return Grant(bearer: .init(value: token, lifetime: LooseJSON.double(object["expiresIn"]) ?? 3_600),
+                     refreshToken: (object["refreshToken"] as? String).flatMap { $0.isEmpty ? nil : $0 })
     }
 
     // MARK: Chargers
@@ -83,10 +146,14 @@ struct EaseeProvider: DirectChargerProvider {
     // MARK: Telemetry
 
     func telemetry(chargerID: String, now: Date) async throws -> HomeChargerTelemetry {
+        Self.telemetry(values: try await observations(chargerID: chargerID), now: now)
+    }
+
+    func observations(chargerID: String) async throws -> [Int: String] {
         let ids = Observation.all.map(String.init).joined(separator: ",")
         let data = try await session.data("GET", path: "/state/\(Self.pathComponent(chargerID))/observations",
                                           query: [URLQueryItem(name: "ids", value: ids)])
-        return try Self.telemetry(from: data, now: now)
+        return try Self.observations(from: data)
     }
 
     /// Builds the telemetry from an observations answer.
@@ -96,6 +163,10 @@ struct EaseeProvider: DirectChargerProvider {
     /// is when the cloud last vouched for the value, so a reading is stamped with the time of the
     /// poll, provided the charger is online. A charger the cloud reports offline is `unavailable`.
     static func telemetry(from data: Data, now: Date) throws -> HomeChargerTelemetry {
+        try telemetry(values: observations(from: data), now: now)
+    }
+
+    static func observations(from data: Data) throws -> [Int: String] {
         let parsed = try? JSONSerialization.jsonObject(with: data)
         // The documented answer wraps the list in `observations`; a bare list is read the same way.
         let rows: [[String: Any]]
@@ -106,51 +177,66 @@ struct EaseeProvider: DirectChargerProvider {
         } else {
             throw DirectChargerError.malformedResponse
         }
-        var values: [Int: Any] = [:]
+        var values: [Int: String] = [:]
         for row in rows {
-            guard let id = LooseJSON.double(row["id"]).map({ Int($0) }) else { continue }
-            values[id] = row["value"]
+            guard let id = LooseJSON.double(row["id"]).flatMap(Int.init(exactly:)) else { continue }
+            values[id] = row["value"] as? String ?? (row["value"] as? NSNumber)?.stringValue
         }
 
+        return values
+    }
+
+    static func telemetry(values: [Int: String], now: Date, changes: [Int: Date] = [:]) -> HomeChargerTelemetry {
+        let statusTime = [Observation.opMode, Observation.connectedToCloud, Observation.reasonForNoCurrent,
+                          Observation.dynamicChargerCurrent].compactMap { changes[$0] }.max() ?? now
         var telemetry = HomeChargerTelemetry()
-        let opMode = LooseJSON.double(values[Observation.opMode]).map { Int($0) }
+        let opMode = LooseJSON.double(values[Observation.opMode]).flatMap(Int.init(exactly:))
         let cloud = LooseJSON.bool(values[Observation.connectedToCloud])
         guard let opMode else { return telemetry }
 
         if opMode == 0 || cloud == false {
-            telemetry.status = HomeChargerReading(value: .unavailable, timestamp: now)
+            telemetry.status = HomeChargerReading(value: .unavailable, timestamp: statusTime)
             return telemetry
         }
 
-        let reason = LooseJSON.double(values[Observation.reasonForNoCurrent]).map { Int($0) }
+        let reason = LooseJSON.double(values[Observation.reasonForNoCurrent]).flatMap(Int.init(exactly:))
         let dynamicCurrent = LooseJSON.double(values[Observation.dynamicChargerCurrent])
         let status = EaseeStatus.map(opMode: opMode, reasonForNoCurrent: reason, dynamicCurrentAmps: dynamicCurrent)
-        telemetry.status = HomeChargerReading(value: status, timestamp: now)
+        telemetry.status = HomeChargerReading(value: status, timestamp: statusTime)
         if let power = LooseJSON.double(values[Observation.totalPowerKw]) {
-            telemetry.powerKw = HomeChargerReading(value: max(0, power), timestamp: now)
+            telemetry.powerKw = HomeChargerReading(value: max(0, power), timestamp: changes[Observation.totalPowerKw] ?? now)
         }
         if let energy = LooseJSON.double(values[Observation.sessionEnergyKwh]) {
-            telemetry.sessionEnergyKwh = HomeChargerReading(value: max(0, energy), timestamp: now)
+            telemetry.sessionEnergyKwh = HomeChargerReading(value: max(0, energy), timestamp: changes[Observation.sessionEnergyKwh] ?? now)
         }
         if let lifetime = LooseJSON.double(values[Observation.lifetimeEnergyKwh]) {
-            telemetry.lifetimeEnergyKwh = HomeChargerReading(value: max(0, lifetime), timestamp: now)
+            telemetry.lifetimeEnergyKwh = HomeChargerReading(value: max(0, lifetime), timestamp: changes[Observation.lifetimeEnergyKwh] ?? now)
         }
         if let dynamicCurrent {
-            telemetry.currentLimitAmps = HomeChargerReading(value: dynamicCurrent, timestamp: now)
+            telemetry.currentLimitAmps = HomeChargerReading(value: dynamicCurrent, timestamp: changes[Observation.dynamicChargerCurrent] ?? now)
         }
         if let locked = LooseJSON.bool(values[Observation.cableLocked]) {
-            telemetry.cableLocked = HomeChargerReading(value: locked, timestamp: now)
+            telemetry.cableLocked = HomeChargerReading(value: locked, timestamp: changes[Observation.cableLocked] ?? now)
         }
         if let cable = LooseJSON.double(values[Observation.cableRating]), cable > 0 {
-            telemetry.cableLimitAmps = HomeChargerReading(value: cable, timestamp: now)
+            telemetry.cableLimitAmps = HomeChargerReading(value: cable, timestamp: changes[Observation.cableRating] ?? now)
         }
         if let mode = Self.phaseMode(values[Observation.phaseMode]) {
-            telemetry.phaseMode = HomeChargerReading(value: mode, timestamp: now)
+            telemetry.phaseMode = HomeChargerReading(value: mode, timestamp: changes[Observation.phaseMode] ?? now)
         }
         if let network = Self.network(values[Observation.currentConnection]) {
-            telemetry.network = HomeChargerReading(value: network, timestamp: now)
+            telemetry.network = HomeChargerReading(value: network, timestamp: changes[Observation.currentConnection] ?? now)
         }
-        telemetry.chargingEnabled = HomeChargerReading(value: status.isChargingEnabled, timestamp: now)
+        telemetry.chargingEnabled = HomeChargerReading(value: status.isChargingEnabled, timestamp: statusTime)
+        func terminalReadings(_ names: [Int: String]) -> HomeChargerReading<[String: Double]>? {
+            var readings: [String: Double] = [:]
+            for (id, name) in names {
+                if let value = LooseJSON.double(values[id]), value.isFinite, value >= 0 { readings[name] = value }
+            }
+            return readings.isEmpty ? nil : HomeChargerReading(value: readings, timestamp: names.keys.compactMap { changes[$0] }.max() ?? now)
+        }
+        telemetry.terminalCurrents = terminalReadings(Observation.currents)
+        telemetry.terminalVoltages = terminalReadings(Observation.voltages)
         return telemetry
     }
 
@@ -158,7 +244,7 @@ struct EaseeProvider: DirectChargerProvider {
     /// (developer.easee.com, Charger Observation Ids). No value for a charger that picks the
     /// phases itself is documented, so any other code reads as `nil` and the row stays off.
     static func phaseMode(_ value: Any?) -> HomeChargerPhaseMode? {
-        switch LooseJSON.double(value).map({ Int($0) }) {
+        switch LooseJSON.double(value).flatMap(Int.init(exactly:)) {
         case 1: return .singlePhase
         case 3: return .threePhase
         default: return nil
@@ -168,7 +254,7 @@ struct EaseeProvider: DirectChargerProvider {
     /// Observation 141, CURRENT CONNECTION: "Radio access technology in use: 0 = cellular, 1 = wifi"
     /// (developer.easee.com, Charger Observation Ids).
     static func network(_ value: Any?) -> HomeChargerNetwork? {
-        switch LooseJSON.double(value).map({ Int($0) }) {
+        switch LooseJSON.double(value).flatMap(Int.init(exactly:)) {
         case 0: return .mobile
         case 1: return .wifi
         default: return nil

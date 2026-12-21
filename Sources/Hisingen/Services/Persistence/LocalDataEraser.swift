@@ -74,12 +74,16 @@ final class LocalDataEraser {
     /// `clearWidgetSnapshot`: a full-fleet erase must clear accounts in the app, but no test
     /// should block on an interactive Keychain authorization prompt to finish.
     private let clearAccounts: (() throws -> Void)?
+    /// Ends the erased sessions at their providers. Off unless the caller asks for it, so only the
+    /// reader's own "erase everything" reaches the network.
+    private let revokeGrants: (([StoredGrant]) -> Void)?
 
     init(database: VehicleDatabase, preferences: PreferencesStore, imageCache: CarImageCache,
          artworkStore: VehicleArtworkStore = .shared,
          memoryCaches: VehicleMemoryCacheRegistry = .shared, beforeSQL: (@Sendable () -> Void)? = nil,
          clearWidgetSnapshot: @escaping @Sendable () -> Void = { WidgetSnapshotWriter.remove() },
-         clearAccounts: (() throws -> Void)? = nil) {
+         clearAccounts: (() throws -> Void)? = nil,
+         revokeGrants: (([StoredGrant]) -> Void)? = nil) {
         self.database = database
         self.preferences = preferences
         self.imageCache = imageCache
@@ -88,6 +92,7 @@ final class LocalDataEraser {
         self.beforeSQL = beforeSQL
         self.clearWidgetSnapshot = clearWidgetSnapshot
         self.clearAccounts = clearAccounts
+        self.revokeGrants = revokeGrants
     }
 
     /// The complete sequence on the calling actor. The session teardown path uses this: it must
@@ -155,6 +160,8 @@ final class LocalDataEraser {
         // A full erase is the only destructive action that also takes every account. A
         // per-vehicle erase and a sign-out leave other accounts alone.
         if case .everything(.all) = scope {
+            let grants = revokeGrants == nil ? [] : preferences.accountStore.storedGrants()
+            defer { revokeGrants?(grants) }
             do {
                 if let clearAccounts { try clearAccounts() } else { try preferences.accountStore.removeAll() }
             } catch {
@@ -267,6 +274,8 @@ final class LocalDataEraser {
             // secrets rather than with one vehicle's history.
             do { try preferences.keychain.deleteElectricityMapsKey() } catch { complete = false }
             do { try preferences.keychain.deleteENTSOEToken() } catch { complete = false }
+            do { try preferences.keychain.deletePhoneAlertTarget() } catch { complete = false }
+            preferences.phoneAlertsEnabled = false
             preferences.europeanSpotZone = nil
             Task { await ENTSOEDayAheadClient.shared.reset() }
         case .vehicle:

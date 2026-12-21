@@ -224,6 +224,8 @@ Hisingen may use Apple's `CLGeocoder` to convert coordinates into a human-readab
 
 Hisingen's own reverse-geocoding cache is kept in memory and is discarded when the application exits.
 
+When you choose to look up addresses in the Mileage Log, the start and end positions of the trips shown are sent the same way. The addresses found are stored in the local database with those trips.
+
 Apple may process the coordinates as part of providing the geocoding service, subject to Apple's own privacy practices.
 
 ---
@@ -418,10 +420,11 @@ In summary:
 
 - cached vehicle snapshots expire after seven days;
 - charging-state baselines expire after seven days;
-- historical charging samples and telemetry can be pruned using Hisingen's maintenance functionality, with a 90-day cutoff by default;
-- charging-session summaries may remain after individual charging samples are pruned;
-- battery-health milestones are retained for long-term history;
-- remote-command audit information remains until local data is cleared; and
+- charging samples and telemetry are deleted automatically after the period chosen in Settings, 90 days by default;
+- charging sessions are deleted after two years, leaving monthly totals of distance, energy and cost without places or times;
+- battery-health milestones are kept for ten years;
+- remote-command audit records are deleted after 180 days;
+- up to 64 days of hourly house-meter use, and electricity prices, are cached in `~/Library/Caches/Hisingen/`, readable only by your macOS user; and
 - signing out clears cached vehicle snapshots, charging-state baselines and remote-command receipts in addition to ending the provider session. The vehicle-history database is removed only when *Erase local history on sign out* is turned on, which is off by default.
 
 Retention behavior may change as Hisingen evolves. The technical retention document should be updated whenever persistence behavior changes.
@@ -459,6 +462,8 @@ Clearing local application data does not necessarily remove copies that already 
 Local Hisingen data may be included in normal macOS or third-party backups depending on the user's configuration.
 
 This can include the SQLite database, `UserDefaults`, exported files, and other local application data.
+
+**Automatic Backup** is off until you choose a folder. Hisingen then writes a copy of the SQLite database there every week. If that folder syncs to a cloud service, that service receives the copy. Erasing data in Hisingen does not remove these copies.
 
 Users should protect backups containing Hisingen information according to the sensitivity of their vehicle data.
 
@@ -499,6 +504,10 @@ Depending on enabled features, notifications can reveal information such as:
 - software-update information.
 
 Notification visibility is controlled by macOS.
+
+### Alerts on your phone (optional)
+
+Phone alerts are off until you choose a destination. Hisingen then sends the title and text of each alert to the ntfy server you entered (`ntfy.sh` by default) or to your own Home Assistant, which passes it on through its companion app. Anyone who knows an ntfy topic can read the alerts sent to it unless the server requires a token. With Private Notification Banners on, the text leaves out the details. The topic and access token are kept in the macOS Keychain and deleted when you erase all data.
 
 Users who do not want this information visible on the lock screen should configure macOS notification privacy settings appropriately.
 

@@ -25,8 +25,9 @@ struct CapacityPeakTariff: Codable, Equatable, Sendable {
     /// Exclusive end hour of the discounted night window (0...23, e.g. 6).
     var nightEndHour: Int
 
-    /// Ellevio AB (Sweden) 2026 private effektavgift: 81.25 kr/kW averaged over the 3 highest
-    /// distinct-day hourly peaks, with night hours (22:00–06:00) weighted at 50%.
+    /// Ellevio AB (Sweden), 1 January to 31 May 2026: 81.25 kr/kW averaged over the 3 highest
+    /// distinct-day hourly peaks, with night hours (22:00–06:00) weighted at 50%. Ellevio withdrew it for
+    /// connections up to 63 A on 1 June 2026, so no preset uses it now.
     static let ellevio2026 = CapacityPeakTariff(
         ratePerKw: 81.25,
         topPeaksCount: 3,
@@ -73,7 +74,7 @@ struct GridTariff: Codable, Equatable, Sendable {
         case flat
         case vattenfallSingle
         case vattenfallTime
-        /// Ellevio Sweden: energy transfer + monthly 3-peak effektavgift (50% night weighting).
+        /// Ellevio Sweden, main fuses up to 63 A: a fixed fee by fuse size and one transfer fee.
         case ellevioSweden
         /// Elvia's day/night tariff, the one Norwegian preset this model can express.
         case elviaNorway
@@ -162,14 +163,44 @@ struct GridTariff: Codable, Equatable, Sendable {
                    priceYear: elviaPriceYear)
     }
 
-    static let ellevioPriceYear = 2026
-    /// Ellevio AB (Sweden), 2026 private effektavgift tariff: 6.25 öre/kWh transfer + 81.25 kr/kW
-    /// monthly peak average (top 3 distinct-day hours, 50% night discount 22:00–06:00).
-    static func ellevio(fuseAmps: Int = 25) -> GridTariff {
-        GridTariff(region: .sweden, kind: .ellevioSweden, peakOrePerKwh: 6.25, offPeakOrePerKwh: 6.25,
-                   peakMonths: [], peakStartHour: 6, peakEndHour: 22, peakWeekdaysOnly: false,
-                   fuseAmps: fuseAmps, fixedKrPerYear: 4_380, priceYear: ellevioPriceYear,
-                   capacityPeak: .ellevio2026)
+    /// One of Ellevio's published price lists for three-phase fuses up to 63 A, VAT included.
+    private struct EllevioPriceList {
+        let year: Int
+        let transferOrePerKwh: Double
+        /// Kronor a month by main fuse.
+        let monthlyFee: [Int: Double]
+    }
+
+    /// Oldest first. The 2026 list replaced the capacity tariff on 1 June 2026; the 2027 list applies
+    /// from 1 January 2027.
+    private static let ellevioPriceLists = [
+        EllevioPriceList(year: 2026, transferOrePerKwh: 26,
+                         monthlyFee: [16: 450, 20: 590, 25: 740, 35: 1_130, 50: 1_730, 63: 2_480]),
+        EllevioPriceList(year: 2027, transferOrePerKwh: 27.2,
+                         monthlyFee: [16: 472, 20: 619, 25: 776, 35: 1_185, 50: 1_814, 63: 2_601])
+    ]
+
+    /// Ellevio AB's household fuse tariff in the price list that applies on `date`.
+    static func ellevio(fuseAmps: Int = 25, on date: Date = Date()) -> GridTariff {
+        let year = GridTariffRegion.sweden.calendar.component(.year, from: date)
+        let list = ellevioPriceLists.last { $0.year <= year } ?? ellevioPriceLists[0]
+        let fee = list.monthlyFee[fuseAmps] ?? list.monthlyFee[25]
+        return GridTariff(region: .sweden, kind: .ellevioSweden, peakOrePerKwh: list.transferOrePerKwh,
+                          offPeakOrePerKwh: list.transferOrePerKwh, peakMonths: [], peakStartHour: 6,
+                          peakEndHour: 22, peakWeekdaysOnly: false, fuseAmps: fuseAmps,
+                          fixedKrPerYear: fee.map { $0 * 12 }, priceYear: list.year)
+    }
+
+    /// A stored Ellevio preset moved to the price list that applies on `date`. A fixed fee the reader
+    /// typed over the preset's own figure is kept.
+    func refreshedEllevioPreset(on date: Date) -> GridTariff {
+        guard kind == .ellevioSweden, region == .sweden else { return self }
+        var next = Self.ellevio(fuseAmps: fuseAmps ?? 25, on: date)
+        guard capacityPeak != nil || offPeakOrePerKwh != next.offPeakOrePerKwh else { return self }
+        // 4,380 kr was the fixed fee every fuse size carried under the capacity tariff.
+        let published = [4_380] + Self.ellevioPriceLists.compactMap { $0.monthlyFee[fuseAmps ?? 25] }.map { $0 * 12 }
+        if let fixedKrPerYear, !published.contains(fixedKrPerYear) { next.fixedKrPerYear = fixedKrPerYear }
+        return next
     }
 
     static let radiusPriceYear = 2026
@@ -442,5 +473,7 @@ extension GridTariff {
         fuseAmps = try container.decodeIfPresent(Int.self, forKey: .fuseAmps)
         fixedKrPerYear = try container.decodeIfPresent(Double.self, forKey: .fixedKrPerYear)
         priceYear = try container.decodeIfPresent(Int.self, forKey: .priceYear)
+        capacityPeak = try container.decodeIfPresent(CapacityPeakTariff.self, forKey: .capacityPeak)
+        self = refreshedEllevioPreset(on: Date())
     }
 }

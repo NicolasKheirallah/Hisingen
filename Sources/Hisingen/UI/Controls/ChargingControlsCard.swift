@@ -694,25 +694,6 @@ struct ChargingControlsCard: View {
             // not "is the reading the vehicle last sent inside its own range".
             .disabled(gate.isDisabled(.updateChargeLocationAmpLimit(id: location.id, amps: 0)))
             .accessibilityLabel(L10n.text("Charging current at location"))
-            if location.ampLimit > 0 {
-                let press = LimitStepping.pressed(location.ampLimit, within: chargeBounds.amperageRange,
-                                                  step: preferences.nowLimitStep)
-                HStack {
-                    Button {
-                        gate.send(.updateChargeLocationAmpLimit(id: location.id, amps: press.value))
-                    } label: {
-                        Text(press.restarts
-                             ? L10n.format("Lower to %@", Format.amps(press.value))
-                             : L10n.format("Raise to %@", Format.amps(press.value)))
-                            .monospacedDigit()
-                    }
-                    .buttonStyle(.hisSecondary)
-                    .controlSize(.small)
-                    .disabled(gate.isDisabled(.updateChargeLocationAmpLimit(id: location.id, amps: 0)))
-                    Spacer()
-                }
-            }
-
             Toggle(
                 isOn: Binding(
                     get: { optimisedDrafts[location.id] ?? location.optimisedChargingEnabled },

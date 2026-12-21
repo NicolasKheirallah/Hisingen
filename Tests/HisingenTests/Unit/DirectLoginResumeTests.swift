@@ -76,7 +76,7 @@ struct DirectLoginResumeTests {
     func signOutBeforePairing() throws {
         let harness = Harness()
         try harness.store.saveNexBlueRefreshToken("saved-refresh")
-        harness.model.forgetDirectLogin(.nexBlue)
+        try harness.model.forgetDirectLogin(.nexBlue)
         #expect(!harness.model.hasSavedCredentials(for: .nexBlue))
     }
 
@@ -85,7 +85,7 @@ struct DirectLoginResumeTests {
         let harness = Harness()
         try harness.store.saveNexBlueRefreshToken("saved-refresh")
         harness.pair(.nexBlue)
-        harness.model.forgetDirectLogin(.nexBlue)
+        try harness.model.forgetDirectLogin(.nexBlue)
         #expect(harness.model.hasSavedCredentials(for: .nexBlue))
         harness.model.stop()
     }

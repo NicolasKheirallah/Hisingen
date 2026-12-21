@@ -62,6 +62,7 @@ struct InfoTabView: View {
     @State var showAllCapabilities = false
     @State var reportError: String?
     @State private var selectedCategory: InfoCategory = .all
+    @State private var expandedReference: Set<InfoSection> = []
 
     enum InfoCategory: String, CaseIterable, Identifiable {
         case all, overview, health, access, battery, specs, ownership, diagnostics
@@ -260,6 +261,13 @@ struct InfoTabView: View {
         let workflow: Workflow?
         var sections: [InfoSectionEntry]
         var id: InfoSection { sections[0].id }
+
+        /// What the car is rather than how it is. All folds these to a row each; the matching filter
+        /// shows them in full.
+        var isReference: Bool {
+            if workflow == .specifications { return true }
+            return workflow == nil && [.connectivity, .capabilities, .freshness].contains(id)
+        }
     }
 
     private func workflows(for entries: [InfoSectionEntry]) -> [WorkflowRun] {
@@ -324,6 +332,21 @@ struct InfoTabView: View {
                     infoNavBar(proxy: proxy, entries: allEntries, options: options)
                 }
                 ForEach(workflows(for: entries)) { run in
+                    if category == .all, draws(.infoNavBar), run.isReference {
+                        ReferenceSection(
+                            title: run.workflow?.title ?? run.sections[0].id.title,
+                            contents: run.sections.map(\.id.title),
+                            isExpanded: Binding(
+                                get: { !expandedReference.isDisjoint(with: run.sections.map(\.id)) },
+                                set: { open in
+                                    if open { expandedReference.formUnion(run.sections.map(\.id)) }
+                                    else { expandedReference.subtract(run.sections.map(\.id)) }
+                                }
+                            )
+                        ) {
+                            ForEach(run.sections) { entry in entry.view.id(entry.id) }
+                        }
+                    } else {
                     VStack(alignment: .leading, spacing: run.sections.count > 1 ? 6 : 0) {
                         if run.sections.count > 1, let title = run.workflow?.title {
                             Text(title)
@@ -337,6 +360,7 @@ struct InfoTabView: View {
                                 .id(entry.id)
                                 .transition(.opacity)
                         }
+                    }
                     }
                 }
             }
@@ -373,7 +397,7 @@ struct InfoTabView: View {
             out.append(InfoSectionEntry(id: id, view: AnyView(view)))
         }
 
-        if HisingenTheme.layoutWidth < 580 && hasVehiclePhotos {
+        if HisingenTheme.readingWidth < 580 && hasVehiclePhotos {
             add(.overview, heroVisualSection)
         } else {
             add(.overview, awardVehiclePassport)
@@ -489,6 +513,7 @@ struct InfoTabView: View {
 
     private func jump(to section: InfoSection, proxy: ScrollViewProxy) {
         if !selectedCategory.matches(section) { selectedCategory = .all }
+        expandedReference.insert(section)
         Task { @MainActor in
             await Task.yield()
             withAnimation(Motion.resolve(Motion.entrance)) {
@@ -551,9 +576,13 @@ struct InfoTabView: View {
                 .foregroundStyle(freshnessNeedsAttention ? HisingenTheme.semanticWarning : HisingenTheme.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
                 .hisAnimation(Motion.theme, value: freshnessNeedsAttention)
+            if state.freshness.isCached {
+                Spacer(minLength: 8)
+                InlineRefreshButton()
+            }
         }
         }
-        HStack(alignment: .bottom, spacing: 12) {
+        HStack(alignment: .bottom, spacing: 4) {
             UnderlineSegments(
                 options: options.map { ($0, $0.title) },
                 selection: Binding(get: { options.contains(selectedCategory) ? selectedCategory : .all },
@@ -570,14 +599,13 @@ struct InfoTabView: View {
                     }
                 }
             } label: {
-                Image(systemName: "list.bullet.indent")
-                    .hisType(.label, weight: .medium)
+                HeaderIcon(symbol: "list.bullet.indent")
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
+            .buttonStyle(.pressable)
             .menuIndicator(.hidden)
-            .frame(minWidth: 32, minHeight: 32)
-            .hisCaptionLeading()
             .fixedSize()
+            .frame(minWidth: 28, minHeight: 32)
             .help(L10n.text("Jump to section"))
             .accessibilityLabel(L10n.text("Jump to section"))
 
@@ -603,14 +631,13 @@ struct InfoTabView: View {
                     Label(L10n.text("Export Handover Pack…"), systemImage: "shippingbox")
                 }
             } label: {
-                Image(systemName: "ellipsis.circle")
-                    .hisType(.label, weight: .medium)
+                HeaderIcon(symbol: "ellipsis.circle")
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
+            .buttonStyle(.pressable)
             .menuIndicator(.hidden)
-            .frame(minWidth: 32, minHeight: 32)
-            .hisCaptionLeading()
             .fixedSize()
+            .frame(minWidth: 28, minHeight: 32)
             .help(L10n.text("Vehicle report"))
             .accessibilityLabel(L10n.text("Vehicle report"))
 
@@ -618,7 +645,7 @@ struct InfoTabView: View {
             // action, and two identical glyphs on one screen read as two different things.
         }
         }
-        .padding(.horizontal, 4)
+        .padding(.horizontal, HisingenTheme.cardPadding)
         .accessibilityElement(children: .contain)
     }
 

@@ -3,6 +3,16 @@ import Foundation
 @testable import HisingenSupport
 
 extension PreferencesStore {
+    /// What a business kilometre is worth, in the reader's currency. Rates differ by country, year
+    /// and employer, so there is no default.
+    var mileageRatePerKm: Double? {
+        get { (d.object(forKey: "mileage_rate_per_km") as? Double).flatMap { $0 > 0 ? $0 : nil } }
+        set {
+            if let newValue, newValue > 0 { d.set(newValue, forKey: "mileage_rate_per_km") }
+            else { d.removeObject(forKey: "mileage_rate_per_km") }
+        }
+    }
+
     /// Which window the recurring report covers. Off until the reader asks for it: a periodic
     /// banner is a commitment, not a default.
     static let recurringReportCadenceKey = "recurring_report_cadence_v1"

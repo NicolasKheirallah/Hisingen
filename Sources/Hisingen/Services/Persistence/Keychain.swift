@@ -41,21 +41,39 @@ enum KeychainError: Error, LocalizedError {
     }
 }
 
+/// Holds secrets this process has read, for a limited time. The clock keeps running through
+/// sleep, so a Mac that wakes after `lifetime` reads the Keychain again.
 private final class InMemorySecretCache: @unchecked Sendable {
     private let lock = NSLock()
     enum Entry { case value(String?) }
-    private var cache: [String: Entry] = [:]
+    private var cache: [String: (entry: Entry, storedAt: ContinuousClock.Instant)] = [:]
+    private let lifetime: Duration
+    private let now: @Sendable () -> ContinuousClock.Instant
+
+    init(lifetime: Duration, now: @escaping @Sendable () -> ContinuousClock.Instant) {
+        self.lifetime = lifetime
+        self.now = now
+    }
 
     func get(_ key: String) -> Entry? {
         lock.lock()
         defer { lock.unlock() }
-        return cache[key]
+        removeExpired()
+        return cache[key]?.entry
     }
 
     func set(_ key: String, value: String?) {
         lock.lock()
         defer { lock.unlock() }
-        cache[key] = .value(value)
+        removeExpired()
+        cache[key] = (.value(value), now())
+    }
+
+    /// Every access clears all expired entries, so a secret that is never asked for again does
+    /// not stay in memory for as long as the app runs.
+    private func removeExpired() {
+        let oldest = now() - lifetime
+        cache = cache.filter { $0.value.storedAt > oldest }
     }
 
     func remove(_ key: String) {
@@ -176,6 +194,48 @@ actor OAuthRefreshLockCoordinator {
     }
 }
 
+/// A short advisory lock for a synchronous read-change-write. `flock` belongs to the open file,
+/// so it also excludes another instance in this process.
+final class CredentialFileLock {
+    private let descriptor: Int32
+
+    init(url: URL, timeout: TimeInterval) throws {
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700])
+        descriptor = Darwin.open(url.path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        let deadline = Date().addingTimeInterval(timeout)
+        while flock(descriptor, LOCK_EX | LOCK_NB) != 0 {
+            let failure = errno
+            guard failure == EWOULDBLOCK || failure == EINTR, Date() < deadline else {
+                _ = Darwin.close(descriptor)
+                throw POSIXError(failure == EWOULDBLOCK ? .ETIMEDOUT : POSIXErrorCode(rawValue: failure) ?? .EIO)
+            }
+            usleep(10_000)
+        }
+    }
+
+    func release() {
+        _ = flock(descriptor, LOCK_UN)
+        _ = Darwin.close(descriptor)
+    }
+}
+
+private final class OnceFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var claimed = false
+
+    var isClaimed: Bool { lock.withLock { claimed } }
+
+    func claim() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        defer { claimed = true }
+        return !claimed
+    }
+}
+
 private final class TestSecretStore: @unchecked Sendable {
     private let lock = NSLock()
     private var values: [String: String] = [:]
@@ -199,7 +259,7 @@ private struct VolvoSecretBundle: Codable, Equatable {
     var sessionToken: String?
 }
 
-private struct PolestarDataPortalSecretBundle: Codable {
+private struct PolestarDataPortalSecretBundle: Codable, Equatable {
     var accountID: String?
     var clientID: String?
     var clientSecret: String?
@@ -214,11 +274,15 @@ struct KeychainStore: Sendable {
     private let polestarDataPortalBundleLock = NSLock()
     private let operationLock = NSRecursiveLock()
     private let security: any KeychainSecurity
+    private let logger = AppLog.logger("keychain")
 
-    init(service: String, security: any KeychainSecurity = SystemKeychainSecurity()) {
+    static let cacheLifetime: Duration = .seconds(15 * 60)
+
+    init(service: String, security: any KeychainSecurity = SystemKeychainSecurity(),
+         now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }) {
         self.service = service
         self.security = security
-        self.memoryCache = InMemorySecretCache()
+        self.memoryCache = InMemorySecretCache(lifetime: Self.cacheLifetime, now: now)
     }
 
     /// One single-value account and the non-secret presence bit that mirrors it in defaults.
@@ -339,8 +403,7 @@ struct KeychainStore: Sendable {
         try readFresh(account: Self.sessionAccount)
     }
     func deleteSessionToken() throws {
-        try delete(account: Self.sessionAccount)
-        try? deleteOAuthSession(slot: .polestarSession)
+        try deleteBoth({ try delete(account: Self.sessionAccount) }, oauthSession: .polestarSession)
     }
 
     /// Refresh token for the Polestar command client, kept separate from the primary session
@@ -357,8 +420,7 @@ struct KeychainStore: Sendable {
         try readFresh(account: Self.commandSessionAccount)
     }
     func deleteCommandSessionToken() throws {
-        try delete(account: Self.commandSessionAccount)
-        try? deleteOAuthSession(slot: .polestarCommand)
+        try deleteBoth({ try delete(account: Self.commandSessionAccount) }, oauthSession: .polestarCommand)
     }
 
     /// Stores one account's exported credential bundle. The active account continues to use the
@@ -418,8 +480,16 @@ struct KeychainStore: Sendable {
     }
 
     func deleteVolvoSessionToken() throws {
-        try mutateVolvoBundle { $0.sessionToken = nil }
-        try? deleteOAuthSession(slot: .volvoSession)
+        try deleteBoth({ try mutateVolvoBundle { $0.sessionToken = nil } }, oauthSession: .volvoSession)
+    }
+
+    /// The OAuth session item holds an access and a refresh token of its own, so a failure to
+    /// delete it is a failed sign-out. Both deletions are attempted before either is reported.
+    private func deleteBoth(_ deleteToken: () throws -> Void, oauthSession slot: OAuthSessionSlot) throws {
+        let token = Result { try deleteToken() }
+        let session = Result { try deleteOAuthSession(slot: slot) }
+        try token.get()
+        try session.get()
     }
 
     func readOAuthSession(slot: OAuthSessionSlot) throws -> StoredOAuthSession? {
@@ -540,14 +610,8 @@ struct KeychainStore: Sendable {
         }
     }
 
-    func savePolestarDataPortalToken(_ token: String) throws {
-        try save(token, account: Self.polestarDataPortalTokenAccount)
-    }
-
-    func readPolestarDataPortalToken() throws -> String? {
-        try read(account: Self.polestarDataPortalTokenAccount)
-    }
-
+    /// Earlier versions stored a portal access token. The portal now signs in with its client
+    /// credentials, so the item is only ever deleted.
     func deletePolestarDataPortalToken() throws {
         try delete(account: Self.polestarDataPortalTokenAccount)
     }
@@ -618,6 +682,20 @@ struct KeychainStore: Sendable {
         try delete(account: "entsoe-transparency-token")
     }
 
+    /// Where alerts for the phone go. An ntfy topic works like a password, so the whole target is
+    /// stored here and not in the preferences.
+    func savePhoneAlertTarget(_ target: String) throws {
+        try save(target, account: "phone-alert-target")
+    }
+
+    func readPhoneAlertTarget() throws -> String? {
+        try read(account: "phone-alert-target")
+    }
+
+    func deletePhoneAlertTarget() throws {
+        try delete(account: "phone-alert-target")
+    }
+
     /// One Keychain item per direct charger vendor. Easee and Zaptec use a login JSON payload,
     /// while NexBlue stores a refresh token.
     func hasStoredChargerCredentials(vendor: String) -> Bool {
@@ -652,7 +730,9 @@ struct KeychainStore: Sendable {
     private func mutateVolvoBundle(_ mutate: (inout VolvoSecretBundle) -> Void) throws {
         volvoBundleLock.lock()
         defer { volvoBundleLock.unlock() }
-        var bundle = try readVolvoBundle(fresh: true)
+        let fileLock = try acquireBundleFileLock()
+        defer { fileLock?.release() }
+        var bundle = try replacingUnreadable(with: VolvoSecretBundle()) { try readVolvoBundle(fresh: true) }
         let before = bundle
         mutate(&bundle)
         // Re-signing in with the credentials already on file writes the same values back. Skipping
@@ -663,6 +743,23 @@ struct KeychainStore: Sendable {
             return
         }
         try saveVolvoBundle(bundle)
+    }
+
+    /// An item that cannot be decoded holds nothing worth merging into. Saving or removing a
+    /// credential starts from an empty bundle instead of failing on every attempt.
+    private func replacingUnreadable<Bundle>(with empty: Bundle, read: () throws -> Bundle) throws -> Bundle {
+        do { return try read() } catch KeychainError.status(errSecDecode) { return empty }
+    }
+
+    /// The app and `Hisingen cli` both read, change and write these bundles. The lock is held for
+    /// a few Keychain calls, so a wait this long means the other process is stuck on a prompt.
+    private func acquireBundleFileLock() throws -> CredentialFileLock? {
+        guard !isTestService, security is SystemKeychainSecurity,
+              let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        return try CredentialFileLock(
+            url: support.appendingPathComponent("Hisingen/Locks/credential-bundles.lock"), timeout: 2)
     }
 
     private func readVolvoBundle(fresh: Bool = false) throws -> VolvoSecretBundle {
@@ -725,14 +822,24 @@ struct KeychainStore: Sendable {
     private func mutatePolestarDataPortalBundle(_ mutate: (inout PolestarDataPortalSecretBundle) -> Void) throws {
         polestarDataPortalBundleLock.lock()
         defer { polestarDataPortalBundleLock.unlock() }
-        var bundle = try readPolestarDataPortalBundle()
+        let fileLock = try acquireBundleFileLock()
+        defer { fileLock?.release() }
+        var isReadable = true
+        var bundle = PolestarDataPortalSecretBundle()
+        do { bundle = try readPolestarDataPortalBundle(fresh: true) } catch KeychainError.status(errSecDecode) { isReadable = false }
+        let before = bundle
         mutate(&bundle)
+        guard bundle != before || !isReadable else { return }
         try savePolestarDataPortalBundle(bundle)
     }
 
-    private func readPolestarDataPortalBundle() throws -> PolestarDataPortalSecretBundle {
-        if let raw = try read(account: Self.polestarDataPortalBundleAccount) {
-            let bundle = try JSONDecoder().decode(PolestarDataPortalSecretBundle.self, from: Data(raw.utf8))
+    private func readPolestarDataPortalBundle(fresh: Bool = false) throws -> PolestarDataPortalSecretBundle {
+        let account = Self.polestarDataPortalBundleAccount
+        if let raw = fresh ? try readFresh(account: account) : try read(account: account) {
+            guard let bundle = try? JSONDecoder().decode(PolestarDataPortalSecretBundle.self, from: Data(raw.utf8)) else {
+                Self.updatePolestarDataPortalPresenceFlags(PolestarDataPortalSecretBundle())
+                throw KeychainError.status(errSecDecode)
+            }
             Self.updatePolestarDataPortalPresenceFlags(bundle)
             return bundle
         }
@@ -807,9 +914,10 @@ struct KeychainStore: Sendable {
         guard !wouldWriteProductionItemsFromTests else { throw KeychainError.productionItemsFromTests }
         // A rewrite of an unchanged secret still touches the item's access list, and a build
         // with a different code identity that does it can reset which apps may read it without
-        // a password. The cache holds only what this process read or stored, so a match means
-        // the Keychain already has exactly this value.
-        if case .value(let cached?) = memoryCache.get(cacheKey(account: account)), cached == value {
+        // a password. The cache only suggests a match: another process may have changed or
+        // deleted the item since, so the Keychain decides.
+        if case .value(let cached?) = memoryCache.get(cacheKey(account: account)), cached == value,
+           (try? readFresh(account: account)) == value {
             return
         }
         if isTestService {
@@ -819,13 +927,38 @@ struct KeychainStore: Sendable {
             if status != errSecSuccess {
                 guard status != errSecInteractionRequired else { throw KeychainError.interactionRequired }
                 guard Self.dataProtectionUnavailable(status) else { throw KeychainError.status(status) }
+                reportLoginKeychainFallback(status)
                 let legacyStatus = write(value, account: account, useDataProtection: false)
                 guard legacyStatus != errSecInteractionRequired else { throw KeychainError.interactionRequired }
                 guard legacyStatus == errSecSuccess else { throw KeychainError.status(legacyStatus) }
+            } else {
+                // A save can come before the read that would have migrated the item. The copy left
+                // in the login keychain would then hold an old secret with nothing to remove it.
+                deleteLoginKeychainCopy(account: account)
             }
         }
         memoryCache.set(cacheKey(account: account), value: value)
     }
+
+    private func deleteLoginKeychainCopy(account: String) {
+        let status = security.delete(baseQuery(account: account, useDataProtection: false))
+        guard status != errSecSuccess, status != errSecItemNotFound else { return }
+        logger.error("The login keychain copy of \(Self.itemKind(account), privacy: .public) could not be deleted: OSStatus \(status, privacy: .public)")
+    }
+
+    /// Account bundles carry an account id in their name, which does not belong in a log.
+    private static func itemKind(_ account: String) -> String {
+        account.hasPrefix("account-credentials-") ? "account-credentials" : account
+    }
+
+    /// Logged once per launch. Without the entitlement every item goes to the login keychain,
+    /// where the accessibility class has no effect, and nothing else would show it.
+    private func reportLoginKeychainFallback(_ status: OSStatus) {
+        guard Self.fallbackReport.claim() else { return }
+        logger.notice("Secrets are stored in the login keychain because the data protection keychain is unavailable: OSStatus \(status, privacy: .public)")
+    }
+    private static let fallbackReport = OnceFlag()
+    static var usedLoginKeychainFallback: Bool { fallbackReport.isClaimed }
 
     private static func dataProtectionUnavailable(_ status: OSStatus) -> Bool {
         status == errSecMissingEntitlement || status == errSecNotAvailable
@@ -904,12 +1037,13 @@ struct KeychainStore: Sendable {
         guard legacyStatus != errSecInteractionRequired else { throw KeychainError.interactionRequired }
         guard legacyStatus == errSecSuccess else { throw KeychainError.status(legacyStatus) }
         let value = try decode(legacyData)
+        if Self.dataProtectionUnavailable(dpStatus) { reportLoginKeychainFallback(dpStatus) }
         // Never use the fallback writer for migration: its success might only mean
         // that the legacy item was updated, leaving it as the sole durable copy.
         if migrateLegacy,
            dpStatus == errSecItemNotFound,
            write(value, account: account, useDataProtection: true) == errSecSuccess {
-            _ = security.delete(baseQuery(account: account, useDataProtection: false))
+            deleteLoginKeychainCopy(account: account)
         }
         memoryCache.set(cacheKey(account: account), value: value)
         return value

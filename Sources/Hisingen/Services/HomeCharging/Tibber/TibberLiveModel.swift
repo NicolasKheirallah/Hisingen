@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import OSLog
 @testable import HisingenDomain
@@ -111,6 +112,7 @@ final class TibberLiveModel: ObservableObject {
     private var loopTask: Task<Void, Never>?
     private var socket: TibberLiveSocket?
     private var generation = 0
+    private var observers: [NSObjectProtocol] = []
 
     init(preferences: PreferencesStore, dependencies: HomeChargingModel.Dependencies) {
         self.store = HomeChargingStore(defaults: preferences.d, keychain: preferences.keychain)
@@ -127,6 +129,17 @@ final class TibberLiveModel: ObservableObject {
 
     func start() {
         guard store.tibberHome != nil, loopTask == nil else { return }
+        if dependencies.observesWake, observers.isEmpty {
+            let center = NSWorkspace.shared.notificationCenter
+            observers = [NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification].map { name in
+                center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        if name == NSWorkspace.willSleepNotification { self?.suspendStream() }
+                        else { self?.start() }
+                    }
+                }
+            }
+        }
         generation &+= 1
         let current = generation
         loopTask = Task { [weak self] in await self?.run(generation: current) }
@@ -134,6 +147,12 @@ final class TibberLiveModel: ObservableObject {
 
     /// Stops and forgets, because the home was disconnected or erased.
     func reset() {
+        for observer in observers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+        observers.removeAll()
+        suspendStream()
+    }
+
+    private func suspendStream() {
         generation &+= 1
         loopTask?.cancel()
         loopTask = nil
@@ -164,16 +183,20 @@ final class TibberLiveModel: ObservableObject {
                 let socket = try await TibberLiveSocket.open(
                     url: stream.url ?? TibberLiveSocket.subscriptionURL, token: token, homeID: home.id,
                     connector: dependencies.tibberSocketConnector ?? URLSessionTibberSocketConnector())
+                guard !Task.isCancelled, current == generation else { await socket.close(); return }
                 self.socket = socket
                 for await measurement in await socket.measurements() {
-                    guard !Task.isCancelled, current == generation else { closeSocket(); return }
+                    guard !Task.isCancelled, current == generation else { await socket.close(); return }
                     reading = measurement
                     clock = dependencies.now()
                     link = .live
                 }
+                guard current == generation else { return }
                 closeSocket()
                 // The stream ended on its own: a refusal names the reason, anything else reconnects.
-                if let failure = await socket.streamFailure {
+                let failure = await socket.streamFailure
+                guard current == generation else { return }
+                if let failure {
                     if case .unauthorized = failure { link = .unauthorized; return }
                     if case .rejected(_, let message) = failure, message.lowercased().contains("pulse") {
                         link = .noPulse

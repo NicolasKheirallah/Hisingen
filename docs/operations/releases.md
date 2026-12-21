@@ -192,6 +192,7 @@ credential material; the protection script does not retrieve or print it.
 | --- | --- |
 | `MACOS_CERT_P12` | Base64 Developer ID Application certificate export. |
 | `MACOS_CERT_PASSWORD` | Certificate export password. |
+| `MACOS_PROVISIONING_PROFILE` | Optional. Base64 Developer ID provisioning profile; see [Data protection keychain](#data-protection-keychain). |
 | `NOTARY_APPLE_ID`, `NOTARY_TEAM_ID`, `NOTARY_APP_PASSWORD` | Apple notarization authentication. |
 | `VOLVO_CLIENT_ID`, `VOLVO_CLIENT_SECRET`, `VOLVO_VCC_API_KEY` | Production backend build configuration; values embedded in the app are recoverable. |
 | `POLESTAR_IMAGE_API_KEY` | Optional production image API configuration. |
@@ -203,6 +204,21 @@ credential material; the protection script does not retrieve or print it.
 The workflow checks required configuration before its production build. Do not
 change the signing key pair casually: installed clients trust their embedded
 public key, so rotation needs a compatible updater migration.
+
+## Data protection keychain
+
+A release keeps its secrets in the login keychain until it is built with a provisioning profile:
+
+1. In the Apple Developer portal, create a **Developer ID** provisioning profile for
+   `io.kheirallah.hisingen`.
+2. Build locally with `PROVISIONING_PROFILE=<path>` and confirm that the app launches and that an
+   existing sign-in still works.
+3. Save the profile, base64 encoded, as `MACOS_PROVISIONING_PROFILE` in `production-release`.
+
+`Scripts/app-entitlements.sh` stops the build if the profile has expired, is for another app or does
+not allow the keychain access group. Keep the profile in every later release: a build without it
+cannot read the items that moved, and everyone would have to sign in again. Replace the profile
+before it expires.
 
 ## Rotating embedded app credentials
 

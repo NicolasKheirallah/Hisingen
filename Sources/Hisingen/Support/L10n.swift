@@ -67,8 +67,18 @@ enum L10n {
         selectedLanguageCode.map(Locale.init(identifier:)) ?? .current
     }
 
+    /// The locale for dates: the chosen language's month names in the order the Mac's region writes
+    /// them. A bare "en" means US order, which put the month first for an English reader in Sweden.
+    /// Numbers stay on ``displayLocale``, whose decimal separator follows the language.
+    static var dateLocale: Locale {
+        guard let selectedLanguageCode, let region = Locale.current.region else { return displayLocale }
+        var components = Locale.Components(identifier: selectedLanguageCode)
+        if components.region == nil { components.region = region }
+        return Locale(components: components)
+    }
+
     static var clockLocale: Locale {
-        AppTimeFormat.current.locale(basedOn: displayLocale)
+        AppTimeFormat.current.locale(basedOn: dateLocale)
     }
 
     private static func localizedBundle(for languageCode: String) -> Bundle? {

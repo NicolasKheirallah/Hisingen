@@ -407,7 +407,7 @@ struct ServiceForecastAndDepartureWeatherTests {
         #expect(components.path == "/v1/forecast")
         let query = try #require(components.queryItems)
         #expect(query.contains(URLQueryItem(name: "hourly",
-                                            value: "temperature_2m,wind_speed_10m,wind_gusts_10m,precipitation,snowfall,weather_code")))
+                                            value: "temperature_2m,wind_speed_10m,wind_gusts_10m,precipitation,snowfall,weather_code,shortwave_radiation")))
         #expect(query.contains(URLQueryItem(name: "forecast_days", value: "2")))
         #expect(query.contains(URLQueryItem(name: "timezone", value: "auto")))
         #expect(query.contains(URLQueryItem(name: "timeformat", value: "unixtime")))

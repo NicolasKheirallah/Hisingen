@@ -31,10 +31,10 @@ enum SpotlightIndexer {
             guard let error else { return }
             let nsError = error as NSError
             if nsError.domain == CSIndexErrorDomain && nsError.code == -1000 {
-                logger.debug("Spotlight indexing unsupported on system; disabling for this session: \(String(describing: error), privacy: .public)")
+                logger.debug("Spotlight indexing unsupported on system; disabling for this session: \(DiagnosticRedaction.describe(error), privacy: .public)")
                 Task { @MainActor in SpotlightIndexer.indexingUnavailable = true }
             } else {
-                logger.warning("Spotlight indexing failed: \(String(describing: error), privacy: .public)")
+                logger.warning("Spotlight indexing failed: \(DiagnosticRedaction.describe(error), privacy: .public)")
             }
         }
     }

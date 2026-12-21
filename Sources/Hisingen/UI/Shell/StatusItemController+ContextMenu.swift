@@ -198,6 +198,17 @@ extension StatusItemController {
         let densityItem = menu.addItem(withTitle: L10n.text("Content Density"), action: nil, keyEquivalent: "")
         densityItem.submenu = densityMenu
 
+        let textSizeMenu = NSMenu()
+        for size in TextSize.allCases {
+            let item = NSMenuItem(title: size.title, action: #selector(contextSetTextSize(_:)), keyEquivalent: "")
+            item.representedObject = size.rawValue
+            item.state = preferences.textSize == size ? .on : .off
+            item.target = self
+            textSizeMenu.addItem(item)
+        }
+        let textSizeItem = menu.addItem(withTitle: L10n.text("Text Size"), action: nil, keyEquivalent: "")
+        textSizeItem.submenu = textSizeMenu
+
         menu.addItem(.separator())
         let updateItem = menu.addItem(
             withTitle: updateVersion.map { L10n.format("Update Available: Hisingen %@", $0) }
@@ -609,6 +620,12 @@ extension StatusItemController {
     @objc private func contextSetContentDensity(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let density = ContentDensity(rawValue: raw) else { return }
         preferences.contentDensity = density
+        refreshPopoverIfNeeded()
+    }
+
+    @objc private func contextSetTextSize(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? Int, let size = TextSize(rawValue: raw) else { return }
+        preferences.textSize = size
         refreshPopoverIfNeeded()
     }
 

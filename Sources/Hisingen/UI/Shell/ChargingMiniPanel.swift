@@ -44,7 +44,7 @@ final class ChargingMiniPanelController {
             self.host = host
         }
         // Match the SwiftUI width so the frame never clips the content.
-        let scaledWidth: CGFloat = 200
+        let scaledWidth = ChargingMiniPanelView.width
         let fittedHeight = max(panel.contentView?.fittingSize.height ?? 0, 92)
         // Appearing and disappearing are the same transition in both directions: they used
         // different curves at different durations, so dismissal did not retrace appearance, and
@@ -149,6 +149,8 @@ private final class ChargingReadoutPanel: NSPanel {
 }
 
 private struct ChargingMiniPanelView: View {
+    /// Wide enough for the figures at the reader's text size.
+    static var width: CGFloat { (200 * PreferencesStore.shared.textSize.scale).rounded() }
     let readout: VehicleChargingReadout
     let state: VehicleState
     let homeCharging: HomeChargingModel?
@@ -227,7 +229,8 @@ private struct ChargingMiniPanelView: View {
             ChargingBottleneckView(state: state, homeCharging: homeCharging)
         }
         .padding(12)
-        .frame(width: 200)
+        .frame(width: Self.width)
+        .hisTextSize(PreferencesStore.shared.textSize)
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeightChange($0) }
         // Flat and square like the main panel: the canvas, a hairline edge, no material. The

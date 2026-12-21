@@ -19,6 +19,18 @@ struct ThirdPartyHTTP: Sendable {
         operation: String,
         limit: Int = 256_000
     ) async -> [String: Any]? {
+        let result = await response(url, headers: headers, operation: operation, limit: limit)
+        guard let data = result?.data else { return nil }
+        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    }
+
+    struct Response: Sendable {
+        let data: Data?
+        let status: Int
+        let retryAfter: TimeInterval?
+    }
+
+    func response(_ url: URL, headers: [String: String], operation: String, limit: Int = 256_000) async -> Response? {
         var request = URLRequest(url: url)
         request.timeoutInterval = 8
         for (name, value) in headers {
@@ -30,16 +42,14 @@ struct ThirdPartyHTTP: Sendable {
             work.cancel()
         }
         defer { watchdog.cancel() }
-        let data = await withTaskCancellationHandler {
+        return await withTaskCancellationHandler {
             await work.value
         } onCancel: {
             work.cancel()
         }
-        guard let data else { return nil }
-        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
     }
 
-    private func fetch(_ request: URLRequest, operation: String, limit: Int) async -> Data? {
+    private func fetch(_ request: URLRequest, operation: String, limit: Int) async -> Response? {
         let startedAt = Date()
         do {
             let (bytes, response) = try await session.bytes(for: request)
@@ -50,7 +60,7 @@ struct ThirdPartyHTTP: Sendable {
                     provider: .hisingen, request: request, operation: operation, scope: .account,
                     statusCode: http.statusCode, responseBytes: max(0, Int(clamping: declared)), startedAt: startedAt
                 )
-                return nil
+                return Response(data: nil, status: http.statusCode, retryAfter: ServiceResponseClassifier.retryAfter(from: http))
             }
             var data = Data()
             data.reserveCapacity(declared > 0 ? Int(declared) : 16_384)
@@ -69,7 +79,7 @@ struct ThirdPartyHTTP: Sendable {
                 statusCode: http.statusCode, responseBytes: data.count,
                 responseData: data, startedAt: startedAt
             )
-            return data
+            return Response(data: data, status: http.statusCode, retryAfter: nil)
         } catch {
             await diagnosticLog.record(
                 provider: .hisingen, request: request, operation: operation, scope: .account,

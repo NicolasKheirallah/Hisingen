@@ -68,7 +68,7 @@
       "expected": [
         {
           "id": "1-4", "startMinute": 0, "endMinute": 50, "distanceKm": 12,
-          "averageConsumption": 15, "ambientTemperatureCelsius": 18,
+          "averageConsumption": null, "ambientTemperatureCelsius": 18,
           "startLatitude": 10, "startLongitude": 20, "endLatitude": 11, "endLongitude": 21
         }
       ]

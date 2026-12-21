@@ -15,7 +15,7 @@ import OSLog
 final class VehicleHistoryLedger: Sendable {
     let sql: SQLiteDatabase
     var logger: Logger { AppLog.logger("database") }
-    private let charging: ChargingSessionLedger
+    let charging: ChargingSessionLedger
 
     init(sql: SQLiteDatabase, charging: ChargingSessionLedger) {
         self.sql = sql
@@ -81,8 +81,9 @@ final class VehicleHistoryLedger: Sendable {
         var allTimeTelemetryRecords: [HistoricalTelemetryRecord] = []
         var fuelEntries: [VehicleDatabase.FuelEntry] = []
         var cabinClimateRecords: [VehicleDatabase.CabinClimateRecord] = []
-        var lifetimeChargingEnergyKwh: Double = 0
-        var lifetimeFuelCost: Double = 0
+        /// Newest year first, including years whose detailed rows have aged out.
+        var years: [YearTotals] = []
+        var comparableUse: ComparableUse?
     }
 
     /// Everything the Info tab derives from the local store. Loaded once per VIN on a
@@ -203,14 +204,15 @@ final class VehicleHistoryLedger: Sendable {
         return starts.min()
     }
 
-    func lifetime(vin: String, hasCombustionEngine: Bool) -> LifetimeSnapshot {
+    func lifetime(vin: String, hasCombustionEngine: Bool, ratePolicy: ElectricityRatePolicy = .fixed) -> LifetimeSnapshot {
         var snap = LifetimeSnapshot()
         snap.batteryHealthRecords = batteryHealthHistory(for: vin, limit: 500)
         snap.allTimeTelemetryRecords = recentTelemetry(for: vin, limit: 10_000)
         snap.fuelEntries = hasCombustionEngine ? recentFuelEntries(for: vin, limit: 500) : []
         snap.cabinClimateRecords = recentCabinClimate(for: vin, limit: 2_000)
-        snap.lifetimeChargingEnergyKwh = charging.lifetimeChargingEnergyKwh(for: vin)
-        snap.lifetimeFuelCost = lifetimeFuelCost(for: vin)
+        let months = monthlyTotals(for: vin, policy: ratePolicy)
+        snap.years = Self.yearTotals(from: months)
+        snap.comparableUse = comparableUse(for: vin, months: months)
         return snap
     }
 
@@ -256,7 +258,8 @@ final class VehicleHistoryLedger: Sendable {
         // the unbounded "All" view from turning 3,000 trips into a 60,000-row decode.
         let telemetryLimit = Self.telemetryRowLimit(forTripLimit: limit)
         let records = Array(recentTelemetry(for: vin, limit: telemetryLimit, since: since).reversed())
-        return TripSegmentation.trips(from: records, vin: vin, limit: limit, includeReconciledGaps: true)
+        let detected = TripSegmentation.trips(from: records, vin: vin, limit: limit, includeReconciledGaps: true)
+        return Array(LoggedTrip.merge(loggedTrips(for: vin, since: since), into: detected).prefix(limit))
     }
 
     nonisolated static func telemetryRowLimit(forTripLimit limit: Int) -> Int {
@@ -442,10 +445,11 @@ final class VehicleHistoryLedger: Sendable {
     }
 
     /// Total spend on fuel across stored entries – the combustion half of lifetime cost.
-    func lifetimeFuelCost(for vin: String) -> Double {
+    func lifetimeFuelCost(for vin: String, since: Date = .distantPast) -> Double {
         var total = 0.0
-        try? self.sql.readQuery(sql: "SELECT COALESCE(SUM(liters * price_per_liter),0) FROM fuel_entries WHERE vin = ?;", bindings: { stmt in
+        try? self.sql.readQuery(sql: "SELECT COALESCE(SUM(liters * price_per_liter),0) FROM fuel_entries WHERE vin = ? AND date >= ?;", bindings: { stmt in
             try stmt.bindText(vin, at: 1)
+            try stmt.bindDate(since, at: 2)
         }, process: { stmt in
             if try stmt.stepOrThrow() { total = stmt.columnDouble(at: 0) ?? 0 }
         })

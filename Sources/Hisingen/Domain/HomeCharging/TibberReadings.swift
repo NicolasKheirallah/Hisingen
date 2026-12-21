@@ -1,7 +1,7 @@
 import Foundation
 
 /// One hour of whole-home consumption from the grid meter, as Tibber reports it.
-struct TibberConsumptionHour: Equatable, Sendable {
+struct TibberConsumptionHour: Codable, Equatable, Sendable {
     var start: Date
     var end: Date
     var kwh: Double

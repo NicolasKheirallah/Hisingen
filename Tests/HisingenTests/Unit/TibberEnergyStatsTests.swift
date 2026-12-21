@@ -71,6 +71,20 @@ private final class MockTibberEnergy: @unchecked Sendable {
         if let failure = lock.withLock({ failure }) {
             return .json(#"{"errors":[\#(failure)],"data":null}"#)
         }
+        if query.contains("productionMonths:") {
+            return lock.withLock {
+                func page(_ rows: [(Date, Double?)], _ name: String, _ costed: Bool) -> String {
+                    Self.page(rows, variables: variables, pageLimit: pageLimit,
+                              field: costed ? "consumption" : "production", costed: costed, wrapper: name, nested: false)
+                }
+                let fields = [
+                    page(consumptionDaily, "days", true), page(consumptionMonthly, "months", true),
+                    page(productionDaily, "productionDays", false), page(productionMonthly, "productionMonths", false),
+                    #""currentSubscription":{"priceInfo":{"today":[\#(Self.priceRows(today))],"tomorrow":[\#(Self.priceRows(tomorrow))]}}"#
+                ]
+                return .json(#"{"data":{"viewer":{"home":{\#(fields.joined(separator: ","))}}}}"#)
+            }
+        }
         if query.contains("priceInfo(resolution") {
             let slots = lock.withLock { (today, tomorrow) }
             return .json(#"{"data":{"viewer":{"home":{"currentSubscription":{"priceInfo":{"today":[\#(Self.priceRows(slots.0))],"tomorrow":[\#(Self.priceRows(slots.1))]}}}}}}"#)
@@ -104,7 +118,7 @@ private final class MockTibberEnergy: @unchecked Sendable {
     /// The slice of `rows` one page holds: the `pageLimit` rows before the one `before` names.
     /// The cursor is the row's own position, the way the hourly mock and the real cursors both work.
     private static func page(_ rows: [(Date, Double?)], variables: [String: Any], pageLimit: Int,
-                             field: String, costed: Bool, wrapper: String) -> String {
+                             field: String, costed: Bool, wrapper: String, nested: Bool = true) -> String {
         var end = rows.count
         if let before = variables["before"] as? String, let index = Int(before.dropFirst(4)) { end = max(0, min(index, rows.count)) }
         let slice = rows[max(0, end - pageLimit)..<end]
@@ -114,6 +128,7 @@ private final class MockTibberEnergy: @unchecked Sendable {
             let cost = costed ? #","cost":\#(row.1.map { String($0 * 2.0) } ?? "null"),"currency":"SEK""# : ""
             return #"{"cursor":"cur-\#(cursor)","node":{"from":"\#(iso(row.0))","to":"\#(iso(row.0.addingTimeInterval(86_400)))","\#(field)":\#(value)\#(cost)}}"#
         }
+        if !nested { return #""\#(wrapper)":{"edges":[\#(edges.joined(separator: ","))]}"# }
         return #"{"data":{"viewer":{"home":{"\#(wrapper)":{"edges":[\#(edges.joined(separator: ","))]}}}}}"#
     }
 }
@@ -285,9 +300,9 @@ struct TibberEnergyModelTests {
         #expect(content.levelHours[.cheap] == 1.0)
         #expect(content.cost?.currency == "SEK")
         #expect(model.problem == nil)
-        // The daily and monthly readings and the published prices, and nothing else. Paging asks
-        // the same query twice, so the distinct queries are what count the endpoints.
-        #expect(Set(tibber.queries).count == 5)
+        await model.reload()
+        #expect(tibber.requestCount == 1)
+        #expect(tibber.queries.first == TibberClient.energyQuery)
     }
 
     @Test("A failed read keeps the last good content and names the reason")
@@ -300,7 +315,7 @@ struct TibberEnergyModelTests {
         await model.reload()
         let good = try #require(model.content)
         tibber.setFailure(#"{"message":"Unauthenticated","extensions":{"code":"UNAUTHENTICATED"}}"#)
-        await model.reload()
+        await model.reload(force: true)
         #expect(model.content == good)
         #expect(model.problem != nil)
         #expect(model.problem?.isEmpty == false)

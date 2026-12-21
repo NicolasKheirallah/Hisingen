@@ -93,7 +93,10 @@ private struct VehicleOutlineBaseImage: View {
                           y: og.originY + og.imageHeight / 2)
         } else {
             FallbackCarSilhouetteView(model: model, brand: brand, instrumentAppearance: instrumentAppearance)
-                .frame(width: container.width, height: container.height)
+                // The car's own bounds in the asset, so it keeps its proportions at every panel size
+                // and the door and wheel markers still land on it.
+                .frame(width: spec.contentBox.width * og.imageWidth, height: spec.contentBox.height * og.imageHeight)
+                .position(og.point(u: spec.contentBox.midX, v: spec.contentBox.midY))
         }
     }
 }
@@ -561,7 +564,8 @@ private struct FallbackCarSilhouetteView: View {
 
     var body: some View {
         let profile = CarProfile.profile(for: model, brand: brand)
-        GeometryReader { _ in
+        GeometryReader { geometry in
+            let size = geometry.size
             ZStack {
                 let shape = CarSilhouetteShape(profile: profile)
                 if instrumentAppearance {
@@ -574,6 +578,17 @@ private struct FallbackCarSilhouetteView: View {
 
                 CarGlassShape(profile: profile)
                     .fill(HisingenTheme.ink.opacity(0.22))
+
+                ForEach([profile.rearWheelX, profile.frontWheelX], id: \.self) { x in
+                    let diameter = profile.wheelRadius * size.height * 2
+                    Circle()
+                        .fill(HisingenTheme.canvas)
+                        .overlay(Circle().fill(HisingenTheme.ink.opacity(0.22)))
+                        .overlay(Circle().strokeBorder(HisingenTheme.inkMuted, lineWidth: 1))
+                        .overlay(Circle().inset(by: diameter * 0.2).stroke(HisingenTheme.inkMuted, lineWidth: 1))
+                        .frame(width: diameter, height: diameter)
+                        .position(x: x * size.width, y: profile.wheelCenterY * size.height)
+                }
             }
         }
     }

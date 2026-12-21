@@ -11,11 +11,11 @@ enum DistanceUnit: String, CaseIterable, Codable, Sendable {
     var suffix: String { self == .kilometers ? "km" : "mi" }
 
     func convert(km: Int) -> Int {
-        self == .kilometers ? km : Int((Double(km) * UnitConversion.kilometersPerMile).rounded())
+        self == .kilometers ? km : Int((Double(km) * UnitConversion.milesPerKilometer).rounded())
     }
 
     func convert(km: Double) -> Double {
-        self == .kilometers ? km : km * UnitConversion.kilometersPerMile
+        self == .kilometers ? km : km * UnitConversion.milesPerKilometer
     }
 }
 

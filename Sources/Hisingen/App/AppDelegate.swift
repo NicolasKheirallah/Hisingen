@@ -49,6 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
     var statusController: StatusItemController!
     /// Re-checks the weekly history prune while the app stays running.
     private var retentionTimer: Timer?
+    private var backupTimer: Timer?
     /// Most recent remote-command outcome, mirrored into the Controls tab for an inline banner.
     var lastRemoteCommandFeedback: RemoteCommandFeedback?
     var commandCoordinator: CommandCoordinator!
@@ -62,6 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
     var scheduledCommands: ScheduledCommandController!
     /// Fires the reader's arrival and departure actions from the car's own position.
     var locationTriggers: ChargeLocationTriggerController!
+    var conditionTriggers: ConditionTriggerController!
     /// Sends one command to every configured vehicle and reports which ones answered.
     var fleetBroadcaster: FleetCommandBroadcaster!
     /// Posts the weekly or monthly report once each completed window.
@@ -92,10 +94,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
         preferences.migrateRenamedThemeIdentifiersOnce()
         preferences.migrateMarketCountryOnce()
         preferences.migrateLegacyPassword()
+        preferences.removeUnusedPortalToken()
         // Applied after the legacy-defaults migration: on the one launch that carries the
         // old domain's keys over, the migrated appearance is the one that must take effect.
         preferences.applyAppearance()
-        retentionTimer = HistoryRetention.startPeriodicChecks(database: vehicleDatabase)
+        retentionTimer = HistoryRetention.startPeriodicChecks(database: vehicleDatabase) { [preferences] in
+            preferences.electricityRatePolicy
+        }
+        backupTimer = AutomaticBackup.startPeriodicChecks(database: vehicleDatabase, defaults: preferences.d)
         statusController = StatusItemController(
             onRefresh: { [weak self] in self?.vehicleSession.refreshNow() },
             onSettings: { [weak self] in self?.toggleSettingsInPopover() },
@@ -181,6 +187,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
                     return .failed(reason: L10n.text("Hisingen is no longer running."))
                 }
                 return await self.sendAutomationCommand(command, to: targetVIN)
+            },
+            runRoutine: { [weak self] id, targetVIN in
+                guard let self else { return .failed(reason: L10n.text("Hisingen is no longer running.")) }
+                return await self.runAutomationRoutine(id, to: targetVIN)
             }
         )
         locationTriggers = ChargeLocationTriggerController(
@@ -190,7 +200,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
                     return .failed(reason: L10n.text("Hisingen is no longer running."))
                 }
                 return await self.sendAutomationCommand(command, to: targetVIN)
+            },
+            runRoutine: { [weak self] id, targetVIN in
+                guard let self else { return .failed(reason: L10n.text("Hisingen is no longer running.")) }
+                return await self.runAutomationRoutine(id, to: targetVIN)
             }
+        )
+        conditionTriggers = ConditionTriggerController(
+            preferences: preferences,
+            send: { [weak self] command, targetVIN in
+                guard let self else { return .failed(reason: L10n.text("Hisingen is no longer running.")) }
+                return await self.sendAutomationCommand(command, to: targetVIN)
+            },
+            runRoutine: { [weak self] id, targetVIN in
+                guard let self else { return .failed(reason: L10n.text("Hisingen is no longer running.")) }
+                return await self.runAutomationRoutine(id, to: targetVIN)
+            },
+            currentPrice: { [weak self] in await self?.currentReaderPrice() }
         )
         fleetBroadcaster = FleetCommandBroadcaster(
             vehicles: { [weak self] in self?.configuredFleetVehicles() ?? [] },
@@ -212,6 +238,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
         )
         // Tibber first when connected, Elpriser when it is not or cannot answer.
         let plannerPrices = PlannerPriceProvider.shared
+        plannerPrices.setEuropeanSource { [weak self] in
+            await MainActor.run {
+                guard let preferences = self?.preferences, let zone = preferences.advisorySpotZone else { return nil }
+                let keychain = preferences.keychain
+                return PlannerPriceProvider.EuropeanSource(zone: zone) {
+                    guard let token = try? keychain.readENTSOEToken() else { return nil }
+                    return await ENTSOEDayAheadClient.shared.prices(zone: zone, token: token)
+                }
+            }
+        }
         plannerPrices.setTibberSource { [weak self] in
             await MainActor.run { self?.homeCharging.plannerTibberSource() }
         }
@@ -253,6 +289,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
                     return .deferred(reason: L10n.text("Hisingen is no longer running."))
                 }
                 return await self.stopPlannerCharging(targetVIN: vin)
+            },
+            powerLimit: { [weak self] state in
+                guard let self else { return nil }
+                return await self.homeCharging.plannerPowerLimit(for: state)
             }
         )
         priceAlertController = PriceAlertController(
@@ -307,6 +347,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
         // through a URL open and polling the command audit table.
         AutomationHandoff.install(self)
         AutomationHandoff.installRefreshAction { [weak self] in self?.refreshNow() }
+        AutomationHandoff.homeCharging = homeCharging
         // The shared widget intents run in this process (openAppWhenRun), so they need the
         // app's dispatcher registered before a button tap can perform one.
         VehicleWidgetCommandRouter.install(WidgetIntentCommandHandler())
@@ -331,6 +372,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
             chargingPlannerController.reload()
             priceAlertController.reload()
             scheduledCommands.start()
+            conditionTriggers.reload()
             recurringReports.start()
             homeCharging.start()
             homeCharging.houseMeter.start()
@@ -366,9 +408,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
 
     func applicationWillTerminate(_ notification: Notification) {
         retentionTimer?.invalidate()
+        backupTimer?.invalidate()
         commandLineHost = nil
         calendarPreconditioning.stop()
         scheduledCommands.stop()
+        conditionTriggers.stop()
         recurringReports.stop()
         chargingPlannerController.stop()
         priceAlertController.stop()

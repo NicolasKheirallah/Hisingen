@@ -162,10 +162,10 @@ struct PriceCurveView: View {
             .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
 
             Chart {
-                if let plan {
+                ForEach(plan?.chargingWindows.filter { $0.start < domainEnd } ?? [], id: \.start) { window in
                     RectangleMark(
-                        xStart: .value("Window start", max(plan.start, domainStart)),
-                        xEnd: .value("Window end", min(plan.end, domainEnd)),
+                        xStart: .value("Window start", max(window.start, domainStart)),
+                        xEnd: .value("Window end", min(window.end, domainEnd)),
                         yStart: .value("Floor", axis.domain.lowerBound),
                         yEnd: .value("Ceiling", axis.domain.upperBound)
                     )
@@ -270,8 +270,7 @@ struct PriceCurveView: View {
     }
 
     private func inWindow(_ hour: PriceHour) -> Bool {
-        guard let plan else { return false }
-        return hour.start < plan.end && hour.end > plan.start
+        plan?.chargingWindows.contains { hour.start < $0.end && hour.end > $0.start } ?? false
     }
 
     private func barColor(for hour: PriceHour, selected: PriceHour?) -> Color {

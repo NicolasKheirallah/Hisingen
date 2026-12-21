@@ -48,6 +48,9 @@ struct SettingsNotificationsCard: View {
                             environmentRows
                             summaryRows
                             soundAndQuietRows
+                            Divider().opacity(HisingenTheme.dividerOpacity).padding(.vertical, 2)
+                            PhoneAlertRows(binder: binder)
+                            Divider().opacity(HisingenTheme.dividerOpacity).padding(.vertical, 2)
                             badgeAndMuteRows
                             testAndPrivacyRows
                         }

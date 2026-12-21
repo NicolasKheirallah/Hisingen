@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import OSLog
 @testable import HisingenDomain
@@ -828,7 +827,7 @@ actor PolestarAPI {
                 try keychain.deleteSessionToken()
             }
         } catch {
-            logger.error("Polestar dead session token could not be deleted from Keychain: \(DiagnosticRedaction.redact(String(describing: error)), privacy: .public)")
+            logger.error("Polestar dead session token could not be deleted from Keychain: \(DiagnosticRedaction.describe(error), privacy: .public)")
         }
         // `PreferencesStore.hasResumableSession` memoises a per-brand answer. Without this the
         // garage scanner and account cards keep believing Polestar is resumable for the rest of
@@ -974,7 +973,7 @@ actor PolestarAPI {
         } catch {
             try Task.checkCancellation()
             if Self.isRequestLevelFailure(error) { throw error }
-            logger.warning("Polestar vehicle discovery degraded (provider-specific): \(DiagnosticRedaction.redact(String(describing: error)), privacy: .public)")
+            logger.warning("Polestar vehicle discovery degraded (provider-specific): \(DiagnosticRedaction.describe(error), privacy: .public)")
             return []
         }
     }
@@ -1020,7 +1019,7 @@ actor PolestarAPI {
                         until: now().addingTimeInterval(PolestarConfig.discoveryBackoffInterval),
                         reason: Self.vdmsFailureCategory(error))
                 }
-                logger.info("Polestar VDMS discovery degraded (provider-specific): \(DiagnosticRedaction.redact(String(describing: error)), privacy: .public)")
+                logger.info("Polestar VDMS discovery degraded (provider-specific): \(DiagnosticRedaction.describe(error), privacy: .public)")
             }
             return legacyCars
         }
@@ -1205,7 +1204,7 @@ actor PolestarAPI {
             request = try CarImagesRequest(pno34: pno34, structureWeek: structureWeek, modelYear: modelYear)
                 .urlRequest(endpoint: publicApiURL, apiKey: publicApiKey)
         } catch {
-            logger.debug("Vehicle image request could not be built: \(DiagnosticRedaction.redact(String(describing: error)), privacy: .public)")
+            logger.debug("Vehicle image request could not be built: \(DiagnosticRedaction.describe(error), privacy: .public)")
             return
         }
         guard let (data, _) = await optionalBody(for: request, limit: Self.maxImageMetadataBytes,
@@ -1274,7 +1273,7 @@ actor PolestarAPI {
         } catch is CancellationError {
             return nil
         } catch {
-            logger.debug("Optional \(operation, privacy: .public) failed: \(DiagnosticRedaction.redact(String(describing: error)), privacy: .public)")
+            logger.debug("Optional \(operation, privacy: .public) failed: \(DiagnosticRedaction.describe(error), privacy: .public)")
             return nil
         }
     }
@@ -1316,7 +1315,7 @@ actor PolestarAPI {
             } catch is CancellationError {
                 // Cancellation is expected when the session or selected vehicle changes.
             } catch {
-                self?.logger.debug("Background image download failed for \(operation, privacy: .public): \(DiagnosticRedaction.redact(String(describing: error)), privacy: .public)")
+                self?.logger.debug("Background image download failed for \(operation, privacy: .public): \(DiagnosticRedaction.describe(error), privacy: .public)")
             }
             await self?.finishImageDownload(key, taskID: taskID)
         }
@@ -1520,7 +1519,7 @@ final class OAuthRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked 
             lock.withLock { callback = target }
             completionHandler(nil)
         } else {
-            completionHandler(request)
+            completionHandler(CredentialRedirectGuard.allows(request, redirectedFrom: task.originalRequest) ? request : nil)
         }
     }
 

@@ -200,6 +200,8 @@ enum PolestarPortalSnapshotAssembler {
         }
         if let preconditioning = bundle.battery?.manualPreconditioning {
             energy.diagnostics?.batteryPreconditioningStatus = preconditioning.preconditioningStatus
+            energy.diagnostics?.batteryPreconditioningStartedAt = preconditioning.startedAt?.date
+            energy.diagnostics?.batteryPreconditioningUnavailableReason = preconditioning.unavailableReason
             energy.diagnostics?.batteryPreconditioningEndsAt = preconditioning.endingAt?.date
         } else if let bpSetting = bundle.parkingClimateTimer?.timerSettings?.batteryPreconditioning,
                   bpSetting != "BP_UNDEFINED" && bpSetting != "BP_OFF" {

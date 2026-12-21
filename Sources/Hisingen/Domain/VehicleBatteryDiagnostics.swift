@@ -137,6 +137,8 @@ struct BatteryDiagnostics: Codable, Equatable, Sendable {
     var energyAvailableKwh: Double? = nil
     var energyAvailableIncreaseKwh: Double? = nil
     var batteryPreconditioningStatus: String? = nil
+    var batteryPreconditioningStartedAt: Date? = nil
+    var batteryPreconditioningUnavailableReason: String? = nil
     var batteryPreconditioningEndsAt: Date? = nil
     /// Cold-battery state (C3 battery field 30). `nil` when the car does not report one.
     var coldBatteryStatus: ColdBatteryStatus? = nil
@@ -215,6 +217,7 @@ struct BatteryDiagnostics: Codable, Equatable, Sendable {
         case energyUsedSinceChargeWh, unknownWireFields
         case energyUsedManualTripWh, energyUsedAutomaticTripWh
         case energyBreakdown, energyBreakdownByPeriod, powerLimitKw, energyAvailableKwh
+        case batteryPreconditioningStartedAt, batteryPreconditioningUnavailableReason
         case energyAvailableIncreaseKwh, batteryPreconditioningStatus, batteryPreconditioningEndsAt
         case coldBatteryStatus
         case isBidirectionalChargingEnabled, isOptimizedChargingEnabled, availableOptimizedCharging
@@ -241,6 +244,8 @@ struct BatteryDiagnostics: Codable, Equatable, Sendable {
         energyAvailableKwh = try c.decodeIfPresent(Double.self, forKey: .energyAvailableKwh)
         energyAvailableIncreaseKwh = try c.decodeIfPresent(Double.self, forKey: .energyAvailableIncreaseKwh)
         batteryPreconditioningStatus = try c.decodeIfPresent(String.self, forKey: .batteryPreconditioningStatus)
+        batteryPreconditioningStartedAt = try c.decodeIfPresent(Date.self, forKey: .batteryPreconditioningStartedAt)
+        batteryPreconditioningUnavailableReason = try c.decodeIfPresent(String.self, forKey: .batteryPreconditioningUnavailableReason)
         batteryPreconditioningEndsAt = try c.decodeIfPresent(Date.self, forKey: .batteryPreconditioningEndsAt)
         isBidirectionalChargingEnabled = try c.decodeIfPresent(Bool.self, forKey: .isBidirectionalChargingEnabled)
         isOptimizedChargingEnabled = try c.decodeIfPresent(Bool.self, forKey: .isOptimizedChargingEnabled)

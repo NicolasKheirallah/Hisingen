@@ -499,6 +499,9 @@ struct NexBlueProviderTests {
             .json(#"{"role":0,"online":true,"device_operator_type":0,"place_data":{"country":"SE","tz_id":"Europe/Stockholm"}}"#)
         })
         transport.route({ $0.httpMethod == "GET" && MockHomeAssistantTransport.encodedPath($0) == schedulePath }, { [weak transport] _ in
+            if transport?.requests(path: schedulePath).contains(where: { $0.httpMethod == "DELETE" }) == true {
+                return .json(#"{"schedule_mode":2,"charge_schedules":[]}"#)
+            }
             let put = transport?.requests(path: schedulePath).last { $0.httpMethod == "PUT" }
             let body = (try? JSONSerialization.jsonObject(with: put?.httpBody ?? Data())) as? [String: Any]
             let savedItem = body?["schedule_item"] as? [String: Any]
@@ -512,6 +515,19 @@ struct NexBlueProviderTests {
         #expect(transport.requests(path: schedulePath).allSatisfy { $0.httpMethod == "GET" })
         try await restored.saveNexBlueTimer(timer)
         #expect(transport.requests(path: schedulePath).filter { $0.httpMethod == "PUT" }.count == 1)
+        let saved = try await restored.readNexBlueSchedule()
+        var edited = try #require(saved.items.first)
+        edited.enabled = false
+        try await restored.changeNexBlueTimer(chargerID: serial, expected: saved, index: 0, item: edited)
+        await #expect(throws: NexBlueTimerError.changed) {
+            try await restored.changeNexBlueTimer(chargerID: serial, expected: saved, index: 0, item: nil)
+        }
+        let refreshed = try await restored.readNexBlueSchedule()
+        transport.route("DELETE", schedulePath, .json(#"{"result":0}"#))
+        try await restored.changeNexBlueTimer(chargerID: serial, expected: refreshed, index: 0, item: nil)
+        let deletes = transport.requests(path: schedulePath).filter { $0.httpMethod == "DELETE" }
+        #expect(deletes.count == 1)
+        #expect(deletes.first?.url?.query == "schedule_index=0")
         let backfillStart = now.addingTimeInterval(-49 * 86_400)
         let backfillEnd = now.addingTimeInterval(-46 * 86_400)
         let earlier = Int(backfillStart.addingTimeInterval(3_600).timeIntervalSince1970)
@@ -544,7 +560,7 @@ struct NexBlueProviderTests {
         #expect(pause?.isEnabled == false)
         await restored.send(.pause)
         #expect(transport.requests(path: root + "/chargers/NX123/cmd/stop_charging").isEmpty)
-        restored.signOutDirect()
+        try restored.signOutDirect()
         #expect(restored.lastNexBlueImport == nil)
         #expect(try scoped.keychain.readChargerCredentials(vendor: "nexblue") == nil)
     }

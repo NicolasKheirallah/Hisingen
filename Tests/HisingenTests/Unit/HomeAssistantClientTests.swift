@@ -249,12 +249,18 @@ struct HomeAssistantSocketTests {
             connection.push("{\"type\":\"auth_ok\"}")
             let socket = try await HomeAssistantSocket.open(baseURL: base, token: "t", connector: ScriptedSocketConnector(connection: connection))
             async let subscribed = socket.stateChanges(entityIDs: watched)
-            await waitUntil { connection.sent.contains { $0.contains("subscribe_events") } }
+            let operation = watched == nil ? "subscribe_events" : "subscribe_trigger"
+            await waitUntil { connection.sent.contains { $0.contains(operation) } }
+            if watched != nil { #expect(connection.sent.contains { $0.contains("sensor.wanted") }) }
             connection.push("{\"id\":1,\"type\":\"result\",\"success\":true,\"result\":null}")
             let stream = try await subscribed
 
             connection.push(event("sensor.unrelated", "1"))
-            connection.push(event("sensor.wanted", "2"))
+            if watched == nil {
+                connection.push(event("sensor.wanted", "2"))
+            } else {
+                connection.push(#"{"id":1,"type":"event","event":{"variables":{"trigger":{"entity_id":"sensor.wanted","to_state":{"entity_id":"sensor.wanted","state":"2","attributes":{},"last_changed":"2026-11-16T01:50:00Z","last_updated":"2026-11-16T01:50:00Z"}}}}}"#)
+            }
             var iterator = stream.makeAsyncIterator()
             let first = await iterator.next()
             if watched == nil {
@@ -266,6 +272,33 @@ struct HomeAssistantSocketTests {
             }
             connection.drop()
         }
+    }
+
+    @Test("A token that may not subscribe to a trigger still gets live updates for the watched entities")
+    func refusedTriggerFallsBackToStateChanges() async throws {
+        let connection = ScriptedSocketConnection()
+        connection.push("{\"type\":\"auth_required\"}")
+        connection.push("{\"type\":\"auth_ok\"}")
+        let socket = try await HomeAssistantSocket.open(baseURL: base, token: "t", connector: ScriptedSocketConnector(connection: connection))
+        async let subscribed = socket.stateChanges(entityIDs: ["sensor.wanted"])
+        await waitUntil { connection.sent.contains { $0.contains("subscribe_trigger") } }
+        connection.push("{\"id\":1,\"type\":\"result\",\"success\":false,\"error\":{\"code\":\"unauthorized\",\"message\":\"Unauthorized\"}}")
+        let fellBack = await waitUntil { connection.sent.contains { $0.contains("subscribe_events") } }
+        try #require(fellBack)
+        connection.push("{\"id\":2,\"type\":\"result\",\"success\":true,\"result\":null}")
+        let stream = try await subscribed
+        for entity in ["sensor.unrelated", "sensor.wanted"] {
+            connection.push("""
+            {"id":2,"type":"event","event":{"event_type":"state_changed","data":{"entity_id":"\(entity)",
+            "new_state":{"entity_id":"\(entity)","state":"7","attributes":{},
+            "last_changed":"2026-11-16T01:50:00.123456+00:00","last_updated":"2026-11-16T01:50:00.123456+00:00"}}}}
+            """)
+        }
+        var iterator = stream.makeAsyncIterator()
+        let change = await iterator.next()
+        #expect(change?.entityID == "sensor.wanted")
+        #expect(change?.newState?.state == "7")
+        connection.drop()
     }
 
     @Test("A command resolves with its result and a failed command throws")

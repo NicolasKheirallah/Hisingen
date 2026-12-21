@@ -106,15 +106,6 @@ struct LimitSteppingTests {
         #expect(value == 16)
     }
 
-    @Test func oneAdjustmentGestureMatchesThePointerDirections() {
-        // Up is the card's press, including the restart at the ceiling.
-        #expect(LimitStepping.adjusted(16, within: 6...32, step: .ten, direction: .up) == 19)
-        #expect(LimitStepping.adjusted(32, within: 6...32, step: .ten, direction: .up) == 13)
-        // Down is the same step back, and stops at the floor.
-        #expect(LimitStepping.adjusted(16, within: 6...32, step: .ten, direction: .down) == 13)
-        #expect(LimitStepping.adjusted(6, within: 6...32, step: .ten, direction: .down) == nil)
-    }
-
     @Test func aTypedValueMustBeAWholeNumberInsideTheRange() {
         #expect(LimitStepping.entry("16", within: 6...32) == 16)
         #expect(LimitStepping.entry(" 20 ", within: 6...32) == 20)

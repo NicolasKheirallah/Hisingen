@@ -76,7 +76,7 @@ struct VehicleTabView: View {
 
     var body: some View {
         let twoColumns = preferences.wideCardLayout == .twoColumns
-            && HisingenTheme.layoutWidth >= 500 && !typeSize.isAccessibilitySize
+            && HisingenTheme.readingWidth >= 500 && !typeSize.isAccessibilitySize
         let rows = Self.cardRows(layout: layout, features: features, twoColumns: twoColumns)
         VStack(spacing: HisingenTheme.sectionSpacing) {
             if usesCompactNow {

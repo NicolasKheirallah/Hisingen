@@ -11,7 +11,7 @@ extension InfoTabView {
         )?.kwh
         let title = identity.modelName.flatMap { $0.isEmpty ? nil : $0 } ?? model.displayName
         let redacted = preferences.privacyRedactionEnabled
-        let stacked = passportTypeSize.isAccessibilitySize || HisingenTheme.layoutWidth < 540
+        let stacked = passportTypeSize.isAccessibilitySize || HisingenTheme.readingWidth < 540
 
         return VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {

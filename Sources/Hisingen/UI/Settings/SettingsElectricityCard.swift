@@ -12,6 +12,7 @@ struct SettingsElectricityCard: View {
     let binder: PreferenceBinder
     var state: VehicleState? = nil
     var tibberZone: ElspotZone? = nil
+    var gridTariff: GridTariff = .none
 
     private var preferences: PreferencesStore { binder.preferences }
 
@@ -66,7 +67,8 @@ struct SettingsElectricityCard: View {
 
                 SettingsElectricityRateSection(
                     binder: binder,
-                    offersAutomatic: preferences.hasPriceSource
+                    offersAutomatic: preferences.hasPriceSource,
+                    gridTariff: gridTariff
                 )
 
                 Divider().opacity(HisingenTheme.dividerOpacity)
@@ -130,6 +132,7 @@ struct SettingsElectricityWithSupplier: View {
     let state: VehicleState?
 
     var body: some View {
-        SettingsElectricityCard(binder: binder, state: state, tibberZone: model.tibberHome?.elspotZone)
+        SettingsElectricityCard(binder: binder, state: state, tibberZone: model.tibberHome?.elspotZone,
+                                gridTariff: model.gridTariff)
     }
 }

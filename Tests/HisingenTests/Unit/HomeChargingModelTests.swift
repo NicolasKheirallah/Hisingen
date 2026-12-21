@@ -194,7 +194,7 @@ private final class GatedSocketConnection: HomeAssistantSocketConnection, @unche
 
     func send(_ text: String) async throws {
         try await inner.send(text)
-        if text.contains("subscribe_events"),
+        if text.contains("subscribe_events") || text.contains("subscribe_trigger"),
            let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
            let id = object["id"] as? Int {
             inner.push(#"{"type":"result","id":\#(id),"success":true,"result":null}"#)
@@ -648,6 +648,19 @@ struct HomeChargingModelTests {
         harness.clock.now = t0
         await harness.connect()
         await harness.model.syncSessions()
+        #expect(harness.database.charging.recentChargingSessions(for: harness.vin).count == 1)
+        harness.model.stop()
+    }
+
+    @Test("An empty answer from the component still leaves the recorder's sessions to import")
+    func emptyCaptureStillReadsRecorder() async throws {
+        let harness = try ModelHarness()
+        seedHistory(harness)
+        harness.server.setComponentReply("get_sessions", .json(#"{"changed_states":[],"service_response":{"sessions":[]}}"#))
+        await harness.connect()
+        await harness.model.syncSessions()
+        guard case .finished(let summary) = harness.model.syncState else { Issue.record("sync did not finish"); return }
+        #expect(summary.captureComponentAnswered)
         #expect(harness.database.charging.recentChargingSessions(for: harness.vin).count == 1)
         harness.model.stop()
     }

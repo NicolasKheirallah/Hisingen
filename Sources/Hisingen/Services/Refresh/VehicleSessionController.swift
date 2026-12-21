@@ -193,10 +193,15 @@ final class VehicleSessionController {
         refreshCoordinator.reloadVehicleMetadata()
     }
 
+    /// The provider's deletion of its stored credentials after the latest account sign-out. Nil
+    /// when that sign-out only disconnected a vehicle. Nothing may write the slots before it ends.
+    private(set) var credentialDeletion: Task<Void, Never>?
+
     /// Signs out of the active vehicle, then keeps the reader on another registered vehicle
     /// when one can carry the session. See `signOutPlan()` for the decision.
     @discardableResult
     func signOut(forceAccount: Bool = false) -> VehicleSignOutOutcome {
+        credentialDeletion = nil
         let plan = forceAccount
             ? .signOutAccount(fallback: fallbackCandidate(excluding: preferences.activeBrand))
             : signOutPlan()
@@ -215,6 +220,7 @@ final class VehicleSessionController {
                 }
             }
             refreshCoordinator.signOut()
+            credentialDeletion = refreshCoordinator.revocationTask
             preferences.clearKnownVINs(for: signedOutBrand)
             preferences.clearDetachedVehicles(for: signedOutBrand)
             guard let fallback else { return .signedOut }
@@ -569,6 +575,11 @@ final class VehicleSessionController {
 
     private func handleFailure(_ error: VehicleServiceError) {
         lastError = error.localizedDescription
+        // Earlier builds stored an empty reading for such a car. Showing it would hide the reason.
+        if case .marketNotSupported = error, let shown = latest,
+           shown.energy.batteryPercentage == nil, shown.maintenance.odometerKm == nil {
+            latest = nil
+        }
         // An expired session is a signed-out state and a request for the user, not a
         // notification preference. The notifier gates its own delivery; the shell must still
         // hear about it whether notifications are on or off.

@@ -1,0 +1,1 @@
+- **Trip history leaves consumption blank when only a long-term average is available.** The shared Mac and Windows test now covers a trip that switches distance counters.

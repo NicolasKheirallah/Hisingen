@@ -60,6 +60,8 @@ struct ChargingPlan: Equatable, Sendable {
     /// ISO 4217 code of the price series the figures came from, e.g. "SEK" or "EUR", so a
     /// caller never has to assume the plan was built from Swedish kronor.
     var currency: String
+    /// The separate stretches of a split plan, earliest first. Empty when `start` to `end` is one window.
+    var windows: [DateInterval] = []
 }
 
 enum ChargingPlanner {
