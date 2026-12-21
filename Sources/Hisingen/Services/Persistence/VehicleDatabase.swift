@@ -312,13 +312,6 @@ final class VehicleDatabase: @unchecked Sendable {
         }
     }
 
-    /// Runs the baseline DDL and any pending migrations against the open handle, exactly as
-    /// launch does. A restore installs the pages of a backup written by an older build, so it
-    /// calls this afterwards instead of waiting for the next launch to notice the gap.
-    func migrateToCurrentSchema() {
-        createTables()
-    }
-
     /// Baseline DDL for a fresh install, kept as one literal so `createTables` stays
     /// reviewable orchestration. `VehicleDatabaseSchemaParityTests` pins the schema a
     /// fresh install gets against the schema a migrated install gets, so this literal

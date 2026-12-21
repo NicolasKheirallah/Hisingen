@@ -487,6 +487,70 @@ struct HomeChargingModelTests {
 
     // MARK: Plans, ownership, recovery
 
+    @Test func chargerWritesRespectTheReportedStepAndBounds() async throws {
+        let harness = try ModelHarness()
+        let store = harness.model.store
+        var pairing = try #require(store.pairing)
+        let entity = "number.limit"
+        pairing.entities.currentLimitNumber = entity
+        store.pairing = pairing
+        harness.relaunch()
+        let model = harness.model
+        model.client = model.makeClient(for: pairing)
+        let path = "/api/services/number/set_value"
+        harness.server.transport.route("POST", path, .json("[]"))
+        harness.server.setStates([entity: HAEntityState(entityID: entity, state: "8", attributes: [
+            "min": .number(6), "max": .number(16), "step": .number(2)
+        ])])
+        #expect(await model.setChargerCurrentLimit(9) != nil)
+        #expect(harness.server.transport.requests(path: path).isEmpty)
+        #expect(await model.setChargerCurrentLimit(10) == nil)
+        harness.server.setStates([entity: HAEntityState(entityID: entity, state: "40", attributes: [
+            "min": .number(40), "max": .number(50)
+        ])])
+        #expect(await model.setChargerCurrentLimit(10) != nil)
+        #expect(harness.server.transport.requests(path: path).count == 1)
+    }
+
+    @Test func switchingChargersDuringCancellationKeepsBothRecordsSeparate() async throws {
+        struct SwitchingTransport: HomeAssistantTransport {
+            let switchCharger: @MainActor @Sendable () -> Void
+            let transport: MockHomeAssistantTransport
+            func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+                await switchCharger()
+                return try await transport.send(request)
+            }
+        }
+
+        let harness = try ModelHarness()
+        let store = harness.model.store
+        let first = try #require(store.pairing)
+        var second = first
+        second.chargerID = "OTHER"
+        store.pairings = [first, second]
+        for charger in [first, second] {
+            store.setPlanRecord(HomeChargingPlanRecord(
+                planID: charger.chargerID, vin: charger.vin, chargerID: charger.chargerID,
+                deadline: t0.addingTimeInterval(3600), submittedAt: t0), for: charger)
+        }
+        harness.relaunch()
+        let model = harness.model
+        defer { model.stop() }
+        harness.server.setComponentReply("cancel_plan", planReply(phase: "cancelled", planID: first.chargerID))
+        let otherID = second.identity
+        let transport = SwitchingTransport(switchCharger: {
+            #expect(model.selectCharger(identity: otherID))
+        }, transport: harness.server.transport)
+        model.client = HomeAssistantClient(baseURL: try #require(URL(string: first.baseURL)), token: "tok", transport: transport)
+        try await model.cancelPlan()
+        #expect(model.planRecord?.planID == second.chargerID)
+        #expect(model.planRecord?.endedAt == nil)
+        #expect(model.planStatus?.phase != .cancelled)
+        #expect(store.planRecord(for: first)?.planID == first.chargerID)
+        #expect(store.planRecord(for: first)?.endedAt != nil)
+        #expect(store.planRecord(for: second)?.endedAt == nil)
+    }
+
     @Test("Submitting a plan makes Home Assistant the owner, across a relaunch, until it ends")
     func ownershipAcrossRelaunch() async throws {
         let harness = try ModelHarness()

@@ -1,0 +1,1 @@
+- **The current selector follows the charger’s supported increments.** Hisingen hides the control when the charger accepts no whole-amp setting between 6 and 32 A.

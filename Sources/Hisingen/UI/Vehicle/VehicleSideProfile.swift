@@ -281,6 +281,20 @@ struct VehicleSideProfileDoorsView: View {
         }
     }
 
+    static func preferredOpening(in readings: [OpeningReading]) -> VehicleOpening? {
+        let active = readings.first { $0.state == .open || $0.state == .ajar }
+        return (active ?? readings.first { $0.state != .unknown } ?? readings.first)?.opening
+    }
+
+    @ViewBuilder
+    private func openingChoices(_ readings: [OpeningReading]) -> some View {
+        if readings.count > 1, let onSelectOpening {
+            ForEach(readings, id: \.opening) { item in
+                Button(item.announcement) { onSelectOpening(item.opening) }
+            }
+        }
+    }
+
     private func openingZone(
         zone: VehicleOutlineZone,
         placement: OutlineZonePlacement,
@@ -296,6 +310,8 @@ struct VehicleSideProfileDoorsView: View {
         let resolved = placement.resolved(zone: zone, in: og)
         let shape = OutlineFixedShape(path: resolved.path)
         let zoneOpenings = zoneOpenings(zone)
+        let readings = zoneOpenings.compactMap { reading(for: $0) }
+        let preferred = Self.preferredOpening(in: readings)
 
         return ZStack {
             shape
@@ -333,23 +349,26 @@ struct VehicleSideProfileDoorsView: View {
         .onHover { inside in
             guard let onHoverOpening else { return }
             if inside {
-                onHoverOpening(zoneOpenings.first)
+                onHoverOpening(preferred)
             } else if zoneOpenings.contains(hoveredOpening ?? .hood) {
                 onHoverOpening(nil)
             }
         }
         .onTapGesture {
-            guard let onSelectOpening, let opening = zoneOpenings.first else { return }
+            guard let onSelectOpening, let opening = preferred else { return }
             onSelectOpening(opening)
         }
+        .contextMenu { openingChoices(readings) }
         .accessibilityElement()
-        .accessibilityLabel(zoneOpenings.map(\.displayName).joined(separator: ", "))
-        .accessibilityValue(L10n.text(open ? "Open" : "Closed"))
+        .accessibilityLabel(readings.map(\.announcement).joined(separator: ", "))
+        .accessibilityHidden(readings.isEmpty)
         .accessibilityAddTraits(onSelectOpening == nil ? [] : .isButton)
         .accessibilityAction {
-            guard let onSelectOpening, let opening = zoneOpenings.first else { return }
+            guard let onSelectOpening, let opening = preferred else { return }
             onSelectOpening(opening)
         }
+        .accessibilityActions { openingChoices(readings) }
+        .allowsHitTesting(preferred != nil)
         .opacity(visible ? 1 : 0)
         .position(x: resolved.frame.midX, y: resolved.frame.midY)
         // Accent→warning recolor and stroke width ride the open flag; the

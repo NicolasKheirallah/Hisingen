@@ -61,6 +61,7 @@ struct InfoTabView: View {
     @State var asyncDataLoaded = false
     @State var showAllCapabilities = false
     @State var reportError: String?
+    @State var imageError: String?
     @State private var selectedCategory: InfoCategory = .all
     @State private var expandedReference: Set<InfoSection> = []
 
@@ -372,6 +373,12 @@ struct InfoTabView: View {
             .onChange(of: initialSection, initial: true) { _, target in
                 guard let target, let section = allEntries.first(where: { Self.item(for: $0.id) == target }) else { return }
                 jump(to: section.id, proxy: proxy)
+            }
+            .alert(
+                imageError ?? "",
+                isPresented: Binding(get: { imageError != nil }, set: { if !$0 { imageError = nil } })
+            ) {
+                Button(L10n.text("OK"), role: .cancel) {}
             }
             // Every `reportError` comes from writing a report, CSV, pack or image out of the
             // app, so the title names that; the message carries the system's cause.

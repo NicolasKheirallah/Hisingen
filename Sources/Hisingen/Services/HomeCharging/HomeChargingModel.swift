@@ -186,7 +186,7 @@ final class HomeChargingModel: ObservableObject {
     private let easeeGrantQueue = SerialAsyncQueue()
     private var unsavedEaseeLogin: (replacing: VendorLogin, login: VendorLogin)?
     private var timerWriteInFlight = false
-    private var pairingRevision = 0
+    private(set) var pairingRevision = 0
     private var wakeObserver: (any NSObjectProtocol)?
     private var sleepObserver: (any NSObjectProtocol)?
     private var eraseObserver: (any NSObjectProtocol)?
@@ -1337,9 +1337,11 @@ final class HomeChargingModel: ObservableObject {
     /// Unpairs. A plan Home Assistant is still running for this charger is cancelled first, best effort,
     /// so nothing keeps commanding a charger Hisingen no longer controls; the charger is left as it is.
     func unpairCancellingPlan() async {
+        let revision = pairingRevision
         if let status = planStatus, !status.phase.isTerminal {
             try? await cancelPlan()
         }
+        guard pairingRevision == revision else { return }
         unpair()
     }
 
