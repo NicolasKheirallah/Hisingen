@@ -58,11 +58,11 @@ let package = Package(
         .package(url: "https://github.com/grpc/grpc-swift-nio-transport.git", exact: "2.13.3"),
         .package(url: "https://github.com/apple/swift-async-algorithms.git", exact: "1.1.7"),
         .package(url: "https://github.com/apple/swift-http-types.git", exact: "1.8.0"),
-        .package(url: "https://github.com/apple/swift-nio.git", exact: "2.105.3"),
-        .package(url: "https://github.com/apple/swift-log.git", exact: "1.17.2"),
+        .package(url: "https://github.com/apple/swift-nio.git", exact: "2.106.0"),
+        .package(url: "https://github.com/apple/swift-log.git", exact: "1.18.0"),
         .package(url: "https://github.com/apple/swift-collections.git", exact: "1.7.7"),
         .package(url: "https://github.com/apple/swift-nio-http2.git", exact: "1.46.1"),
-        .package(url: "https://github.com/apple/swift-nio-ssl.git", exact: "2.37.8"),
+        .package(url: "https://github.com/apple/swift-nio-ssl.git", exact: "2.38.1"),
     ],
     targets: [
         // Shared with the widget extension: the widget-facing AppIntent types and the seam the
@@ -145,9 +145,9 @@ let package = Package(
         ),
         .testTarget(
             name: "HisingenWidgetTests",
-            // Round-trip tests need both sides: the app's snapshot writer and the widget's
-            // snapshot reader live in separate targets with no shared module between them,
-            // so this suite imports both and pins the JSON they exchange.
+            // Round-trip tests exercise both sides: the app's snapshot writer and the widget's
+            // snapshot reader exchange `VehicleWidgetSnapshot` (defined in `HisingenIntents`),
+            // and this suite imports both targets to pin the JSON they exchange.
             dependencies: ["HisingenWidget", "Hisingen", "HisingenDomain", "HisingenSupport", "HisingenIntents"],
             path: "Tests/HisingenWidgetTests",
             swiftSettings: testSwiftSettings,

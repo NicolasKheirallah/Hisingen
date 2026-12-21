@@ -35,7 +35,7 @@ internal sealed class DirectChargerSession
     private readonly SemaphoreSlim gate = new(1, 1);
     private string? token;
     private DateTimeOffset expiry;
-    private (DirectChargerFailure Failure, DateTimeOffset Until)? refusal;
+    private (DirectChargerFailure Failure, DateTimeOffset Until, TimeSpan Duration)? refusal;
 
     public DirectChargerSession(
         Uri baseUrl, IPriceTransport transport, Func<DateTimeOffset> now,
@@ -92,7 +92,7 @@ internal sealed class DirectChargerSession
             }
 
             // The upper bound keeps a clock stepped backwards from extending the wait.
-            if (refusal is { } held2 && held2.Until > now() && held2.Until - now() <= RefusedSignInBackoff)
+            if (refusal is { } held2 && held2.Until > now() && held2.Until - now() <= held2.Duration)
             {
                 throw new DirectChargerException(held2.Failure);
             }
@@ -107,10 +107,10 @@ internal sealed class DirectChargerSession
                 TimeSpan? wait = error.Failure switch
                 {
                     DirectChargerFailure.Unauthorized or DirectChargerFailure.Forbidden => RefusedSignInBackoff,
-                    DirectChargerFailure.RateLimited => ThrottledSignInBackoff,
+                    DirectChargerFailure.RateLimited => error.RetryAfter ?? ThrottledSignInBackoff,
                     _ => null
                 };
-                refusal = wait is { } pause ? (error.Failure, now() + pause) : null;
+                refusal = wait is { } pause ? (error.Failure, now() + pause, pause) : null;
                 throw;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -154,7 +154,7 @@ internal sealed class DirectChargerSession
     {
         var request = BuildRequest(method, path, query, jsonBody, bearer);
         var response = await SendAsync(request, cancellationToken).ConfigureAwait(false);
-        Check(response.StatusCode, response.Body);
+        Check(response.StatusCode, response.Body, response.RetryAfter);
         return response.Body ?? string.Empty;
     }
 
@@ -218,7 +218,7 @@ internal sealed class DirectChargerSession
     }
 
     /// <summary>Maps a vendor answer to a failure without echoing a header or a body.</summary>
-    internal static void Check(int statusCode, string? body)
+    internal static void Check(int statusCode, string? body, TimeSpan? retryAfter = null)
     {
         switch (statusCode)
         {
@@ -231,7 +231,8 @@ internal sealed class DirectChargerSession
             case 404:
                 throw new DirectChargerException(DirectChargerFailure.NotFound);
             case 429:
-                throw new DirectChargerException(DirectChargerFailure.RateLimited, statusCode: 429);
+                throw new DirectChargerException(DirectChargerFailure.RateLimited, statusCode: 429,
+                    retryAfter: retryAfter > TimeSpan.Zero ? retryAfter : null);
             default:
                 throw new DirectChargerException(
                     DirectChargerFailure.Rejected, VendorMessage(body), statusCode);

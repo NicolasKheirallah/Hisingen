@@ -202,7 +202,7 @@ actor PortalFallbackProvider: VehicleProviding, VehicleMetadataProviding {
                 _ = await overlayTask
                 try rethrowIfCancelled(error)
                 recordPortalFailureEntitlement(error)
-                logger.warning("Developer Portal telemetry failed; trying Polestar ID: \(DiagnosticRedaction.redact(String(describing: error)), privacy: .public)")
+                logger.warning("Developer Portal telemetry failed; trying Polestar ID: \(DiagnosticRedaction.describe(error), privacy: .public)")
                 guard await consumer.hasWarmSession else { throw error }
                 let note = cachedEntitlement?.explanation ?? entitlement.explanation
                     ?? L10n.text("The Developer Portal refresh failed.")

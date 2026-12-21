@@ -49,7 +49,7 @@ actor PolestarAugmentedProvider: VehicleProviding, VehicleLiveStreaming {
             logger.notice("Developer Portal app not configured; telemetry is served by Polestar ID")
             return
         }
-        logger.warning("\(context, privacy: .public): \(DiagnosticRedaction.redact(String(describing: error)), privacy: .public)")
+        logger.warning("\(context, privacy: .public): \(DiagnosticRedaction.describe(error), privacy: .public)")
     }
 
     func prepareSession() async throws {
@@ -80,7 +80,7 @@ actor PolestarAugmentedProvider: VehicleProviding, VehicleLiveStreaming {
         } catch {
             try rethrowIfCancelled(error)
             commandAuthError = error
-            logger.warning("Command provider authenticate non-fatal: \(DiagnosticRedaction.redact(String(describing: error)), privacy: .public)")
+            logger.warning("Command provider authenticate non-fatal: \(DiagnosticRedaction.describe(error), privacy: .public)")
         }
         do {
             try await telemetryProvider.prepareSession()
@@ -244,7 +244,7 @@ actor PolestarAugmentedProvider: VehicleProviding, VehicleLiveStreaming {
                 return fallbackState
             } catch {
                 try rethrowIfCancelled(error)
-                logger.error("Fallback Polestar ID telemetry also failed: \(DiagnosticRedaction.redact(String(describing: error)), privacy: .public)")
+                logger.error("Fallback Polestar ID telemetry also failed: \(DiagnosticRedaction.describe(error), privacy: .public)")
                 throw primaryError
             }
         }

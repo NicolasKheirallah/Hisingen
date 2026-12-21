@@ -119,7 +119,7 @@ extension RefreshCoordinator {
     func handleStreamReauthorizationRequired(_ error: VehicleServiceError) {
         guard !streamNeedsAuthorization else { return }
         streamNeedsAuthorization = true
-        logger.error("Live stream parked until sign-in: \(String(describing: error), privacy: .public)")
+        logger.error("Live stream parked until sign-in: \(DiagnosticRedaction.describe(error), privacy: .public)")
         onEvent?(.failed(error))
         publishDiagnostics()
     }

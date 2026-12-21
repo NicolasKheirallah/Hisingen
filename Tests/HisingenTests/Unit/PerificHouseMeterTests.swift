@@ -253,16 +253,17 @@ struct PerificClientTests {
         let transport = MockHomeAssistantTransport()
         login(transport)
         let calls = CallCounter()
-        // Newest page: two points, one on the hour (10:00 UTC is 11:00 in Stockholm in November).
+        // The second hour starts with a late sample.
         transport.route({ $0.url?.path == "/getphasedata" }) { _ in
             calls.increment() == 1
-                ? .json(phaseData([("2026-11-18T11:00:00", 100.0, 0), ("2026-11-18T11:01:00", 100.1, 0)]))
+                ? .json(phaseData([("2026-11-18T11:00:00", 100.0, 0), ("2026-11-18T11:01:00", 100.1, 0), ("2026-11-18T12:01:00", 101.0, 0)]))
                 : .json("[]")
         }
         let to = ISO8601DateFormatter().date(from: "2026-11-18T12:00:00Z")!
         let from = to.addingTimeInterval(-60 * 86_400)
         let points = try await client(transport).hourlyRegisters(meterID: meterID, timeZone: stockholm, from: from, to: to)
-        #expect(points.count == 1)
+        #expect(points.count == 2)
+        #expect(HouseMeterHistory.hourlyImport(points).first?.kwh == 1)
         #expect(points.first?.importedKwh == 100.0)
         #expect(transport.requests(path: "/getphasedata").count == 2)
     }
@@ -496,6 +497,46 @@ private final class MeterHarness {
 @Suite("House meter model", .serialized)
 @MainActor
 struct HouseMeterModelTests {
+    @Test("Equalizer uses the Easee session and measured grid power without Perific history")
+    func equalizer() async throws {
+        let harness = MeterHarness()
+        let transport = MockHomeAssistantTransport()
+        transport.route("POST", "/api/accounts/login", .json(
+            #"{"accessToken":"AT-1","expiresIn":3600,"refreshToken":"RT-1","tokenType":"Bearer"}"#))
+        transport.route("GET", "/api/accounts/products", .json(
+            #"[{"circuits":[]},{"equalizers":[{"id":"EQ1","name":"Home"},{"id":"EQ1"},{"id":"EQ2"}]}]"#))
+        transport.route("GET", "/state/EQ1/observations", .json("""
+            {"observations":[{"id":40,"value":"0","timestamp":"2026-05-01T10:00:00Z"},
+             {"id":41,"value":1.5,"timestamp":"2026-05-01T10:30:00Z"},
+             {"id":31,"value":"7"},{"id":34,"value":230}]}
+            """))
+        let provider = EaseeProvider(credentials: credentials, transport: transport, now: { t0 })
+        let model = harness.model
+        model.easee = provider
+        defer { model.stop() }
+        let meters = try await provider.equalizers()
+        #expect(meters.map(\.id) == ["EQ1", "EQ2"])
+        model.select(try #require(meters.first))
+        await eventually { model.link == .live }
+        let reading = try #require(model.reading)
+        #expect(reading.exportKw == 1.5)
+        #expect(reading.observedAt == DirectChargerDates.parse("2026-05-01T10:30:00Z"))
+        #expect(reading.phases.first?.amps == 7)
+        #expect(transport.requests(path: "/api/accounts/login").count == 1)
+        #expect(await model.hourlyImport(from: t0.addingTimeInterval(-3600), to: t0) == nil)
+        #expect(harness.cloud.transport.requests.isEmpty)
+        model.easee = nil
+        #expect(model.reading == nil)
+        try model.disconnect()
+        #expect(!model.isConnected)
+    }
+
+    @Test("An absent Equalizer export register is unknown")
+    func incompleteEqualizer() {
+        let packet = Data(#"[{"id":40,"value":"1","timestamp":"2026-05-01T10:00:00Z"}]"#.utf8)
+        #expect(throws: DirectChargerError.malformedResponse) { try EaseeProvider.equalizerReading(from: packet) }
+    }
+
     @Test("A login that fails is never saved; one that works is, once, in the Keychain")
     func loginIsSavedOnlyWhenItWorks() async throws {
         let harness = MeterHarness()
@@ -508,9 +549,27 @@ struct HouseMeterModelTests {
         #expect(meters.map(\.id) == [meterID])
         #expect(harness.model.hasSavedCredentials)
         #expect(harness.model.savedUsername() == "owner@example.se")
-        // The password lives in the Keychain item only, never in preferences.
+        // Only the token is kept, and only in the Keychain.
+        let saved = try #require(try harness.scoped.keychain.readChargerCredentials(vendor: HouseMeterStore.vendor))
+        #expect(!saved.contains("p+ss word&1"))
         let stored = harness.scoped.defaults.dictionaryRepresentation().values.map { "\($0)" }.joined()
         #expect(!stored.contains("p+ss word&1"))
+    }
+
+    @Test("A password saved by an earlier version is exchanged for a token on the next read")
+    func legacyPasswordIsReplaced() async throws {
+        let harness = MeterHarness()
+        let meters = try await harness.model.connect(credentials: credentials)
+        let store = HouseMeterStore(defaults: harness.scoped.defaults, keychain: harness.scoped.keychain)
+        try store.saveLogin(.password(credentials))
+        harness.model.select(try #require(meters.first))
+        await eventually { harness.model.link == .live }
+        guard case .session(let session) = try store.login() else {
+            Issue.record("The password is still stored")
+            return
+        }
+        #expect(session.username == "owner@example.se")
+        harness.model.stop()
     }
 
     @Test("Choosing a meter reads it: live power, today's import, and nothing else is sent")
@@ -579,7 +638,7 @@ struct HouseMeterModelTests {
         let harness = MeterHarness()
         harness.model.select(try #require(try await harness.model.connect(credentials: credentials).first))
         await eventually { harness.model.link == .live }
-        harness.model.disconnect()
+        try harness.model.disconnect()
         #expect(harness.model.meter == nil)
         #expect(!harness.model.hasSavedCredentials)
         #expect(harness.model.reading == nil)
@@ -648,7 +707,7 @@ struct HouseMeterModelTests {
         let before = harness.cloud.transport.requests(path: "/getphasedata").count
         let hours = try #require(await harness.model.hourlyImport(from: from, to: t0.addingTimeInterval(3_600)))
         #expect(harness.cloud.transport.requests(path: "/getphasedata").count > before)
-        #expect(hours.map(\.kwh) == [1.5])
+        #expect(hours.map(\.kwh) == [1.5, 1.5])
     }
 
     @Test("Erasing Home Charging removes the Perific login too")

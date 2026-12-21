@@ -102,13 +102,10 @@ struct AccessibilityPassTests {
     // MARK: - Adjustable controls
 
     @Test func theLimitCardsAreAdjustableWithoutAPointer() throws {
-        let instrument = try Self.source("Sources/Hisingen/UI/Vehicle/NowInstrument.swift")
-        let code = Self.codeOnly(instrument)
-
-        // The card's single button only climbs. VoiceOver's adjust gesture gets both directions.
-        #expect(code.contains(".accessibilityAdjustableActionIf("))
-        #expect(code.contains("LimitStepping.adjusted("))
-        #expect(code.contains("direction: limitDirection"))
+        let code = Self.codeOnly(try Self.source("Sources/Hisingen/UI/Vehicle/LimitStepperCard.swift"))
+        #expect(code.contains(".accessibilityAdjustableAction"))
+        #expect(code.contains("LimitStepping.raised("))
+        #expect(code.contains("LimitStepping.lowered("))
     }
 
     @Test func existingAdjustableSurfacesKeepTheirGesture() throws {

@@ -28,6 +28,17 @@ extension ChargingPlannerPriceSource {
 
 extension ElectricityPriceService: ChargingPlannerPriceSource {}
 
+/// The household power limit and the meter history it is judged by. Without that history nothing is
+/// known to fit.
+struct ChargingPowerLimit: Sendable {
+    let capKw: Double
+    let peaks: MonthlyDemandPeaks?
+
+    func allows(_ window: DateInterval, chargerKw: Double) -> Bool {
+        peaks?.fits(window, chargerKw: chargerKw, capKw: capKw) == true
+    }
+}
+
 /// Background driver for the opt-in Smart Charging Planner. Runs a minute-cadence tick
 /// that keeps the spot-price cache fresh (this is what performs the once-a-day fetch
 /// after publication even when no panel is open), posts the window-start and
@@ -56,6 +67,8 @@ final class ChargingPlannerController {
     /// True while Home Assistant runs a charging plan for the vehicle. The two planners must never
     /// drive the same car, so everything that would notify or send a command waits for this to clear.
     private let plannerOwnedByHomeAssistant: (String) -> Bool
+    /// The household power limit for a car at home, or `nil` when none applies to it now.
+    private let powerLimit: (VehicleState) async -> ChargingPowerLimit?
     private let now: @Sendable () -> Date
 
     private let scheduler: AsyncTimerLoop
@@ -99,6 +112,7 @@ final class ChargingPlannerController {
         startCharging: @escaping (String) async -> RemoteCommandDispatchOutcome,
         stopCharging: @escaping (String) async -> RemoteCommandDispatchOutcome,
         sleepPrevention: any SleepPreventing = SleepPrevention(),
+        powerLimit: @escaping (VehicleState) async -> ChargingPowerLimit? = { _ in nil },
         now: @escaping @Sendable () -> Date = { Date() },
         wait: @escaping AsyncTimerLoop.Wait = AsyncTimerLoop.realWait
     ) {
@@ -112,6 +126,7 @@ final class ChargingPlannerController {
         self.startCharging = startCharging
         self.stopCharging = stopCharging
         self.sleepPrevention = sleepPrevention
+        self.powerLimit = powerLimit
         self.plannerOwnedByHomeAssistant = plannerOwnedByHomeAssistant
         self.now = now
         self.scheduler = AsyncTimerLoop(wait: wait)
@@ -225,9 +240,17 @@ final class ChargingPlannerController {
             isCharging: state.isCharging,
             configuredKw: preferences.electricityChargerPowerKw
         )
-        guard let plan = ChargingPlanner.cheapestWindow(
-            prices: prices, now: currentDate, energyKwh: energyKwh, chargerPowerKw: powerKw
-        ) else {
+        let limit = await powerLimit(state)
+        guard isCurrent(evaluationGeneration, zone: zone, vin: initialVIN) else { return }
+        // A split plan is acted on one window at a time: the next pass after a window ends plans the rest.
+        guard let plan = ChargingPlanner.smartPlan(
+            prices: prices, now: currentDate, energyKwh: energyKwh,
+            minimumEnergyKwh: preferences.plannerMinimumEnergyKwh(for: state, capacityKwh: capacity),
+            chargerPowerKw: powerKw, rules: preferences.chargingPlanRules(now: currentDate),
+            granularity: PlannerPriceBasis(mode: preferences.electricityRateMode,
+                                           contract: preferences.electricityPriceContract).granularity,
+            canSchedule: { limit?.allows($0, chargerKw: powerKw) ?? true }
+        )?.next else {
             updateSleepPrevention(window: committed)
             return
         }
@@ -271,7 +294,7 @@ final class ChargingPlannerController {
     // MARK: - Prices-published banner
 
     private func notifyPricesPublishedIfDue(zone: ElspotZone, prices: [ElectricityPricePoint], plannerPowerKw: Double, generation: Int, vin: String?) async {
-        guard preferences.features.contains(.notifications),
+        guard preferences.hasPriceSource, preferences.features.contains(.notifications),
               preferences.notifyPlannerPricesPublished else { return }
         let currentDate = now()
         guard let horizon = ChargingPlanner.dataHorizonEnd(prices: prices),
@@ -493,6 +516,9 @@ final class ChargingPlannerController {
     /// Prices freshly fetched sessions that predate the series' coverage back in time.
     /// Sessions outside coverage stay untouched so a later pass can price them.
     private func backfillSpotCosts(zone: ElspotZone) async {
+        // Swedish Elpriser spot backfill produces SEK/kWh amounts; never write SEK spot totals
+        // into sessions belonging to non-Swedish markets (e.g. German/Dutch/Norwegian Tibber).
+        guard preferences.marketCountry.offersMarketPricing else { return }
         let vins = activeVINs().filter { !$0.isEmpty }
         guard !vins.isEmpty else { return }
         // Always the market series: the stored spot cost is raw, and the rate policy adds the

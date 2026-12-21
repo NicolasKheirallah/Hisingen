@@ -22,7 +22,7 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from . import engine, planner
+from . import engine, planner, solar
 from .const import (
     DOMAIN,
     PHASE_CANCELLED,
@@ -37,7 +37,7 @@ from .sessions import SessionRecorder, session_average_power_kw
 
 _LOGGER = logging.getLogger(__name__)
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 PRICE_SOURCE = "tibber.get_prices"
 TICK = timedelta(seconds=60)
 PRICE_REFRESH = timedelta(minutes=15)
@@ -78,6 +78,23 @@ REGISTER_SCHEMA = vol.Schema(
         vol.Optional("tibber_home"): vol.Any(None, cv.string),
     }
 )
+SOLAR_SCHEMA = vol.Schema(
+    {
+        vol.Required("charger_id"): cv.string,
+        vol.Required("grid_power"): cv.entity_id,
+        vol.Optional("grid_export"): cv.entity_id,
+        vol.Required("limiter"): vol.Schema(
+            {vol.Required("type"): vol.In([solar.LIMITER_EASEE, solar.LIMITER_NUMBER]), vol.Required("target"): cv.string}
+        ),
+        vol.Optional("phases"): vol.Coerce(int),
+        vol.Optional("voltage"): vol.Coerce(float),
+        vol.Optional("minimum_current"): vol.Coerce(int),
+        vol.Optional("maximum_current"): vol.Coerce(int),
+        vol.Optional("reserve_w"): vol.Coerce(float),
+        vol.Optional("start_after_s"): vol.Coerce(int),
+        vol.Optional("stop_after_s"): vol.Coerce(int),
+    }
+)
 SESSIONS_SCHEMA = vol.Schema({vol.Required("charger_id"): cv.string, vol.Optional("since"): cv.string})
 
 
@@ -88,6 +105,10 @@ def slug(text: str) -> str:
 
 def plan_entity_id(charger_id: str) -> str:
     return f"sensor.hisingen_home_charging_plan_{slug(charger_id)}"
+
+
+def solar_entity_id(charger_id: str) -> str:
+    return f"sensor.hisingen_home_charging_solar_{slug(charger_id)}"
 
 
 def _stamp(state: Any) -> datetime | None:
@@ -123,6 +144,7 @@ class Runtime:
         self.chargers: dict[str, dict[str, Any]] = {}
         self.plans: dict[str, engine.Plan] = {}
         self.recorders: dict[str, SessionRecorder] = {}
+        self.solar: dict[str, tuple[solar.SolarSetup, solar.SolarState]] = {}
         self._listeners: dict[str, Any] = {}
         self._unsubscribers: list[Any] = []
         self._prices: dict[tuple[str, str | None], tuple[datetime, list[planner.PriceSlot]]] = {}
@@ -149,6 +171,13 @@ class Runtime:
                 self.recorders[charger_id] = SessionRecorder.from_dict(charger_id, raw)
             except (KeyError, ValueError, TypeError):
                 self.recorders[charger_id] = SessionRecorder(charger_id)
+        for charger_id, raw in data.get("solar", {}).items():
+            try:
+                self.solar[charger_id] = (
+                    solar.SolarSetup.from_dict(raw["setup"]), solar.SolarState.from_dict(raw.get("state", {}))
+                )
+            except (KeyError, ValueError, TypeError):
+                _LOGGER.warning("Dropping an unreadable solar setup for %s", charger_id)
         self._register_services()
         for charger_id in self.chargers:
             self._listen(charger_id)
@@ -160,9 +189,11 @@ class Runtime:
         if self.hass.is_running:
             self.hass.async_create_task(self._evaluate_all())
         else:
-            self.hass.bus.async_listen_once(
+            started = self.hass.bus.async_listen_once(
                 EVENT_HOMEASSISTANT_STARTED, lambda _event: self.hass.async_create_task(self._evaluate_all())
             )
+            if started is not None:
+                self._unsubscribers.append(started)
 
     async def _on_stop(self, _event: Event) -> None:
         await self.async_stop()
@@ -182,11 +213,21 @@ class Runtime:
             "chargers": self.chargers,
             "plans": {cid: plan.to_dict() for cid, plan in self.plans.items()},
             "recorders": {cid: recorder.to_dict() for cid, recorder in self.recorders.items()},
+            "solar": {cid: {"setup": setup.to_dict(), "state": state.to_dict()} for cid, (setup, state) in self.solar.items()},
         }
 
     @staticmethod
     def _fingerprint(payload: dict[str, Any]) -> str:
-        return json.dumps(payload, sort_keys=True, default=str)
+        # Exclude per-tick `updated_at` timestamps from active plans so idle ticks while
+        # waiting for a scheduled window do not rewrite `.storage` every minute.
+        normalized = dict(payload)
+        plans = payload.get("plans")
+        if isinstance(plans, dict):
+            normalized["plans"] = {
+                cid: {k: v for k, v in plan.items() if k != "updated_at"} if isinstance(plan, dict) else plan
+                for cid, plan in plans.items()
+            }
+        return json.dumps(normalized, sort_keys=True, default=str)
 
     def _save_soon(self) -> None:
         """Schedule a write only when something changed since the last one.
@@ -225,8 +266,10 @@ class Runtime:
         await self._evaluate_all()
 
     async def _evaluate_all(self) -> None:
-        for charger_id in list(self.chargers):
-            await self._evaluate(charger_id)
+        charger_ids = list(self.chargers)
+        if not charger_ids:
+            return
+        await asyncio.gather(*(self._evaluate(cid) for cid in charger_ids), return_exceptions=True)
 
     # -- reading the charger -------------------------------------------------------------------
 
@@ -327,13 +370,128 @@ class Runtime:
                 result = engine.step(plan, snapshot, battery, slots, now, self._history_rates(charger_id))
                 if result.command:
                     await self._send(charger_id, result.command)
+            await self._follow_sun(charger_id, now)
             self._publish(charger_id)
             self._save_soon()
 
-    async def _send(self, charger_id: str, command: str) -> None:
+    # -- solar charging ------------------------------------------------------------------------
+
+    async def _follow_sun(self, charger_id: str, now: datetime) -> None:
+        if charger_id not in self.solar:
+            return
+        setup, state = self.solar[charger_id]
+        plan = self.plans.get(charger_id)
+        if plan is not None and plan.phase not in TERMINAL_PHASES:
+            # A plan has a deadline to meet, so it gets the charger and its full current.
+            state.status = solar.STATUS_PLAN
+            state.surplus_since = state.deficit_since = None
+            action = solar.release(setup, state)
+        else:
+            action = solar.step(setup, state, self._solar_reading(charger_id, setup, now), now)
+        if action is not None:
+            solar.attempted(state, now)
+            if await self._apply_solar(charger_id, setup, action):
+                solar.applied(state, action)
+        self._publish_solar(charger_id)
+
+    def _solar_reading(self, charger_id: str, setup: solar.SolarSetup, now: datetime) -> solar.Reading:
+        entities = self.chargers[charger_id]["entities"]
+
+        def watts(entity_id: str | None, *, must_be_fresh: bool) -> float | None:
+            state = self.hass.states.get(entity_id) if entity_id else None
+            stamp = _stamp(state)
+            if must_be_fresh and (stamp is None or now - stamp > solar.FRESH_FOR):
+                return None
+            return _number(state, scale_from={"kW": 1000.0, "MW": 1_000_000.0})
+
+        grid = watts(setup.grid_power, must_be_fresh=True)
+        if grid is not None and setup.grid_export:
+            export = watts(setup.grid_export, must_be_fresh=True)
+            grid = None if export is None else grid - export
+        status = self.hass.states.get(entities.get("charging_state") or "")
+        # A steady charger power need not be reported again, so its age says nothing.
+        return solar.Reading(None if status is None else status.state,
+                             watts(entities.get("power"), must_be_fresh=False), grid)
+
+    async def _apply_solar(self, charger_id: str, setup: solar.SolarSetup, action: solar.Action) -> bool:
+        if action.limit_a is not None:
+            if setup.limiter == solar.LIMITER_EASEE:
+                domain, service = "easee", "set_charger_dynamic_limit"
+                data: dict[str, Any] = {"charger_id": setup.limiter_target, "current": action.limit_a}
+            else:
+                domain, service = "number", "set_value"
+                data = {"entity_id": setup.limiter_target, "value": action.limit_a}
+            try:
+                await asyncio.wait_for(self.hass.services.async_call(domain, service, data, blocking=True), SERVICE_TIMEOUT)
+            except Exception:  # noqa: BLE001 - the next tick tries again
+                _LOGGER.warning("%s.%s for %s failed", domain, service, charger_id, exc_info=True)
+                return False
+        return await self._send(charger_id, action.switch) if action.switch else True
+
+    def _publish_solar(self, charger_id: str) -> None:
+        entry = self.solar.get(charger_id)
+        if entry is None:
+            status, attributes = solar.STATUS_OFF, {}
+        else:
+            _, state = entry
+            status = state.status
+            attributes = {
+                "surplus_w": None if state.surplus_w is None else round(state.surplus_w), "limit_a": state.limit_a,
+            }
+        attributes["charger_id"] = charger_id
+        attributes["friendly_name"] = f"Hisingen solar charging {charger_id}"
+        self.hass.states.async_set(solar_entity_id(charger_id), status, attributes)
+
+    async def _svc_start_solar(self, call: ServiceCall) -> dict[str, Any]:
+        data = dict(call.data)
+        charger_id = data["charger_id"]
+        async with self._lock_for(charger_id):
+            entities = self.chargers.get(charger_id, {}).get("entities", {})
+            if not entities.get("charging_state") or not entities.get("power"):
+                raise ServiceValidationError("Pair this charger in Hisingen first, with a charging state and a power sensor.")
+            options = {key: data[key] for key in data if key not in ("charger_id", "limiter") and data[key] is not None}
+            setup = solar.SolarSetup(limiter=data["limiter"]["type"], limiter_target=data["limiter"]["target"], **options)
+            problem = setup.problem()
+            if problem is None and setup.limiter == solar.LIMITER_NUMBER and not entities.get("switch"):
+                problem = "A number limit cannot pause the charger, so the charger also needs a switch."
+            if problem is None and setup.limiter == solar.LIMITER_EASEE and not self.hass.services.has_service(
+                "easee", "set_charger_dynamic_limit"
+            ):
+                problem = "The Easee integration is not loaded in Home Assistant."
+            for entity_id in (setup.grid_power, setup.grid_export):
+                if problem is None and entity_id and self.hass.states.get(entity_id) is None:
+                    problem = f"Home Assistant has no entity {entity_id}."
+            if problem:
+                raise ServiceValidationError(problem)
+            previous = self.solar.get(charger_id)
+            self.solar[charger_id] = (setup, previous[1] if previous else solar.SolarState())
+        await self._evaluate(charger_id)
+        await self._save_now()
+        return self._solar_response(charger_id)
+
+    async def _svc_stop_solar(self, call: ServiceCall) -> dict[str, Any]:
+        charger_id = call.data["charger_id"]
+        async with self._lock_for(charger_id):
+            if charger_id in self.solar:
+                setup, state = self.solar[charger_id]
+                action = solar.release(setup, state)
+                if action is not None and not await self._apply_solar(charger_id, setup, action):
+                    raise ServiceValidationError("The charger did not accept its normal limit, so solar charging stays on. Try again.")
+                del self.solar[charger_id]
+            self._publish_solar(charger_id)
+        await self._save_now()
+        return self._solar_response(charger_id)
+
+    def _solar_response(self, charger_id: str) -> dict[str, Any]:
+        entry = self.solar.get(charger_id)
+        if entry is None:
+            return {"state": solar.STATUS_OFF}
+        return {"state": entry[1].status, "limit_a": entry[1].limit_a}
+
+    async def _send(self, charger_id: str, command: str) -> bool:
         entity_id = self.chargers[charger_id]["entities"].get("switch")
         if not entity_id:
-            return
+            return False
         try:
             await asyncio.wait_for(
                 self.hass.services.async_call("switch", command, {"entity_id": entity_id}, blocking=True),
@@ -341,6 +499,8 @@ class Runtime:
             )
         except Exception:  # noqa: BLE001 - the engine retries with backoff and reports it unconfirmed
             _LOGGER.warning("switch.%s on %s failed", command, entity_id, exc_info=True)
+            return False
+        return True
 
     def _publish(self, charger_id: str) -> None:
         plan = self.plans.get(charger_id)
@@ -372,6 +532,8 @@ class Runtime:
         register("resume_plan", self._svc_resume, CHARGER_ID)
         register("charge_now", self._svc_charge_now, CHARGER_ID)
         register("get_status", self._svc_status, CHARGER_ID)
+        register("start_solar_charging", self._svc_start_solar, SOLAR_SCHEMA)
+        register("stop_solar_charging", self._svc_stop_solar, CHARGER_ID)
         register("get_sessions", self._svc_sessions, SESSIONS_SCHEMA)
 
     def _upsert_charger(self, charger_id: str, entities: dict[str, str], tibber_home: str | None) -> None:
@@ -393,6 +555,8 @@ class Runtime:
         deadline = dt_util.as_utc(deadline)
         if deadline <= now:
             raise ServiceValidationError("The deadline has already passed.")
+        if deadline - now > timedelta(days=14):
+            raise ServiceValidationError("The deadline cannot be more than 14 days in the future.")
         vehicle = data.get("vehicle", {})
         return engine.Plan(
             plan_id=data["plan_id"], charger_id=data["charger_id"], target_type=data["target"]["type"],
@@ -496,5 +660,7 @@ class Runtime:
     async def _svc_sessions(self, call: ServiceCall) -> dict[str, Any]:
         recorder = self.recorders.get(call.data["charger_id"])
         since = dt_util.parse_datetime(call.data["since"]) if call.data.get("since") else None
+        if since is not None:
+            since = dt_util.as_utc(since)
         records = recorder.sessions_since(since) if recorder else []
         return {"sessions": records, "version": VERSION}

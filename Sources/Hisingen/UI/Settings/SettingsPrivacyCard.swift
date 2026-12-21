@@ -22,10 +22,26 @@ struct SettingsPrivacyCard: View {
                 privacyToggle(
                     "Require device-owner authentication",
                     detail: "Authenticate before running remote commands",
-                    isOn: binder.toggle(\.requireBiometricsForRemoteControls)
+                    isOn: ownerRequirement
                 )
             }
         }
+    }
+
+    /// Turning the requirement off is what someone else at an unlocked Mac would do first, so it
+    /// asks for the same proof it is about to stop asking for.
+    private var ownerRequirement: Binding<Bool> {
+        let toggle = binder.toggle(\.requireBiometricsForRemoteControls)
+        return Binding(get: { toggle.wrappedValue }, set: { isRequired in
+            guard !isRequired else {
+                toggle.wrappedValue = true
+                return
+            }
+            Task {
+                if await RemoteActionAuthorizer.authorizeRemovingRequirement() { toggle.wrappedValue = false }
+                binder.bump()
+            }
+        })
     }
 
     private func privacyToggle(_ title: String, detail: String, isOn: Binding<Bool>) -> some View {

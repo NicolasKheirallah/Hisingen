@@ -9,10 +9,8 @@ extension AppDelegate {
             ? preferences.accountStore.activeAccount(for: preferences.activeBrand)
             : nil
         let outcome = vehicleSession.signOut(forceAccount: selection == .account)
-        if let signedOutAccount {
-            // The provider revocation above already ran; this removes the account record and
-            // its exported bundle, so signing out of one account cannot leave it switchable.
-            try? preferences.accountStore.removeAccount(id: signedOutAccount.id)
+        if let deletion = vehicleSession.credentialDeletion {
+            finishSignOut(of: signedOutAccount, after: deletion)
         }
         switch outcome {
         case .vehicleDisconnected(let vin):
@@ -49,6 +47,26 @@ extension AppDelegate {
         // Cached addresses are derived from the signed-out account's or vehicle's locations.
         Task { [reverseGeocoder] in await reverseGeocoder.clear() }
     }
+
+    /// Removes the account record and its exported bundle once the provider has deleted its own
+    /// slots, then resumes the brand's next account if it is still the brand on screen.
+    private func finishSignOut(of account: StoredAccount?, after deletion: Task<Void, Never>) {
+        let accountStore = preferences.accountStore
+        accountStore.beginSignOut()
+        Task { @MainActor [weak self] in
+            await deletion.value
+            do {
+                let hasReplacement = try accountStore.completeSignOut(removing: account?.id)
+                guard let self, let account, hasReplacement,
+                      self.preferences.activeBrand == account.brand else { return }
+                self.vehicleSession.accountDidSwitch(to: account.brand)
+                self.refreshSettingsSurface()
+            } catch {
+                guard let account else { return }
+                self?.signOutRevocationFailed(brand: account.brand)
+            }
+        }
+    }
 }
 
 // MARK: - SignInCoordinatorContext
@@ -58,7 +76,7 @@ extension AppDelegate: SignInCoordinatorContext {
         // The browser flow has just written a new refresh token. Discard any earlier negative
         // presence result before the brand switch decides what the panel should show.
         preferences.invalidateSessionCache()
-        preferences.accountStore.commitActiveAccount()
+        preferences.accountStore.commitActiveAccount(for: brand)
         vehicleSession.adoptBrandAfterSignIn(brand)
     }
 

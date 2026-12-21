@@ -13,6 +13,9 @@ struct SettingsElectricityRateSection: View {
     let binder: PreferenceBinder
     /// False outside Sweden: the market-linked mode is Swedish, so only the typed-in rate shows.
     var offersAutomatic = true
+    /// The tariff entered under Grid Tariff, or `.none`. Shown in the worked price, and what decides
+    /// whether the other-charges row still has a grid fee to ask for.
+    var gridTariff: GridTariff = .none
 
     @State private var electricityPrice = "2.00"
     @State private var currencySymbol = "kr"
@@ -26,14 +29,17 @@ struct SettingsElectricityRateSection: View {
         case loading
         case unavailable
         /// The per-kWh price the settings produce, and which source it came from.
-        case rate(Double, origin: PlannerPriceOrigin, tibberUnavailable: Bool)
+        case rate(PricePerKwhBreakdown, origin: PlannerPriceOrigin, tibberUnavailable: Bool)
     }
 
     private var preferences: PreferencesStore { binder.preferences }
     private var policy: ElectricityRatePolicy { preferences.electricityRatePolicy }
 
     private var lookupID: String {
-        "\(preferences.electricityRateMode.rawValue)|\(preferences.electricityPriceZone.rawValue)|\(preferences.electricityPriceContract.rawValue)"
+        [preferences.electricityRateMode.rawValue, preferences.electricityPriceZone.rawValue,
+         preferences.electricityPriceContract.rawValue, "\(gridTariff)",
+         "\(preferences.electricityMarkupOrePerKwh)", "\(preferences.electricityOtherChargesOrePerKwh)",
+         "\(preferences.electricityIncludesVAT)"].joined(separator: "|")
     }
 
     var body: some View {
@@ -105,6 +111,9 @@ struct SettingsElectricityRateSection: View {
 
     private var automaticRows: some View {
         VStack(spacing: 10) {
+            currentPriceRow
+            PanelRule()
+
             pickerRow(
                 title: "Contract", detail: "How your contract settles the market price",
                 accessibility: "Electricity contract type"
@@ -140,8 +149,10 @@ struct SettingsElectricityRateSection: View {
             }
 
             oreRow(
-                title: "Tax and grid fee",
-                detail: L10n.text("Optional: energy tax and grid fee per kWh, excluding VAT"),
+                title: gridTariff.hasFee ? "Energy tax" : "Tax and grid fee",
+                detail: gridTariff.hasFee
+                    ? L10n.text("Energy tax per kWh, excluding VAT. Your grid fee comes from Grid Tariff, so leave it out here.")
+                    : L10n.text("Optional: energy tax and grid fee per kWh, excluding VAT"),
                 text: $otherChargesText
             ) { value in
                 preferences.electricityOtherChargesOrePerKwh = value
@@ -165,8 +176,6 @@ struct SettingsElectricityRateSection: View {
                     .controlSize(.small)
             }
 
-            currentPriceRow
-
             rateField(
                 title: "Rate without market prices",
                 detail: "Used for sessions the market prices do not cover",
@@ -185,7 +194,7 @@ struct SettingsElectricityRateSection: View {
     private var currentPriceRow: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                Text(L10n.text("Current price"))
+                Text(L10n.text("What you pay now"))
                     .hisType(.body, weight: .medium)
                 Spacer()
                 switch priceLookup {
@@ -197,11 +206,22 @@ struct SettingsElectricityRateSection: View {
                     Text(L10n.text("Market prices unavailable"))
                         .hisType(.label)
                         .foregroundStyle(.secondary)
-                case .rate(let rate, _, _):
-                    let price = L10n.format("%@/kWh", Format.currency(rate, symbol: preferences.currencySymbol, decimals: 2))
+                case .rate(let breakdown, _, _):
+                    let price = L10n.format("%@/kWh", amount(breakdown.total))
                     Text(price)
                         .hisType(.body, weight: .bold)
                         .hisTelemetryValue(price, reduceMotion: reduceMotion)
+                }
+            }
+            if case .rate(let breakdown, _, _) = priceLookup, breakdown.lines.count > 1 {
+                ForEach(breakdown.lines, id: \.part.title) { line in
+                    HStack(spacing: 8) {
+                        Text(line.part.title)
+                        Spacer(minLength: 8)
+                        Text(amount(line.amount)).monospacedDigit()
+                    }
+                    .hisType(.label)
+                    .foregroundStyle(HisingenTheme.inkMuted)
                 }
             }
             if let basis = priceBasis {
@@ -212,6 +232,10 @@ struct SettingsElectricityRateSection: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private func amount(_ value: Double) -> String {
+        Format.currency(value, symbol: preferences.currencySymbol, decimals: 2)
     }
 
     /// Says where the figure above comes from, because with Tibber connected the markup fields below
@@ -228,8 +252,9 @@ struct SettingsElectricityRateSection: View {
         guard preferences.electricityRateMode == .automatic else { return }
         priceLookup = .loading
         let prices = await PlannerPriceProvider.shared.resolve(zone: preferences.electricityPriceZone)
-        if let rate = prices.currentRate(policy: policy, at: Date()) {
-            priceLookup = .rate(rate, origin: prices.origin, tibberUnavailable: prices.isFallback)
+        guard !Task.isCancelled else { return }
+        if let breakdown = prices.currentBreakdown(policy: policy, tibberGridTariff: gridTariff, at: Date()) {
+            priceLookup = .rate(breakdown, origin: prices.origin, tibberUnavailable: prices.isFallback)
         } else {
             priceLookup = .unavailable
         }

@@ -47,6 +47,8 @@ final class TibberEnergyModel: ObservableObject {
     private let store: HomeChargingStore
     private let transport: any HomeAssistantTransport
     private let now: @Sendable () -> Date
+    private var lastLoaded: (homeID: String, at: Date)?
+    static let cacheTTL: TimeInterval = 15 * 60
 
     init(preferences: PreferencesStore, transport: any HomeAssistantTransport = URLSessionHomeAssistantTransport(),
          now: @escaping @Sendable () -> Date = { Date() }) {
@@ -57,28 +59,30 @@ final class TibberEnergyModel: ObservableObject {
 
     /// Reads the whole readout in one pass. A read that fails keeps the previous content and names
     /// the reason; a cancellation leaves everything as it was.
-    func reload() async {
+    func reload(force: Bool = false) async {
         guard let home = store.tibberHome, let token = (try? store.tibberToken()) ?? nil, !token.isEmpty else {
             content = nil
             problem = nil
+            lastLoaded = nil
             return
         }
         let current = now()
+        if !force, content != nil, let lastLoaded,
+           lastLoaded.homeID == home.id,
+           current.timeIntervalSince(lastLoaded.at) < Self.cacheTTL {
+            return
+        }
         let to = current.addingTimeInterval(3_600)
         let daysFrom = current.addingTimeInterval(-30 * 86_400)
         let monthsFrom = current.addingTimeInterval(-365 * 86_400)
         let client = TibberClient(token: token, transport: transport, now: now)
         do {
-            async let days = client.consumption(homeID: home.id, resolution: .daily, from: daysFrom, to: to)
-            async let productionDays = client.production(homeID: home.id, resolution: .daily, from: daysFrom, to: to)
-            async let months = client.consumption(homeID: home.id, resolution: .monthly, from: monthsFrom, to: to)
-            async let productionMonths = client.production(homeID: home.id, resolution: .monthly, from: monthsFrom, to: to)
-            async let prices = client.currentPrices(homeID: home.id)
             let (dayRows, productionDayRows, monthRows, productionMonthRows, pricePoints) =
-                try await (days, productionDays, months, productionMonths, prices)
-            guard !Task.isCancelled else { return }
+                try await client.energy(homeID: home.id, daysFrom: daysFrom, monthsFrom: monthsFrom, to: to)
+            guard !Task.isCancelled, store.tibberHome?.id == home.id else { return }
             content = Content(days: dayRows, productionDays: productionDayRows, months: monthRows,
                               productionMonths: productionMonthRows, levelHours: TibberPriceLevelTally.hours(pricePoints))
+            lastLoaded = (home.id, current)
             problem = nil
         } catch is CancellationError {
             return

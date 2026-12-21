@@ -121,6 +121,17 @@ struct HistoryInsightsFixesTests {
             fallbackPricePerKwh: 0.30, odometerPoints: odometer, fallbackCurrency: "kr") == nil)
     }
 
+    @Test("A session in kr matches its own Norwegian or Danish price series, and nothing else")
+    func sessionCurrencyMatchesItsSeries() {
+        #expect(isSameSessionCurrency(session: "kr", series: "NOK"))
+        #expect(isSameSessionCurrency(session: "kr", series: "DKK"))
+        #expect(isSameSessionCurrency(session: "SEK", series: "kr"))
+        #expect(isSameSessionCurrency(session: "EUR", series: "€"))
+        #expect(!isSameSessionCurrency(session: "NOK", series: "DKK"))
+        #expect(!isSameSessionCurrency(session: "kr", series: "EUR"))
+        #expect(!isSameSessionCurrency(session: nil, series: "NOK"))
+    }
+
     @Test
     func costPerKmSessionsRespectsDistanceGuard() {
         let odometer = [

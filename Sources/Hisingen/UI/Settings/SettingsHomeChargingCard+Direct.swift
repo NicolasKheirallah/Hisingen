@@ -40,10 +40,12 @@ extension SettingsHomeChargingCard {
                 .foregroundStyle(HisingenTheme.ink)
             Spacer(minLength: 0)
             Button(L10n.text("Sign out")) {
-                model.forgetDirectLogin(source)
-                directChargers = nil
-                directFailure = nil
-                password = ""
+                do {
+                    try model.forgetDirectLogin(source)
+                    directChargers = nil
+                    directFailure = nil
+                    password = ""
+                } catch { directFailure = CredentialEraseError().localizedDescription }
             }
             .buttonStyle(.hisSecondary)
         }
@@ -88,12 +90,6 @@ extension SettingsHomeChargingCard {
             if source != .nexBlue {
                 Text(L10n.text("Plans run inside Home Assistant. This charger is connected directly, so it offers status, Charge now, Pause and history."))
                     .hisType(.caption).foregroundStyle(HisingenTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
-            }
-            field(L10n.text("Network fee, öre per kWh"),
-                  detail: L10n.text("Tibber's price leaves out the variable grid fee. Add yours here, or leave 0.")) {
-                TextField("", text: $feeText)
-                    .hisField().frame(width: 90).multilineTextAlignment(.trailing)
-                    .accessibilityLabel(L10n.text("Network fee in öre per kWh"))
             }
             Button { pairDirect(chargers) } label: { Text(L10n.text("Pair charger")).frame(minHeight: 24) }
                 .buttonStyle(.hisProminent)
@@ -187,7 +183,7 @@ extension SettingsHomeChargingCard {
             entities: HomeChargerEntityMap(), vin: vin,
             locationID: locationID.isEmpty ? nil : locationID, locationAlias: location?.alias ?? L10n.text("Home"),
             isSharedCharger: isShared, timeZoneIdentifier: TimeZone.current.identifier,
-            networkFeeOrePerKwh: max(0, Double(feeText.replacingOccurrences(of: ",", with: ".")) ?? 0), source: source,
+            source: source,
             chargerRole: charger.role)
         model.pair(pairing)
         directChargers = nil

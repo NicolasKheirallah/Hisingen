@@ -171,7 +171,14 @@ final class GarageScanner {
         sleepObservers.append(center.addObserver(
             forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.isSystemSleeping = true }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.isSystemSleeping = true
+                self.activeFetchTask?.cancel()
+                self.activeFetchTask = nil
+                for task in self.scheduledPasses.values { task.cancel() }
+                self.scheduledPasses.removeAll()
+            }
         })
         sleepObservers.append(center.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
@@ -248,7 +255,7 @@ final class GarageScanner {
                     brandRateLimitedUntil[brand] = now().addingTimeInterval(pause)
                 }
                 await diagnosticsStore.recordBrandFailure(brand, error: error)
-                logger.debug("Background garage refresh for \(brand.rawValue, privacy: .public) failed: \(String(describing: error), privacy: .public)")
+                logger.debug("Background garage refresh for \(brand.rawValue, privacy: .public) failed: \(DiagnosticRedaction.describe(error), privacy: .public)")
             }
         }
         if preferences.activeBrand != originalBrand { aborted = true }

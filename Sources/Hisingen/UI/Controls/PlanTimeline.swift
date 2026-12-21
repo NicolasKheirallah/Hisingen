@@ -397,7 +397,7 @@ struct PlanTimeline: View {
 
     private func row(_ entry: Entry, leads: Bool) -> some View {
         let schedule = entry.schedule
-        let layout = typeSize.isAccessibilitySize || HisingenTheme.layoutWidth < 510
+        let layout = typeSize.isAccessibilitySize || HisingenTheme.readingWidth < 510
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
             : AnyLayout(HStackLayout(alignment: .center, spacing: 20))
         let detail = detailText(entry)

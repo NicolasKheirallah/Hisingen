@@ -121,6 +121,20 @@ table fuel_entries
   column odometer_km real notnull=0 default=- pk=0
   column price_per_liter real notnull=1 default=- pk=0
   column vin text notnull=1 default=- pk=0
+table logged_trips
+  column average_consumption real notnull=0 default=- pk=0
+  column distance_km real notnull=1 default=- pk=0
+  column end_latitude real notnull=0 default=- pk=0
+  column end_longitude real notnull=0 default=- pk=0
+  column end_odometer_km real notnull=0 default=- pk=0
+  column ended_at real notnull=1 default=- pk=0
+  column id text notnull=1 default=- pk=1
+  column source text notnull=1 default=- pk=0
+  column start_latitude real notnull=0 default=- pk=0
+  column start_longitude real notnull=0 default=- pk=0
+  column start_odometer_km real notnull=0 default=- pk=0
+  column started_at real notnull=1 default=- pk=0
+  column vin text notnull=1 default=- pk=2
 table maintenance_entries
   column cost real notnull=0 default=- pk=0
   column currency_code text notnull=0 default=- pk=0
@@ -164,6 +178,13 @@ table telemetry_logs
   column trip_auto_km real notnull=0 default=- pk=0
   column trip_manual_km real notnull=0 default=- pk=0
   column vin text notnull=1 default=- pk=0
+table trip_details
+  column end_place text notnull=1 default=- pk=0
+  column note text notnull=1 default=- pk=0
+  column start_place text notnull=1 default=- pk=0
+  column trip_id text notnull=1 default=- pk=1
+  column updated_at real notnull=1 default=- pk=0
+  column vin text notnull=1 default=- pk=2
 table trip_tags
   column purpose text notnull=1 default=- pk=0
   column trip_id text notnull=1 default=- pk=1
@@ -227,6 +248,7 @@ index idx_charging_sessions_wallbox_key on charging_sessions create unique index
 index idx_connectivity_vin on connectivity_history create index idx_connectivity_vin on connectivity_history(vin, timestamp desc)
 index idx_electricity_prices_zone on electricity_prices create index idx_electricity_prices_zone on electricity_prices(zone, start_at asc)
 index idx_fuel_vin on fuel_entries create index idx_fuel_vin on fuel_entries(vin, date desc)
+index idx_logged_trips_vin on logged_trips create index idx_logged_trips_vin on logged_trips(vin, ended_at desc)
 index idx_maintenance_vin on maintenance_entries create index idx_maintenance_vin on maintenance_entries(vin, date desc)
 index idx_metric_log on vehicle_metric_log create index idx_metric_log on vehicle_metric_log(vin, metric, timestamp desc)
 index idx_provider_backoff_vin on provider_backoff create index idx_provider_backoff_vin on provider_backoff(vin)

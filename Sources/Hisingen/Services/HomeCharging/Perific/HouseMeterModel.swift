@@ -29,6 +29,15 @@ final class HouseMeterModel: ObservableObject {
     /// Ticks with each read so ages ("last read 4 min ago") keep moving.
     @Published private(set) var clock = Date()
 
+    @Published var easee: EaseeProvider? {
+        didSet {
+            guard meter?.isEqualizer == true else { return }
+            reading = nil
+            lastContact = nil
+            refreshNow()
+        }
+    }
+
     private let dependencies: HomeChargingModel.Dependencies
     private let store: HouseMeterStore
     private let logger = AppLog.logger("house-meter")
@@ -36,7 +45,15 @@ final class HouseMeterModel: ObservableObject {
     private var loopTask: Task<Void, Never>?
     private var generation = 0
     private var lastTodayRead: Date?
-    private var hourlyCache: (meterID: String, from: Date, expiresAt: Date, hours: [TibberConsumptionHour])?
+    private struct History: Codable {
+        let meterID: String
+        let from: Date
+        let through: Date
+        let expiresAt: Date
+        let hours: [TibberConsumptionHour]
+    }
+    private let disk: EnergyCache?
+    private var hourlyCache: History?
     private var eraseObserver: (any NSObjectProtocol)?
 
     /// The meter reports about every ten seconds. Three reads a minute would add nothing the
@@ -49,6 +66,10 @@ final class HouseMeterModel: ObservableObject {
         self.dependencies = dependencies
         self.store = HouseMeterStore(defaults: preferences.d, keychain: preferences.keychain)
         self.meter = store.meter
+        disk = preferences.d === UserDefaults.standard ? EnergyCache("perific") : nil
+        if let meter, !meter.isEqualizer, let saved = disk?.read(History.self), saved.meterID == meter.id {
+            hourlyCache = saved
+        }
         if meter != nil { link = .connecting }
         eraseObserver = NotificationCenter.default.addObserver(
             forName: .homeChargingDataErased, object: nil, queue: .main
@@ -59,7 +80,7 @@ final class HouseMeterModel: ObservableObject {
 
     var isConnected: Bool { meter != nil }
     var hasSavedCredentials: Bool { store.hasCredentials }
-    func savedUsername() -> String? { ((try? store.credentials()) ?? nil)?.username }
+    func savedUsername() -> String? { ((try? store.login()) ?? nil)?.username }
 
     /// What the card and the settings readout show right now.
     func presentation(carKw: Double?) -> HouseMeterPresentation {
@@ -71,10 +92,8 @@ final class HouseMeterModel: ObservableObject {
     /// Signs in and lists the meters on the account. The login is saved only once it works.
     func connect(credentials: DirectChargerCredentials) async throws -> [HouseMeter] {
         guard credentials.isComplete else { throw DirectChargerError.unauthorized }
-        let candidate = PerificClient(credentials: credentials, transport: dependencies.transport, now: dependencies.now)
-        let meters = try await candidate.meters()
-        try Task.checkCancellation()
-        try store.saveCredentials(credentials)
+        let (session, meters) = try await openSession(credentials)
+        try store.saveLogin(.session(session))
         return meters
     }
 
@@ -87,6 +106,7 @@ final class HouseMeterModel: ObservableObject {
         lastContact = nil
         lastTodayRead = nil
         hourlyCache = nil
+        disk?.clear()
         client = nil
         link = .connecting
         start()
@@ -95,40 +115,49 @@ final class HouseMeterModel: ObservableObject {
     /// A new login for the chosen meter, for an account whose password changed.
     func replaceCredentials(_ credentials: DirectChargerCredentials) async throws {
         guard let meter, credentials.isComplete else { return }
-        let candidate = PerificClient(credentials: credentials, transport: dependencies.transport, now: dependencies.now)
-        let meters = try await candidate.meters()
-        try Task.checkCancellation()
+        let (session, meters) = try await openSession(credentials)
+        guard meter == self.meter else { return }
         guard meters.contains(where: { $0.id == meter.id }) else { throw DirectChargerError.forbidden }
-        try store.saveCredentials(credentials)
+        try store.saveLogin(.session(session))
         client = nil
         stop()
         link = .connecting
         start()
     }
 
-    func disconnect() {
+    private func openSession(_ credentials: DirectChargerCredentials) async throws -> (VendorSession, [HouseMeter]) {
+        let session = try await PerificClient.openSession(credentials, transport: dependencies.transport, now: dependencies.now)
+        let meters = try await PerificClient(session: session, transport: dependencies.transport, now: dependencies.now).meters()
+        try Task.checkCancellation()
+        return (session, meters)
+    }
+
+    /// Throws and stays connected when the token cannot be deleted.
+    func disconnect() throws {
+        if meter?.isEqualizer == true {
+            store.meter = nil
+        } else {
+            try store.eraseAll()
+        }
+        forgetMeter()
+    }
+
+    func forgetMeter() {
         stop()
-        store.eraseAll()
         meter = nil
         reading = nil
         today = nil
         lastContact = nil
         lastTodayRead = nil
         hourlyCache = nil
+        disk?.clear()
         client = nil
         link = .notConfigured
     }
 
     private func storeWasErased() {
         guard store.meter == nil else { return }
-        stop()
-        meter = nil
-        reading = nil
-        today = nil
-        lastContact = nil
-        hourlyCache = nil
-        client = nil
-        link = .notConfigured
+        forgetMeter()
     }
 
     // MARK: Lifecycle
@@ -159,34 +188,49 @@ final class HouseMeterModel: ObservableObject {
     private func run(generation current: Int) async {
         var backoff: TimeInterval = 2
         while !Task.isCancelled, current == generation {
-            guard let meter, let client = client ?? makeClient() else {
-                link = meter == nil ? .notConfigured : .unauthorized
+            guard let meter else {
+                link = .notConfigured
                 return
             }
-            self.client = client
             do {
                 if link != .live { link = .connecting }
-                try await read(client: client, meter: meter)
-                backoff = 2
-                while !Task.isCancelled, current == generation {
-                    try? await dependencies.wait(Self.pollInterval)
-                    guard !Task.isCancelled, current == generation else { return }
+                if meter.isEqualizer {
+                    guard let easee else {
+                        link = .unauthorized
+                        return
+                    }
+                    let fresh = try await easee.equalizerReading(id: meter.id)
+                    guard current == generation, !Task.isCancelled else { return }
+                    clock = dependencies.now()
+                    reading = fresh
+                    lastContact = clock
+                    link = .live
+                } else {
+                    guard let client = try await readyClient() else {
+                        if current == generation { link = .unauthorized }
+                        return
+                    }
+                    guard current == generation else { return }
                     try await read(client: client, meter: meter)
                 }
-                return
+                backoff = 2
+                try await dependencies.wait(Self.pollInterval)
             } catch DirectChargerError.unauthorized {
+                guard current == generation else { return }
                 link = .unauthorized
                 return
             } catch is CancellationError {
                 return
             } catch let error as DirectChargerError {
+                guard current == generation else { return }
                 link = lastContact == nil ? .unreachable(error.localizedDescription) : .reconnecting
-                logger.notice("Perific unavailable: kind=\(error.logKind, privacy: .public) transient=\(error.isTransient, privacy: .public) details: \(String(describing: error), privacy: .private)")
+                logger.notice("House meter unavailable: kind=\(error.logKind, privacy: .public) transient=\(error.isTransient, privacy: .public) details: \(String(describing: error), privacy: .private)")
                 if case .rateLimited(let retryAfter) = error {
                     let delay = retryAfter.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? Self.pollInterval
                     backoff = max(backoff, min(delay, 86_400))
                 }
             } catch {
+                guard current == generation else { return }
                 link = .reconnecting
             }
             guard !Task.isCancelled, current == generation else { return }
@@ -231,9 +275,28 @@ final class HouseMeterModel: ObservableObject {
         today = HouseMeterHistory.span(points)
     }
 
-    private func makeClient() -> PerificClient? {
-        guard let credentials = (try? store.credentials()) ?? nil, credentials.isComplete else { return nil }
-        return PerificClient(credentials: credentials, transport: dependencies.transport, now: dependencies.now)
+    /// The client for the saved login, or `nil` when there is none. A login an earlier version saved
+    /// is a password: it is exchanged for a token once, and the token takes its place.
+    private func readyClient() async throws -> PerificClient? {
+        if let client { return client }
+        guard let login = (try? store.login()) ?? nil else { return nil }
+        let session: VendorSession
+        switch login {
+        case .session(let saved):
+            session = saved
+        case .password(let credentials):
+            guard credentials.isComplete else { return nil }
+            session = try await PerificClient.openSession(credentials, transport: dependencies.transport, now: dependencies.now)
+            try Task.checkCancellation()
+            do {
+                try store.replaceLogin(login, with: .session(session))
+            } catch let error as KeychainError {
+                logger.error("Perific token could not replace the saved password: \(String(describing: error), privacy: .private)")
+            }
+        }
+        let ready = PerificClient(session: session, transport: dependencies.transport, now: dependencies.now)
+        client = ready
+        return ready
     }
 
     // MARK: History
@@ -242,18 +305,53 @@ final class HouseMeterModel: ObservableObject {
     /// not answer. Completed hours never change, so one answer is reused until the next hour has had
     /// time to be published.
     func hourlyImport(from: Date, to: Date) async -> [TibberConsumptionHour]? {
-        guard let meter, let client = client ?? makeClient() else { return nil }
+        guard let meter, !meter.isEqualizer else { return nil }
+        let requestGeneration = generation
+        guard let client = (try? await readyClient()) ?? nil else { return nil }
         let now = dependencies.now()
-        if let cache = hourlyCache, cache.meterID == meter.id, cache.from <= from,
-           now < cache.expiresAt {
-            return cache.hours.filter { $0.end > from && $0.start < to }
+        let end = min(to, now)
+        guard end > from else { return [] }
+        let previous = hourlyCache
+        if let previous, previous.from <= from, now < previous.expiresAt,
+           previous.through >= end || previous.through >= meterHourStart(now, meter: meter) {
+            return previous.hours.filter { $0.end > from && $0.start < end }
         }
-        guard let points = try? await client.hourlyRegisters(meterID: meter.id, timeZone: meter.timeZone,
-                                                             from: from, to: min(to, now)),
-              self.meter?.id == meter.id else { return nil }
-        let hours = HouseMeterHistory.hourlyImport(points)
-        hourlyCache = (meter.id, from, Self.hourlyCacheExpiry(after: now, in: meter.timeZone), hours)
-        return hours.filter { $0.end > from && $0.start < to }
+        let overlap = previous.flatMap { $0.from <= from ? $0.hours.last?.end : nil }
+        let start = max(from, (overlap ?? from).addingTimeInterval(-3600))
+        guard let points = try? await client.hourlyRegisters(
+            meterID: meter.id, timeZone: meter.timeZone, from: start, to: end
+        ), !Task.isCancelled, generation == requestGeneration, self.meter?.id == meter.id else { return nil }
+        let fresh = HouseMeterHistory.hourlyImport(points).filter { $0.end <= end }
+        let prior = hourlyCache
+        let retain = prior.map { $0.through >= from && $0.from <= end } ?? false
+        let oldest = now.addingTimeInterval(-64 * 86400)
+        var merged = [Date: TibberConsumptionHour]()
+        if retain {
+            for hour in prior?.hours ?? [] where hour.end > oldest { merged[hour.start] = hour }
+        }
+        for hour in fresh { merged[hour.start] = hour }
+        let hours = merged.values.sorted { $0.start < $1.start }
+        if !fresh.isEmpty {
+            let history = History(meterID: meter.id, from: max(oldest, retain ? min(prior?.from ?? from, from) : from),
+                                  through: retain ? max(prior?.through ?? end, end) : end,
+                                  expiresAt: Self.hourlyCacheExpiry(after: now, in: meter.timeZone), hours: hours)
+            hourlyCache = history
+            if let disk {
+                await Task.detached(priority: .utility) { disk.write(history) }.value
+                // A meter change or an erase during the write must not leave the old hours on disk.
+                if generation != requestGeneration {
+                    disk.clear()
+                    return nil
+                }
+            }
+        }
+        return hours.filter { $0.end > from && $0.start < end }
+    }
+
+    private func meterHourStart(_ now: Date, meter: HouseMeter) -> Date {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = meter.timeZone
+        return calendar.dateInterval(of: .hour, for: now)?.start ?? now
     }
 
     /// When an answer read at `date` stops being useful: the next hour boundary plus two minutes

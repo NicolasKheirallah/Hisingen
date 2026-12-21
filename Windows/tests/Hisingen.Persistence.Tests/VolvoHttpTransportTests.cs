@@ -92,8 +92,7 @@ public sealed class VolvoHttpTransportTests
         Assert.AreEqual(1, summary.VehicleCount);
         Assert.AreEqual(1, summary.VehicleDetailRequests);
         Assert.AreEqual(2, summary.TelemetryHttpRequests);
-        // Nine numeric readings plus the availability flag the snapshot now carries.
-        Assert.AreEqual(10, summary.AnsweredReadingCount);
+        Assert.AreEqual(9, summary.AnsweredReadingCount);
         Assert.AreEqual(0, summary.MissingReadingCount);
         Assert.AreEqual(VolvoTelemetryCompleteness.Complete, summary.Completeness);
         Assert.IsTrue(summary.IsComplete);
@@ -109,7 +108,7 @@ public sealed class VolvoHttpTransportTests
         CollectionAssert.Contains(paths, $"/connected-vehicle/v2/vehicles/{Vin}");
         CollectionAssert.Contains(paths, $"/energy/v2/vehicles/{Vin}/state");
         CollectionAssert.Contains(paths, $"/connected-vehicle/v2/vehicles/{Vin}/odometer");
-        CollectionAssert.Contains(paths, $"/connected-vehicle/v2/vehicles/{Vin}/fuel");
+        CollectionAssert.DoesNotContain(paths, $"/connected-vehicle/v2/vehicles/{Vin}/fuel");
         CollectionAssert.Contains(paths, $"/connected-vehicle/v2/vehicles/{Vin}/command-accessibility");
 
         var tokenIndex = handler.Requests.FindIndex(

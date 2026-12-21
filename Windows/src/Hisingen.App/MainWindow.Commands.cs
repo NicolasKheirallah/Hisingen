@@ -346,7 +346,7 @@ public sealed partial class MainWindow
             request.Command, scope,
             new Dictionary<string, string>(request.Parameters, StringComparer.Ordinal),
             AppFeatures.Id(feature), request.Command.ToString(),
-            RequiresConfirmation: false,
+            RequiresConfirmation: request.RequiresConfirmation,
             PreviousChargeTarget: PreviousChargeTargetFor(request.Command));
         if (!commandDispatchGate.Wait(0))
         {

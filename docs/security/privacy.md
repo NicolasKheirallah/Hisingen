@@ -28,7 +28,7 @@ External communication is limited to the vehicle provider and explicitly used th
 | Volvo Cars services | OAuth material, bearer tokens, VCC API configuration where applicable, VIN, requested vehicle data and commands | Volvo integration | Required for Volvo use |
 | Apple `CLGeocoder` | Latitude and longitude | Reverse-geocode vehicle location | Only when address resolution is used |
 | Open-Meteo | Latitude and longitude | Weather and air quality at the vehicle's location | Only when Vehicle Weather is enabled and Open-Meteo is used |
-| NexBlue, Easee or Zaptec cloud (`api.nexblue.com`, `api.easee.com`, `api.zaptec.com`) | Account and password to sign in (Easee and Zaptec sign in again whenever the one-hour token ends; NexBlue sends the password once and then a refresh token), bearer token, charger identifier, charger commands | Direct home-charger status, commands and session import | Only when that charger is paired directly |
+| NexBlue, Easee or Zaptec cloud (`api.nexblue.com`, `api.easee.com`, `api.zaptec.com`) | Account and password to sign in (Zaptec signs in again whenever its one-hour token ends; NexBlue and Easee send the password once and then a refresh token), bearer token, charger identifier, charger commands | Direct home-charger status, commands and session import | Only when that charger is paired directly |
 | Your Home Assistant | Long-lived access token, charger commands, plans | Home-charger status, commands and plans through the reader's own instance on the local network | Only when Home Assistant is connected |
 | Tibber (`api.tibber.com`) | Access token, home identifier, price, consumption and production requests, and the live stream when a Pulse is paired | Electricity prices, session costs and house load | Only when a Tibber home is connected |
 | Perific cloud (`api.enegic.com`) | Account sign-in, meter requests | House-meter readings | Only when a Perific meter is connected |
@@ -465,6 +465,11 @@ It clears the durable SQLite vehicle-history tables only when the user has enabl
 (`erase_history_on_sign_out`, off by default). With the default, sign-out leaves
 the historical database intact so ordinary session churn does not destroy data;
 the "Erase local vehicle data" action is the deliberate path for removing it.
+
+A connected Perific meter also leaves up to 64 days of hourly house use in
+`~/Library/Caches/Hisingen/perific.sqlite`, because those hours can show when somebody is home. The
+folder is `0700` and the files are `0600`. Disconnecting or changing the meter removes the file, and
+so does erasing all local data.
 
 Provider authentication cleanup is then handled by the provider integration.
 

@@ -88,7 +88,7 @@ extension AppDelegate {
     func settingsChanged(_ change: SettingsChange) {
         switch change {
         case .credentials:
-            preferences.accountStore.commitActiveAccount()
+            preferences.accountStore.commitActiveAccount(for: .polestar)
             vehicleSession.credentialsDidChange(for: .polestar)
         case .accountAdded:
             // The new account is empty until the sign-in form below completes; do not resume a
@@ -187,6 +187,7 @@ extension AppDelegate {
             // The reader may have changed what a trigger watches; the next snapshot should
             // establish where the car is rather than compare against a location they removed.
             locationTriggers.resetObservations()
+            conditionTriggers.reload()
         }
         render()
     }

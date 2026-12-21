@@ -9,9 +9,11 @@ struct ElectricityMapsClient: Sendable {
     let http: ThirdPartyHTTP
     private let cache: GridCarbonCache
     private let now: @Sendable () -> Date
+    private static let guardedSession = URLSession(
+        configuration: .ephemeral, delegate: CredentialRedirectGuard(), delegateQueue: nil)
 
     init(
-        session: URLSession = .shared, diagnosticLog: APIDiagnosticLogStore = .shared,
+        session: URLSession = Self.guardedSession, diagnosticLog: APIDiagnosticLogStore = .shared,
         cache: GridCarbonCache = .shared, now: @escaping @Sendable () -> Date = Date.init
     ) {
         http = ThirdPartyHTTP(session: session, diagnosticLog: diagnosticLog)
@@ -36,19 +38,14 @@ struct ElectricityMapsClient: Sendable {
         let instant = now()
         // The fingerprint keeps the key itself out of the cache while still telling two keys apart.
         let fingerprint = key.hashValue
-        if let cached = await cache.entry(zoneID: zoneID, fingerprint: fingerprint, now: instant) {
-            return cached.reading
+        return await cache.load(zoneID: zoneID, fingerprint: fingerprint, now: instant) {
+            let response = await http.response(url, headers: ["auth-token": key], operation: "Electricity Maps carbon intensity")
+            switch response?.status {
+            case 401, 403: return (nil, 3_600)
+            case 429: return (nil, max(300, response?.retryAfter ?? 900))
+            default: return (response?.data.flatMap { Self.reading(from: $0, zoneID: zoneID) }, nil)
+            }
         }
-        let reading: GridCarbonReading?
-        if let json = await http.json(
-            url, headers: ["auth-token": key], operation: "Electricity Maps carbon intensity"
-        ) {
-            reading = Self.reading(from: json, zoneID: zoneID)
-        } else {
-            reading = nil
-        }
-        await cache.store(reading, zoneID: zoneID, fingerprint: fingerprint, now: instant)
-        return reading
     }
 
     static func zoneID(for zone: ElspotZone) -> String { "SE-\(zone.rawValue)" }
@@ -143,7 +140,7 @@ struct ElectricityMapsClient: Sendable {
 actor GridCarbonCache {
     static let shared = GridCarbonCache()
     /// How long a reading is reused. Electricity Maps publishes new figures hourly.
-    static let hit: TimeInterval = 15 * 60
+    static let hit: TimeInterval = 45 * 60
     /// How long a failure is remembered, so a bad key is not retried on every redraw.
     static let miss: TimeInterval = 2 * 60
 
@@ -151,6 +148,29 @@ actor GridCarbonCache {
         let reading: GridCarbonReading?
         let storedAt: Date
         let fingerprint: Int
+    }
+
+    private struct Key: Hashable {
+        let zone: String
+        let fingerprint: Int
+    }
+    private var pending: [Key: Task<(GridCarbonReading?, TimeInterval?), Never>] = [:]
+    private var blockedUntil: [Int: Date] = [:]
+
+    func load(zoneID: String, fingerprint: Int, now: Date,
+              fetch: @escaping @Sendable () async -> (GridCarbonReading?, TimeInterval?)) async -> GridCarbonReading? {
+        if let cached = entry(zoneID: zoneID, fingerprint: fingerprint, now: now) { return cached.reading }
+        blockedUntil = blockedUntil.filter { $0.value > now }
+        guard blockedUntil[fingerprint] == nil else { return nil }
+        let key = Key(zone: zoneID, fingerprint: fingerprint)
+        if let task = pending[key] { return await task.value.0 }
+        let task = Task { await fetch() }
+        pending[key] = task
+        let (reading, delay) = await task.value
+        pending[key] = nil
+        if let delay { blockedUntil[fingerprint] = now.addingTimeInterval(delay) }
+        store(reading, zoneID: zoneID, fingerprint: fingerprint, now: now)
+        return reading
     }
 
     private var entries: [String: Entry] = [:]

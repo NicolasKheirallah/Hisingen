@@ -15,7 +15,7 @@ Chargers connect through a vendor account or through Home Assistant, and Hisinge
 | Swedish spot prices | Sweden, price zones SE1 to SE4 | [Elpriset just nu.se](https://www.elprisetjustnu.se/) |
 | European spot prices | NO1 to NO5, DK1 and DK2, FI, DE-LU, FR, NL, BE and AT, for the planner and session pricing | ENTSO-E Transparency Platform, with your own free token |
 | Charging Planner and Price Threshold Alert | Sweden with Swedish spot prices, a European zone with an ENTSO-E token, or any country with a Tibber home connected and Tibber chosen as the supplier | The price source above |
-| Grid tariff | Sweden (Vattenfall & Ellevio effektavgift), Norway (Elvia), Denmark (Radius Elnet), Germany (Netzentgelte template) and the Netherlands (Liander), plus custom tariffs | Presets in the app, or your invoice |
+| Grid tariff | Sweden (Vattenfall effektavgift, Ellevio fuse tariff), Norway (Elvia), Denmark (Radius Elnet), Germany (Netzentgelte template) and the Netherlands (Liander), plus custom tariffs | Presets in the app, or your invoice |
 | Live grid carbon | Sweden (SE1 to SE4) and configured European zones (NO1 to NO5, DK1, DK2, FI, DE-LU, FR, NL, BE and AT) | Electricity Maps, with your own free token |
 | Idle and overstay fees | Wherever the paired charger records a session running past the end of the charge | The charger's session record |
 
@@ -32,13 +32,13 @@ The direct provider reads from NexBlue's cloud and saves its refresh token in th
 
 **Charge now** and **Pause** require a current charger status. After NexBlue accepts the command, Hisingen waits for the charger to report the result.
 
-Open **Charger details** at the foot of the charger card to see what the charger reports about the supply: voltage and current in each phase, the current limit, the cable rating, the circuit fuse, the phase mode, and how the charger reaches the cloud. While charging, a line under the session figure gives the current in each phase next to the limit that applies. The limit row says so when the cable or the circuit fuse is lower than the limit you set. Charging uses the lowest of the three, and the car and load balancing can ask for less, so a low current can have a cause the card cannot see. Phase readings older than ten minutes are left out. NexBlue reports all of it. Zaptec reports the voltage and current of each phase, the cable rating, the phases in use and how it reaches the cloud, and publishes no circuit fuse, so that one row stays off. Easee reports the cable rating, the phase mode and whether it reaches the cloud over Wi-Fi or the mobile network; its per-phase readings are terminal values the documentation does not map to phases, so the voltage and current rows stay off for it. Home Assistant reports none of these values, so the list does not appear for it.
+Open **Charger details** at the foot of the charger card to see what the charger reports about the supply: voltage and current in each phase, the current limit, the cable rating, the circuit fuse, the phase mode, and how the charger reaches the cloud. While charging, a line under the session figure gives the current in each phase next to the limit that applies. The limit row says so when the cable or the circuit fuse is lower than the limit you set. Charging uses the lowest of the three, and the car and load balancing can ask for less, so a low current can have a cause the card cannot see. Phase readings older than ten minutes are left out. NexBlue reports all of it. Zaptec reports the voltage and current of each phase, the cable rating, the phases in use and how it reaches the cloud, and publishes no circuit fuse, so that one row stays off. Easee reports the cable rating, the phase mode and whether it reaches the cloud over Wi-Fi or the mobile network; its current and voltage readings use the terminal labels from the [Easee observation table](https://developer.easee.com/docs/charger-observation-ids). Home Assistant reports none of these values, so the list does not appear for it.
 
 Imported NexBlue sessions record how each one began and ended. Open a session in **Log** to see **Started** (at the charger, remotely, by schedule, by an administrator, on plug-in or after an error) and **Ended** (cable unplugged, charge complete, remotely, by schedule, held by load balancing, and others). A power loss or an emergency stop is marked with a warning. **Remotely** means the command came through the NexBlue cloud and not from the charger. Sessions imported before this release gain their reasons the next time they are imported, and a reason Hisingen has no wording for is left out.
 
 Easee and Zaptec sessions show no **Started** or **Ended** rows: neither vendor's published documentation names a start or an end reason on a session record. Zaptec's constants define session-commit flags, such as a stop by RFID card, but no documented field of the archived-session answer carries them, so nothing is mapped.
 
-Use **Cheapest overnight charge** on the paired vehicle’s charger card to preview a fixed one-time window using your selected Swedish spot price area. Choose a duration from one to eight hours. Hisingen compares the published prices between 18:00 and 07:00 in the charger’s time zone. An owner account, normal scheduling mode, and a free schedule slot are required. An existing active timer blocks a new one. **Save timer** appends the new window and reads it back from the charger. The charger runs the saved window on its own. To cancel it or clear a used slot, open **Schedule** in myNexBlue. The vehicle’s charging schedule and charge limit still apply. [NexBlue scheduling guide](https://nexblue.com/en-nl/apps/hc/mynexblue-app/how-to-set-the-charging-schedule)
+Use **Cheapest overnight charge** on the paired vehicle’s charger card to preview a fixed one-time window using your selected Swedish spot price area. Choose a duration from one to eight hours. Hisingen compares the published prices between 18:00 and 07:00 in the charger’s time zone. An owner account, normal scheduling mode, and a free schedule slot are required. An existing active timer blocks a new one. **Save timer** appends the new window and reads it back from the charger. The charger runs the saved window on its own. In **Controls → Charger Schedule**, choose **Edit** to change the times, turn a timer on or off, or confirm deletion. The charger keeps the existing repeat days and current limit. The vehicle’s charging schedule and charge limit still apply. [NexBlue scheduling guide](https://nexblue.com/en-nl/apps/hc/mynexblue-app/how-to-set-the-charging-schedule)
 
 In **Settings → Electricity → Home Charging**, **Import earlier sessions** lets you choose up to one year at a time. Both dates are included. Settings shows when the most recent successful import ran and the date range it checked. Older sessions appear when NexBlue still has them and your account can read them. Repeating an import keeps one copy of each session. If a pause ends a session, each session keeps its own energy reading.
 
@@ -53,21 +53,27 @@ What Hisingen uses, so you can judge what to expect:
 
 | | Easee | Zaptec |
 |---|---|---|
-| Sign-in | Account and password to `api.easee.com`, one-hour token | Account and password to `api.zaptec.com/oauth/token`, one-hour token, no refresh token |
+| Sign-in | Account and password to `api.easee.com` once, then a saved refresh token | Account and password to `api.zaptec.com/oauth/token`, one-hour token, no refresh token |
 | Reads | Observations: operating mode, wall power, session energy, dynamic current, reason for no current, cable rating, phase mode, connection type | Charger state: operation mode, power (W), session energy, final-stop flag, schedule event, phase voltage and current, cable rating, phases in use, network mode |
 | Pause | `pause_charging` | command 506 |
 | Charge now | `resume_charging`, then `start_charging` for a charger that wants authorisation, or `override_schedule` when a schedule holds the start | command 507 |
 | Sessions | The charger's session list, with the vendor's session id | Archived sessions, with energy details when Zaptec has them |
-| Polling | One request a minute, ten seconds while a command waits | One request a minute, ten seconds while a command waits |
+| Polling | SignalR updates with a check every five minutes, every minute if disconnected and every ten seconds while a command waits | One request a minute, ten seconds while a command waits |
+
+**Zaptec installation current** applies to all chargers at the site. Select **Installation current** on the paired charger card, review the site and current, then choose **Apply** and confirm the shared limit per phase. Hisingen requires owner access and manual mode. It leaves individual phase limits and automated controls alone. Allow 15 minutes between updates. [Zaptec installation settings](https://docs.zaptec.com/reference/api_installation_id_update_post)
 
 Limits that shape the behaviour:
 
-- **The account and password are stored in the macOS Keychain** and used only to sign in again, because neither vendor's token lasts more than an hour. They never reach preferences, exports, logs or error text. **Sign out** under Home Charging deletes them, as does erasing all data.
+- **For Easee, Hisingen saves the refresh token and not the password.** Easee can end that session after a long time without use, and then you sign in again.
+- **For Zaptec, the account and password are stored**, because Zaptec has no refresh token and its token lasts an hour.
+- Both logins stay in the macOS Keychain and never reach preferences, exports, logs or error text. **Sign out** under Home Charging deletes them, as does erasing all data. Neither ends the session at the vendor.
 - **Charge now on Zaptec resumes a pause or a schedule.** Zaptec has no "start", so a charge that is not paused has nothing to resume, and the card shows Zaptec's own refusal.
 - **A pause on Easee sets the charger's dynamic current to 0.** Hisingen shows that as plugged in and held, and Charge now clears it.
 - **There are no plans.** A plan has to keep running while the Mac sleeps, and nothing in Hisingen does that for a direct charger. Plans, **Edit plan** and the Hisingen component stay with Home Assistant. A charger connected directly offers status, Charge now, Pause and history.
 - **Prices come from Tibber's own API when you connect it** (see [Connect Tibber](#connect-tibber)). Without Tibber, a direct charger's sessions are priced from your electricity settings, and each cost records that method.
 - **Readings are stamped with the time of the poll.** Both vendors stamp a value with when it last changed, so a charger that has said "disconnected" for a week would look stale. A charger the vendor reports offline is shown as unavailable instead.
+
+With a direct Easee charger connected, open **Settings → Electricity → House Meter** and expand **Easee Equalizer**. Select the meter for your home and choose **Use this meter**. Hisingen reads grid import and export every 30 seconds. Easee keeps managing the load. The Equalizer connection provides live readings only.
 
 ### Live checks for Easee and Zaptec
 
@@ -122,7 +128,8 @@ Hisingen has a recent battery reading, a charge limit, live export and a current
 The planner compares the configured charging rate with both readings. Tibber supplies net active
 export from the grid meter. Perific's phase readings give an approximate export figure. The
 forecast estimates panel output for each hour. A stronger forecast later is a time to check the
-meter again, since household demand can change. The advice sends no commands or schedules.
+meter again, since household demand can change. The advice sends no commands or schedules. To have
+the charger follow the sun by itself, see [Charge from spare solar power](#charge-from-spare-solar-power).
 
 [Tibber live measurements](https://developer.tibber.com/docs/reference#livemeasurement)
 · [Perific solar measurement](https://en.perific.com/solar)
@@ -132,7 +139,7 @@ meter again, since household demand can change. The advice sends no commands or 
 
 A Perific (formerly Enegic) monitor on the electricity meter's HAN port can show what the whole house draws, next to the charger. This is optional and read only: Hisingen never writes to Perific, never touches its load balancer, and needs no Home Assistant and no paired charger.
 
-1. Open **Settings, Electricity**, find **House Meter** and sign in with the account you use in the Perific app. The login is kept in the macOS Keychain and is never exported. With one meter on the account, Hisingen uses it. With several, pick one.
+1. Open **Settings, Electricity**, find **House Meter** and sign in with the account you use in the Perific app. Hisingen keeps the token Perific returns in the macOS Keychain, not the password, and never exports it. The token lasts a year; then you sign in again. With one meter on the account, Hisingen uses it. With several, pick one.
 2. On the charging card, a muted line under the session figure reads **House 3.4 kW**. While the car charges and both readings are current, a second line splits it: **Car 2.3 kW, rest of the house 1.1 kW**. A **House Meter** disclosure lists voltage and current in each phase and the energy imported today (and exported, when there is any).
 3. In **Log, Charging Trends**, Car Share of House Load reads the meter's hourly import when Tibber is not connected (or does not answer). Tibber stays first because it also reports what each hour cost. The row's information button says which meter the share came from.
 
@@ -181,8 +188,13 @@ editor says so when it is missing.
 
 ## Install the Home Assistant component
 
-1. Copy `home-assistant/custom_components/hisingen_home_charging` into your Home Assistant
-   `config/custom_components/` folder.
+1. Get the files with [HACS](https://hacs.xyz) or by hand:
+   - **HACS:** open the menu in HACS, choose **Custom repositories**, add
+     `https://github.com/NicolasKheirallah/Hisingen` with the type **Integration**, then download
+     **Hisingen Home Charging**. HACS lists the versions of the Mac app, because both live in one
+     repository. The folder has to be in the released version HACS picks.
+   - **By hand:** copy `custom_components/hisingen_home_charging` into your Home Assistant
+     `config/custom_components/` folder.
 2. Add the domain to `configuration.yaml`:
 
    ```yaml
@@ -202,7 +214,8 @@ sh Scripts/test-home-assistant-component.sh
 ### What the component exposes
 
 Services: `register_charger`, `submit_plan`, `preview_plan`, `cancel_plan`, `pause_plan`,
-`resume_plan`, `charge_now`, `get_status`, `get_sessions`. Their fields are documented in
+`resume_plan`, `charge_now`, `get_status`, `get_sessions`, `start_solar_charging`,
+`stop_solar_charging`. Their fields are documented in
 `services.yaml` beside the component.
 
 The plan sensor is `sensor.hisingen_home_charging_plan_<charger>`, where `<charger>` is the
@@ -223,13 +236,59 @@ the same name from the same rule, so neither side needs a handshake. Its state i
 | `attention` | The charger reported a state the plan cannot act on |
 | `cancelled`, `expired` | The plan ended without reaching the target |
 
+### Charge from spare solar power
+
+The component can raise and lower the charger's current so the car takes what the house would
+otherwise export. It runs in Home Assistant, so it works while the Mac sleeps, and you set it up
+there: Hisingen has no control for it. Pair the charger first, then run the action once under
+**Developer tools → Actions**:
+
+```yaml
+action: hisingen_home_charging.start_solar_charging
+data:
+  charger_id: EH123456            # the charger's id in Hisingen's plan sensor
+  grid_power: sensor.house_power  # above zero is import, below zero is export
+  limiter:
+    type: easee
+    target: EH123456              # the Easee charger id
+  phases: 3
+  maximum_current: 16
+```
+
+The setup survives a restart. Run `stop_solar_charging` with the same `charger_id` to end it.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `grid_export` | None | A separate export sensor, for a meter whose power sensor stays at or above zero |
+| `phases` | 3 | How many phases the car charges on. One phase needs about 1.4 kW to start, three need about 4.1 kW |
+| `minimum_current`, `maximum_current` | 6 A, 16 A | The range the current moves in. Set the maximum to what your charger normally allows |
+| `reserve_w` | 100 W | Power left for the house |
+| `start_after_s` | 120 s | How long the surplus must last before charging starts |
+| `stop_after_s` | 300 s | How long to hold the minimum current, partly on grid power, before pausing |
+
+- **Easee** uses the temporary limit of the [Easee integration](https://github.com/nordicopen/easee_hass),
+  which the charger drops when the cable comes out. A pause is a limit of 0 A.
+- **Other chargers** need a `number` entity for a temporary current limit
+  (`type: number`, `target: number.…`) and a mapped charging switch. Check with the maker that the
+  limit may be written often: some chargers store it in memory that wears out.
+- **While it is on, the car charges only from the surplus**, apart from the few minutes at the
+  minimum current and any plan you run. A car plugged in at night is paused after `stop_after_s`.
+- **A plan comes first.** While one is running, solar charging gives the maximum current back and waits.
+- **A meter that has not reported for five minutes counts as no surplus.**
+- **If Home Assistant stops, the charger keeps the last limit it was given.** Stop solar charging
+  first, or set the limit back in the charger's app.
+
+`sensor.hisingen_home_charging_solar_<charger>` shows what it is doing, with the surplus in watts
+and the current limit as attributes. This has not been tried on a real charger yet.
+
 ## Pair the charger
 
 Open **Settings → Home Charging**:
 
 1. Enter the Home Assistant address, for example `http://homeassistant.local:8123`.
    Include any reverse-proxy path, such as `https://ha.example.org/hass`. Remote addresses
-   without a scheme use HTTPS. Use HTTPS for remote access to protect your token.
+   without a scheme use HTTPS. Use HTTPS for remote access to protect your token. For an `http`
+   address you have to turn on **Send the token without encryption** before you can connect.
 2. Paste the long-lived access token. It is stored in the macOS Keychain, in its own item, and is
    never part of a settings export or a log.
 3. Choose **Connect and find chargers**. The app reads Home Assistant's version, entities and,
@@ -376,6 +435,20 @@ planner ends its override there rather than letting it run on to the charge limi
 after the cheap window. The next plan is a new window, judged against the prices still ahead.
 This is the honest limit of a menu-bar app: Hisingen cannot wake a Mac that is already asleep, so
 the planner only acts while the Mac is awake.
+
+**More rules for the window** are under the planner in **Settings → Electricity**:
+
+* **Ready By.** Charging finishes before this time each day. If no cheap window ends in time,
+  charging starts as late as it can and still be done, even above your household cap.
+* **Minimum charge.** Below this level the car charges at once, at any price. The rest waits.
+* **Split Charging.** Up to three separate cheap windows of at least an hour each, when that costs
+  less than one long window.
+
+The household cap under Demand Peaks also applies to automatic windows.
+
+**An Easee charger can keep nightly hours itself.** With Easee paired directly, open
+**Controls → Charger Schedule** and set a start, an end and the highest current. The schedule is
+stored on the charger. Hisingen leaves a different schedule made in the Easee app alone.
 
 **Keeping the Mac awake** is a separate opt-in toggle under **Settings → Automations**. It holds a
 system sleep assertion from the moment a planned window is known until that window ends, so the
@@ -593,11 +666,13 @@ For the other services, Hisingen contacts one only after you set it up:
 
 | Service | Host | What is sent |
 |---|---|---|
-| NexBlue, direct | `api.nexblue.com` | Your NexBlue account and password once, to sign in. After that the refresh token, with charger reads and commands |
-| Easee, direct | `api.easee.com` | Your Easee account and password to sign in, then charger reads and commands |
+| NexBlue, direct | `api.nexblue.com` | Your NexBlue account and password once, to sign in. After that the refresh token, with charger reads, commands and optional Equalizer readings |
+| Easee live updates | `streams.easee.com` | Access token and primary charger serial number |
+| Easee, direct | `api.easee.com` | Your Easee account and password once, to sign in. After that the refresh token, with charger reads, commands and optional Equalizer readings |
+| Easee live updates | `streams.easee.com` | Access token and primary charger serial number |
 | Zaptec, direct | `api.zaptec.com` | Your Zaptec account and password to sign in, then charger reads and commands |
 | Tibber | `api.tibber.com`, and its websocket stream when a Pulse is paired | Your Tibber token, and price and consumption requests for your home |
-| Perific | `api.enegic.com`, the service the Perific app uses | Your Perific account to sign in, then meter reads |
+| Perific | `api.enegic.com`, the service the Perific app uses | Your Perific account and password once, to sign in. After that the token, with meter reads |
 | Swedish spot prices | `www.elprisetjustnu.se` | A request for the price file of your zone and day, with no account |
 | Live grid carbon | `api.electricitymap.org` | Your Electricity Maps token and the zone name, such as `SE-SE3` |
 

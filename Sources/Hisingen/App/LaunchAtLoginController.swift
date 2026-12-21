@@ -46,12 +46,12 @@ final class LaunchAtLoginController {
             // the next launch from /Applications self-heals.
             do { try service.register() }
             catch {
-                logger.error("Launch-at-login register failed (status \(String(describing: status), privacy: .public)): \(DiagnosticRedaction.redact(String(describing: error)), privacy: .public)")
+                logger.error("Launch-at-login register failed (status \(String(describing: status), privacy: .public)): \(DiagnosticRedaction.describe(error), privacy: .public)")
             }
         case .unregister:
             do { try service.unregister() }
             catch {
-                logger.error("Launch-at-login unregister failed: \(DiagnosticRedaction.redact(String(describing: error)), privacy: .public)")
+                logger.error("Launch-at-login unregister failed: \(DiagnosticRedaction.describe(error), privacy: .public)")
             }
         case .promptForApproval:
             SMAppService.openSystemSettingsLoginItems()

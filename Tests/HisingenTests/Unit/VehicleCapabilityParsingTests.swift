@@ -563,7 +563,8 @@ struct VehicleCapabilityParsingTests {
         timerData.append(Protobuf.messageField(4, dailyTime(hour: 6, minute: 0)))  // stop 06:00
 
         var locationData = Data()
-        locationData.append(Protobuf.stringField(2, "Home Garage"))
+        locationData.append(Protobuf.stringField(2, "fixture-id"))
+        locationData.append(Protobuf.stringField(3, "Home Garage"))
         locationData.append(Protobuf.messageField(10, timerData))
 
         var payload = Data()
@@ -572,6 +573,7 @@ struct VehicleCapabilityParsingTests {
         let schedules = PolestarGRPC.parseChargeLocationSchedules(payload)
         #expect(schedules.count == 1)
         #expect(schedules.first?.locationName == "Home Garage")
+        #expect(PolestarGRPC.parseChargeLocations(payload).first?.chargeTimers == schedules)
         #expect(schedules.first?.startHour == 22)
         #expect(schedules.first?.endHour == 6)
         #expect(schedules.first?.isActive == true)

@@ -69,6 +69,9 @@ def check_links(path, text):
                 continue
             if target.startswith("<") and target.endswith(">"):
                 target = target[1:-1]
+            if target.startswith(("file://", "/")):
+                errors.append(f"{path}:{lineno}: absolute or file:// link -> {target}")
+                continue
             file_part = target.split("#", 1)[0]
             if not file_part:
                 continue

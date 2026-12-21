@@ -1,5 +1,6 @@
 import Foundation
 import OSLog
+import Security
 @testable import HisingenDomain
 @testable import HisingenSupport
 
@@ -38,7 +39,6 @@ private struct AccountCredentials: Codable {
     var portalAccountID: String?
     var portalClientID: String?
     var portalClientSecret: String?
-    var portalToken: String?
 }
 
 /// Multiple accounts per brand, with the active account's credentials occupying the fixed
@@ -55,6 +55,9 @@ final class AccountStore {
     private let keychain: KeychainStore
     private let defaults: UserDefaults
     private(set) var accounts: [StoredAccount] = []
+    /// True while a provider is still deleting the fixed slots it signed out of. A switch in that
+    /// window would restore an account into slots that are about to be deleted.
+    private(set) var isSigningOut = false
 
     private static let pendingDeletionKey = "pending_account_bundle_deletions_v1"
     static let accountsKey = "accounts_v1"
@@ -70,6 +73,7 @@ final class AccountStore {
         self.defaults = defaults
         loadOrMigrate()
         repairInterruptedSwitches()
+        retryPendingBundleDeletions()
     }
 
     // MARK: - Reads
@@ -98,11 +102,12 @@ final class AccountStore {
 
     // MARK: - Adding and switching
 
-    /// Captures the current active account, then makes a fresh empty account active so the
+    /// Captures the brand's current account, then makes a fresh empty account active so the
     /// existing sign-in form can fill it. The previous account keeps its record and secrets.
     @discardableResult
     func addAccount(brand: VehicleBrand, label: String) throws -> StoredAccount {
-        try captureActiveAccountIfNeeded()
+        guard !isSigningOut else { throw AccountStoreError.signOutInProgress }
+        let previous = try captureActiveAccount(for: brand)
         let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
         let account = StoredAccount(
             id: UUID().uuidString,
@@ -119,9 +124,15 @@ final class AccountStore {
             volvoRestrictedScopesEnabled: true,
             createdAt: Date(),
             ownsLegacySlots: false)
+        do {
+            try clearCredentials(for: brand)
+        } catch {
+            restoreAfterFailedChange(previous)
+            throw error
+        }
         accounts.append(account)
         defaults.set(account.id, forKey: activeKey(for: brand))
-        try clearCredentials(for: brand)
+        preferences.activeBrand = brand
         apply(account)
         preferences.invalidateSessionCache()
         save()
@@ -130,8 +141,10 @@ final class AccountStore {
 
     /// Switches the active account. The current account's secrets are exported first; the
     /// target's bundle then replaces the fixed slots, so every existing provider path reads the
-    /// newly selected account without knowing accounts exist.
+    /// newly selected account without knowing accounts exist. A switch that fails puts the
+    /// previous account back, so one account's identity never runs on another's credentials.
     func switchTo(accountID: String) throws {
+        guard !isSigningOut else { throw AccountStoreError.signOutInProgress }
         guard let target = account(id: accountID) else {
             throw AccountStoreError.unknownAccount
         }
@@ -139,94 +152,137 @@ final class AccountStore {
             // The account already owns this brand's slots; only the active brand moves.
             preferences.activeBrand = target.brand
             apply(target)
+            if defaults.string(forKey: Self.switchMarkerKey) == target.id {
+                preferences.clearExplicitSignOut(for: target.brand)
+            }
             try restoreIfSlotsAreEmpty(for: target)
             preferences.invalidateSessionCache()
             save()
             return
         }
-        try captureActiveAccountIfNeeded()
-        // The brand being switched may not be the active brand. Its current account's
-        // credentials still occupy that brand's slots, so capture them before replacing them.
-        if let current = activeAccount(for: target.brand) {
-            try captureCredentials(into: current.id, brand: target.brand)
+        // The brand being switched may not be the active brand, so capture by the target's brand:
+        // those are the slots about to be replaced.
+        let previous = try captureActiveAccount(for: target.brand)
+        do {
+            try activate(target)
+        } catch {
+            if let previous { defaults.set(previous.id, forKey: activeKey(for: target.brand)) }
+            restoreAfterFailedChange(previous)
+            throw error
         }
-        // `restoreCredentials` clears the brand's slots itself, right before it writes the
-        // target's bundle. Clearing earlier would leave a longer stretch with empty slots.
-        defaults.set(target.id, forKey: Self.switchMarkerKey)
-        defaults.set(target.id, forKey: activeKey(for: target.brand))
         preferences.activeBrand = target.brand
         apply(target)
-        try restoreCredentials(for: target)
-        defaults.removeObject(forKey: Self.switchMarkerKey)
         preferences.invalidateSessionCache()
         save()
     }
 
-    /// Called after an interactive sign-in (or a credential save) so the active account's
-    /// identity and secrets match what was just written.
-    func commitActiveAccount() {
-        let brand = preferences.activeBrand
-        do {
-            guard let active = activeAccount(for: brand) else {
-                // A fresh install signs in before any account record exists.
-                let created = recordFromCurrentState(brand: brand, label: "")
-                accounts.append(created)
-                defaults.set(created.id, forKey: activeKey(for: brand))
-                try captureCredentials(into: created.id, brand: brand)
-                save()
-                return
-            }
-            var updated = recordFromCurrentState(brand: brand, label: active.label)
-            updated.id = active.id
-            updated.createdAt = active.createdAt
-            updated.ownsLegacySlots = active.ownsLegacySlots
-            updated.label = resolvedLabel(brand: brand, fallback: active.label)
-            if let index = accounts.firstIndex(where: { $0.id == active.id }) {
-                accounts[index] = updated
-            }
-            try captureCredentials(into: active.id, brand: brand)
+    /// Called after an interactive sign-in (or a credential save) so the account's identity
+    /// matches what was just written. `brand` is the one that signed in, which is not yet the
+    /// active brand when a second brand is added.
+    func commitActiveAccount(for brand: VehicleBrand) {
+        guard let active = activeAccount(for: brand) else {
+            // A fresh install signs in before any account record exists.
+            let created = recordFromCurrentState(brand: brand, label: "")
+            accounts.append(created)
+            defaults.set(created.id, forKey: activeKey(for: brand))
             save()
-            preferences.invalidateSessionCache()
-        } catch {
-            logger.error("Capturing the active account failed: \(String(describing: error), privacy: .public)")
+            return
         }
+        refreshRecord(of: active)
+        if defaults.string(forKey: Self.switchMarkerKey) == active.id {
+            defaults.removeObject(forKey: Self.switchMarkerKey)
+        }
+        // The slots hold the only current copy of an active account's secrets. A copy exported by
+        // an earlier version or an earlier switch still holds tokens that have since rotated.
+        discardBundle(of: active.id)
+        save()
+        preferences.invalidateSessionCache()
     }
 
     // MARK: - Removing and erasing
 
+    /// Blocks account changes until `completeSignOut` runs.
+    func beginSignOut() { isSigningOut = true }
+
+    /// Finishes a sign-out once the provider has deleted its slots. Restoring the next account
+    /// any earlier would hand its credentials to that deletion.
+    /// Returns true when another account of the same brand took over the slots.
+    @discardableResult
+    func completeSignOut(removing accountID: String?) throws -> Bool {
+        isSigningOut = false
+        guard let accountID, let target = account(id: accountID) else { return false }
+        try removeAccount(id: accountID)
+        return activeAccount(for: target.brand) != nil
+    }
+
+    /// Removes one account. The active brand is left to the caller, which owns the live session;
+    /// another brand's slots already hold that brand's current account.
     func removeAccount(id: String) throws {
         guard let target = account(id: id) else { return }
-        try? keychain.deleteAccountCredentialBundle(accountID: id)
+        let wasActive = activeAccountID(for: target.brand) == id
+        discardBundle(of: id)
         if defaults.string(forKey: Self.switchMarkerKey) == id {
             defaults.removeObject(forKey: Self.switchMarkerKey)
         }
-        let wasActive = activeAccountID(for: target.brand) == id
         accounts.removeAll { $0.id == id }
+        guard wasActive else {
+            save()
+            return
+        }
         defaults.removeObject(forKey: activeKey(for: target.brand))
-
-        if wasActive {
-            if let replacement = accounts(for: target.brand).first {
-                defaults.set(replacement.id, forKey: activeKey(for: target.brand))
-                try clearCredentials(for: target.brand)
-                preferences.activeBrand = target.brand
-                apply(replacement)
-                try restoreCredentials(for: replacement)
-            } else {
-                try clearCredentials(for: target.brand)
-                if target.brand == .polestar { preferences.email = "" }
-                clearBrandDefaults(target.brand)
-                if preferences.activeBrand == target.brand,
-                   let otherBrand = VehicleBrand.allCases.first(where: { !accounts(for: $0).isEmpty }) {
-                    preferences.activeBrand = otherBrand
-                    if let replacement = accounts(for: otherBrand).first {
-                        apply(replacement)
-                        try restoreCredentials(for: replacement)
-                    }
-                }
-            }
+        defer {
+            save()
             preferences.invalidateSessionCache()
         }
-        save()
+        guard let replacement = accounts(for: target.brand).first else {
+            if target.brand == .polestar { preferences.email = "" }
+            clearBrandDefaults(target.brand)
+            try clearCredentials(for: target.brand)
+            return
+        }
+        let moved = Result { try activate(replacement) }
+        apply(replacement)
+        try moved.get()
+    }
+
+    /// Every refresh token this Mac holds, the inactive accounts' included. An unreadable item is
+    /// skipped: this only serves revocation, which is best effort.
+    func storedGrants() -> [StoredGrant] {
+        let active = Self.grants(
+            polestar: (try? keychain.readSessionToken()) ?? nil,
+            command: (try? keychain.readCommandSessionToken()) ?? nil,
+            volvo: (try? keychain.readVolvoSessionToken()) ?? nil,
+            clientID: preferences.volvoClientID,
+            secret: (try? keychain.readVolvoClientSecret()) ?? nil)
+        return accounts.reduce(into: active) { all, account in
+            for grant in exportedGrants(of: account.id) where !all.contains(grant) { all.append(grant) }
+        }
+    }
+
+    /// The refresh tokens in an inactive account's bundle.
+    func exportedGrants(of id: String) -> [StoredGrant] {
+        guard let account = account(id: id),
+              let data = (try? keychain.readAccountCredentialBundle(accountID: id)) ?? nil,
+              let bundle = try? JSONDecoder().decode(AccountCredentials.self, from: data) else { return [] }
+        return Self.grants(polestar: bundle.polestarSession, command: bundle.polestarCommandSession,
+                           volvo: bundle.volvoSession, clientID: account.volvoClientID,
+                           secret: bundle.volvoClientSecret)
+    }
+
+    private static func grants(polestar: String?, command: String?, volvo: String?,
+                               clientID: String, secret: String?) -> [StoredGrant] {
+        var grants: [StoredGrant] = []
+        if let polestar, !polestar.isEmpty {
+            grants.append(StoredGrant(client: .polestar(clientID: PolestarConfig.webClientID), token: polestar))
+        }
+        if let command, !command.isEmpty {
+            grants.append(StoredGrant(client: .polestar(clientID: PolestarConfig.commandClientID), token: command))
+        }
+        let secret = secret ?? BuiltinVolvoSecrets.clientSecret
+        if let volvo, !volvo.isEmpty, !clientID.isEmpty, !secret.isEmpty {
+            grants.append(StoredGrant(client: .volvo(clientID: clientID, clientSecret: secret), token: volvo))
+        }
+        return grants
     }
 
     /// A blocked Keychain deletion needs the bundle ID on the next erase, even after relaunch.
@@ -328,25 +384,97 @@ final class AccountStore {
             do {
                 try restoreIfSlotsAreEmpty(for: active)
             } catch {
-                logger.error("Restoring an interrupted account switch failed: \(String(describing: error), privacy: .public)")
+                logger.error("Restoring an interrupted account switch failed: \(DiagnosticRedaction.describe(error), privacy: .public)")
             }
         }
     }
 
     // MARK: - Credential movement
 
-    private func captureActiveAccountIfNeeded() throws {
-        let brand = preferences.activeBrand
-        guard let active = activeAccount(for: brand) else { return }
-        var updated = recordFromCurrentState(brand: brand, label: active.label)
+    /// Moves `target`'s bundle into its brand's slots. On success the sign-out flag goes: it
+    /// recorded a sign-out of the account that was active before, and it would keep this one from
+    /// resuming. The bundle goes too, because the slots are now the only copy that stays current.
+    private func activate(_ target: StoredAccount) throws {
+        defaults.set(target.id, forKey: Self.switchMarkerKey)
+        defaults.set(target.id, forKey: activeKey(for: target.brand))
+        try restoreCredentials(for: target)
+        defaults.removeObject(forKey: Self.switchMarkerKey)
+        preferences.clearExplicitSignOut(for: target.brand)
+        discardBundle(of: target.id)
+    }
+
+    /// Puts the captured account back after a change failed part-way. If that fails as well the
+    /// marker stays, and the next launch repairs it from the bundle.
+    private func restoreAfterFailedChange(_ previous: StoredAccount?) {
+        guard let previous else {
+            defaults.removeObject(forKey: Self.switchMarkerKey)
+            return
+        }
+        defaults.set(previous.id, forKey: Self.switchMarkerKey)
+        do {
+            try putBackCredentials(of: previous)
+            defaults.removeObject(forKey: Self.switchMarkerKey)
+        } catch {
+            logger.error("Restoring the previous account failed: \(String(describing: error), privacy: .private)")
+        }
+        preferences.invalidateSessionCache()
+    }
+
+    /// Deletes an exported bundle, or records it so the next launch or erase tries again.
+    private func discardBundle(of id: String) {
+        var pending = Set(defaults.stringArray(forKey: Self.pendingDeletionKey) ?? [])
+        do {
+            try keychain.deleteAccountCredentialBundle(accountID: id)
+            pending.remove(id)
+        } catch {
+            pending.insert(id)
+            logger.error("Deleting an account bundle failed: \(String(describing: error), privacy: .private)")
+        }
+        storePendingDeletions(pending)
+    }
+
+    private func storePendingDeletions(_ ids: Set<String>) {
+        if ids.isEmpty {
+            defaults.removeObject(forKey: Self.pendingDeletionKey)
+        } else {
+            defaults.set(ids.sorted(), forKey: Self.pendingDeletionKey)
+        }
+    }
+
+    private func retryPendingBundleDeletions() {
+        for id in defaults.stringArray(forKey: Self.pendingDeletionKey) ?? [] {
+            discardBundle(of: id)
+        }
+    }
+
+    /// Exports the account that occupies `brand`'s slots. A sign-in that never got a record is
+    /// given one here, because the caller is about to clear those slots.
+    private func captureActiveAccount(for brand: VehicleBrand) throws -> StoredAccount? {
+        if activeAccount(for: brand) == nil, hasLegacyAccountData(for: brand) {
+            let created = recordFromCurrentState(brand: brand, label: "")
+            accounts.append(created)
+            defaults.set(created.id, forKey: activeKey(for: brand))
+        }
+        guard let active = activeAccount(for: brand) else { return nil }
+        refreshRecord(of: active)
+        // After an interrupted switch the slots may be empty and the bundle is the good copy.
+        if defaults.string(forKey: Self.switchMarkerKey) != active.id {
+            try captureCredentials(into: active.id, brand: brand)
+        }
+        storePendingDeletions(Set(defaults.stringArray(forKey: Self.pendingDeletionKey) ?? [])
+            .subtracting([active.id]))
+        save()
+        return account(id: active.id)
+    }
+
+    private func refreshRecord(of active: StoredAccount) {
+        var updated = recordFromCurrentState(brand: active.brand, label: active.label)
         updated.id = active.id
         updated.createdAt = active.createdAt
         updated.ownsLegacySlots = active.ownsLegacySlots
         if let index = accounts.firstIndex(where: { $0.id == active.id }) {
             accounts[index] = updated
         }
-        try captureCredentials(into: active.id, brand: brand)
-        save()
     }
 
     private func captureCredentials(into accountID: String, brand: VehicleBrand) throws {
@@ -357,10 +485,13 @@ final class AccountStore {
             bundle.password = try keychain.readPassword()
             bundle.polestarSession = try keychain.readSessionToken()
             bundle.polestarCommandSession = try keychain.readCommandSessionToken()
-            bundle.portalAccountID = try keychain.readPolestarDataPortalAccountID()
-            bundle.portalClientID = try keychain.readPolestarDataPortalClientID()
-            bundle.portalClientSecret = try keychain.readPolestarDataPortalClientSecret()
-            bundle.portalToken = try keychain.readPolestarDataPortalToken()
+            do {
+                bundle.portalAccountID = try keychain.readPolestarDataPortalAccountID()
+                bundle.portalClientID = try keychain.readPolestarDataPortalClientID()
+                bundle.portalClientSecret = try keychain.readPolestarDataPortalClientSecret()
+            } catch KeychainError.status(errSecDecode) {
+                logger.error("The portal credentials are unreadable and do not move with the account")
+            }
         case .volvo:
             bundle.volvoClientSecret = try keychain.readVolvoClientSecret()
             bundle.volvoAPIKey = try keychain.readVolvoApiKey()
@@ -379,7 +510,38 @@ final class AccountStore {
             return
         }
         try clearCredentials(for: account.brand)
+        try write(bundle, brand: account.brand)
+    }
+
+    /// Restores the account a failed change interrupted. The Keychain may still refuse the very
+    /// deletion that failed, so this overwrites instead of insisting on empty slots. Only an item
+    /// the account never had must go, because it belongs to the other account.
+    private func putBackCredentials(of account: StoredAccount) throws {
+        guard let data = try keychain.readAccountCredentialBundle(accountID: account.id),
+              let bundle = try? JSONDecoder().decode(AccountCredentials.self, from: data) else {
+            throw AccountStoreError.unknownAccount
+        }
+        try? clearCredentials(for: account.brand)
+        try write(bundle, brand: account.brand)
+        func removeIfAbsent(_ value: String?, _ delete: () throws -> Void) throws {
+            if value?.isEmpty ?? true { try delete() }
+        }
         switch account.brand {
+        case .polestar:
+            try removeIfAbsent(bundle.email, keychain.deleteEmail)
+            try removeIfAbsent(bundle.password, keychain.deletePassword)
+            try removeIfAbsent(bundle.polestarSession, keychain.deleteSessionToken)
+            try removeIfAbsent(bundle.polestarCommandSession, keychain.deleteCommandSessionToken)
+            try removeIfAbsent(bundle.portalClientID, keychain.deletePolestarDataPortalCredentials)
+        case .volvo:
+            try removeIfAbsent(bundle.volvoClientSecret, keychain.deleteVolvoClientSecret)
+            try removeIfAbsent(bundle.volvoAPIKey, keychain.deleteVolvoApiKey)
+            try removeIfAbsent(bundle.volvoSession, keychain.deleteVolvoSessionToken)
+        }
+    }
+
+    private func write(_ bundle: AccountCredentials, brand: VehicleBrand) throws {
+        switch brand {
         case .polestar:
             try save(bundle.email, using: keychain.saveEmail)
             try save(bundle.password, using: keychain.savePassword)
@@ -391,7 +553,6 @@ final class AccountStore {
                     clientID: id,
                     clientSecret: bundle.portalClientSecret ?? "")
             }
-            try save(bundle.portalToken, using: keychain.savePolestarDataPortalToken)
         case .volvo:
             try save(bundle.volvoClientSecret, using: keychain.saveVolvoClientSecret)
             try save(bundle.volvoAPIKey, using: keychain.saveVolvoApiKey)
@@ -399,20 +560,22 @@ final class AccountStore {
         }
     }
 
+    /// Empties a brand's slots. Every item is attempted; the first failure is reported, because a
+    /// secret left behind would be used under the next account's name.
     private func clearCredentials(for brand: VehicleBrand) throws {
-        switch brand {
+        let deletions: [() throws -> Void] = switch brand {
         case .polestar:
-            try? keychain.deleteEmail()
-            try? keychain.deletePassword()
-            try? keychain.deleteSessionToken()
-            try? keychain.deleteCommandSessionToken()
-            try? keychain.deletePolestarDataPortalCredentials()
-            try? keychain.deletePolestarDataPortalToken()
+            [keychain.deleteEmail, keychain.deletePassword, keychain.deleteSessionToken,
+             keychain.deleteCommandSessionToken, keychain.deletePolestarDataPortalCredentials,
+             keychain.deletePolestarDataPortalToken]
         case .volvo:
-            try? keychain.deleteVolvoClientSecret()
-            try? keychain.deleteVolvoApiKey()
-            try? keychain.deleteVolvoSessionToken()
+            [keychain.deleteVolvoSessionToken, keychain.deleteVolvoClientSecret, keychain.deleteVolvoApiKey]
         }
+        var firstError: Error?
+        for delete in deletions {
+            do { try delete() } catch { firstError = firstError ?? error }
+        }
+        if let firstError { throw firstError }
     }
 
     private func save(_ value: String?, using write: (String) throws -> Void) throws {
@@ -455,7 +618,6 @@ final class AccountStore {
     }
 
     private func apply(_ account: StoredAccount) {
-        preferences.activeBrand = account.brand
         switch account.brand {
         case .polestar:
             preferences.email = account.email
@@ -507,4 +669,5 @@ struct CredentialEraseError: LocalizedError {
 
 enum AccountStoreError: Error, Equatable {
     case unknownAccount
+    case signOutInProgress
 }

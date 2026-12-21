@@ -30,14 +30,19 @@ enum DiagnosticRedaction {
     /// survives. `(?!…)` leaves an already-redacted value and the `Bearer` word of an
     /// `Authorization` header to the rules above.
     private static let delimiterSecretExpression = try? NSRegularExpression(
-        pattern: "(?i)([\"']?(?:bearer|token|authorization|client[_]?secret|code_verifier|code|password|api[_-]?key)[\"']?\\s*[=:]\\s*)(?!<redacted>|bearer\\s)(?:(\")[^\"]*(\")|(')[^']*(')|[^,;\\s\"'}\\]]+)")
-    /// `Authorization: Bearer eyJ…` – the canonical header form has a space after the
-    /// colon, which the no-space rule above never matches.
+        pattern: "(?i)([\"']?(?:bearer|token|authorization|client[_]?secret|code_verifier|code|password|api[_-]?key)[\"']?\\s*[=:]\\s*)(?!<redacted>|(?:bearer|basic|digest|negotiate|ntlm)\\s)(?:(\")[^\"]*(\")|(')[^']*(')|[^,;\\s\"'}\\]]+)")
+    /// `Authorization: Bearer eyJ…` / `Authorization: Basic …` – the canonical header form has a
+    /// space after the colon and a scheme token before the credential, which the no-space rule
+    /// above never matches in full.
     private static let authorizationBearerExpression = try? NSRegularExpression(
-        pattern: "(?i)(authorization\\s*:\\s*)bearer\\s+\\S+")
+        pattern: "(?i)(authorization\\s*:\\s*)(bearer|basic|digest|negotiate|ntlm)\\s+\\S+")
     /// A bare `Bearer <token>` run long enough to be a credential rather than a word.
     private static let bearerTokenExpression = try? NSRegularExpression(
         pattern: "(?i)\\b(bearer)\\s+[A-Za-z0-9._~-]{16,}")
+    /// A JSON Web Token with no label in front of it: two or three base64url parts, the first of
+    /// which always starts `eyJ` because it encodes `{"`.
+    private static let jwtExpression = try? NSRegularExpression(
+        pattern: "\\beyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}(?:\\.[A-Za-z0-9_-]*)?")
     /// Bare email addresses in log text (sign-in errors are known to echo them).
     private static let emailExpression = try? NSRegularExpression(
         pattern: "(?i)[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}")
@@ -72,8 +77,9 @@ enum DiagnosticRedaction {
     static func redactSecrets(_ value: String) -> String {
         var result = value
         // Specific rules first so the generic ones never rewrite their capture groups.
-        result = replacingMatches(in: result, expression: authorizationBearerExpression, replacement: "$1Bearer <redacted>")
+        result = replacingMatches(in: result, expression: authorizationBearerExpression, replacement: "$1$2 <redacted>")
         result = replacingMatches(in: result, expression: bearerTokenExpression, replacement: "$1 <redacted>")
+        result = replacingMatches(in: result, expression: jwtExpression, replacement: "<redacted>")
         result = replacingMatches(in: result, expression: uuidExpression, replacement: "<identifier>")
         result = replacingMatches(in: result, expression: emailExpression, replacement: "<redacted>")
         result = replacingMatches(in: result, expression: coordinatesExpression, replacement: "\"coordinates\": [<redacted>]")
@@ -82,6 +88,10 @@ enum DiagnosticRedaction {
         result = replacingMatches(in: result, expression: delimiterSecretExpression, replacement: "$1$2$4<redacted>$3$5")
         return result
     }
+
+    /// An error in a form that may be logged as public. A `URLError` carries the failing URL and a
+    /// decoding or server error can quote the answer, either of which may hold a secret.
+    static func describe(_ error: Error) -> String { redact(String(describing: error)) }
 
     static func replacingMatches(in value: String, expression: NSRegularExpression?, replacement: String) -> String {
         guard let expression else { return value }
@@ -148,6 +158,7 @@ enum DiagnosticLogExporter {
             "exportedAt": Format.iso8601.string(from: now),
             "appVersion": info?["CFBundleShortVersionString"] ?? "development",
             "appBuild": info?["CFBundleVersion"] ?? "-",
+            "credentialStorage": KeychainStore.usedLoginKeychainFallback ? "login keychain" : "default",
             "platform": "macOS \(os.majorVersion).\(os.minorVersion).\(os.patchVersion)",
             "hardwareModel": hardwareModel(),
             "locale": Locale.current.identifier,
@@ -352,7 +363,7 @@ enum DiagnosticLogExporter {
                 "lastFrameAt": metrics.lastFrameAt.map(formatter.string(from:)) as Any? ?? NSNull(),
                 "lastDisconnectedAt": metrics.lastDisconnectedAt.map(formatter.string(from:)) as Any? ?? NSNull(),
                 "lastConnectionDurationSeconds": metrics.lastConnectionDuration as Any? ?? NSNull(),
-                "lastDisconnectReason": metrics.lastDisconnectReason as Any? ?? NSNull(),
+                "lastDisconnectReason": (metrics.lastDisconnectReason.map { DiagnosticRedaction.redact($0) }) as Any? ?? NSNull(),
                 "circuitOpenUntil": metrics.circuitOpenUntil.map(formatter.string(from:)) as Any? ?? NSNull(),
             ] as [String: Any],
             "refreshAttempts": snapshot.refreshAttempts,

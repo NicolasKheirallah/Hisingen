@@ -304,13 +304,16 @@ final class AccountConnectionModel: ObservableObject {
                 || keychain.hasStoredPolestarSession
                 || keychain.hasStoredPolestarPassword
             guard hadCredentials else { return nil }
-            do {
-                try keychain.deletePassword()
-            } catch { /* absent is fine */ }
-            do { try keychain.deleteSessionToken() } catch { return PolestarSaveOutcome(saved: false, keychainError: L10n.text("Couldn't remove credentials from the Keychain. Please try again."), effect: nil) }
-            do { try keychain.deleteCommandSessionToken() } catch { /* absent is fine */ }
-            try? keychain.deleteEmail()
+            // Deleting an item that is not there succeeds, so any error means a secret stayed.
+            var removed = true
+            for delete in [keychain.deletePassword, keychain.deleteSessionToken,
+                           keychain.deleteCommandSessionToken, keychain.deleteEmail] {
+                do { try delete() } catch { removed = false }
+            }
             keychain.invalidateMemoryCache()
+            guard removed else {
+                return PolestarSaveOutcome(saved: false, keychainError: CredentialEraseError().localizedDescription, effect: nil)
+            }
             preferences.polestarConnectionMode = mode
             preferences.email = ""
             // Only persist a VIN that validates; never store garbage from the delete form.
@@ -370,7 +373,7 @@ final class AccountConnectionModel: ObservableObject {
             guard hadCustom else { return nil }
             do {
                 try keychain.deletePolestarDataPortalCredentials()
-                try? keychain.deletePolestarDataPortalToken()
+                try keychain.deletePolestarDataPortalToken()
                 keychain.invalidateMemoryCache()
             } catch {
                 return PolestarSaveOutcome(saved: false, keychainError: L10n.text("Couldn't remove credentials from the Keychain. Please try again."), effect: nil)

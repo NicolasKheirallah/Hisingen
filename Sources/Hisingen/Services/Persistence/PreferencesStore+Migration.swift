@@ -3,7 +3,22 @@ import OSLog
 import SwiftUI
 
 extension PreferencesStore {
-    func migrateLegacyPassword() { guard let legacy = d.string(forKey: "polestar_password"), !legacy.isEmpty else { return }; do { if try keychain.readPassword() == nil { try keychain.savePassword(legacy) }; d.removeObject(forKey: "polestar_password") } catch { logger.error("Legacy Polestar password migration to Keychain failed: \(String(describing: error), privacy: .public)") } }
+    func migrateLegacyPassword() { guard let legacy = d.string(forKey: "polestar_password"), !legacy.isEmpty else { return }; do { if try keychain.readPassword() == nil { try keychain.savePassword(legacy) }; d.removeObject(forKey: "polestar_password") } catch { logger.error("Legacy Polestar password migration to Keychain failed: \(DiagnosticRedaction.describe(error), privacy: .public)") } }
+
+    /// Earlier versions kept the Polestar portal's access token in the Keychain and nothing has read
+    /// it since. Removed once, off the main thread; a failed deletion is tried again next launch.
+    @discardableResult
+    func removeUnusedPortalToken() -> Task<Void, Never>? {
+        let key = "removed_unused_portal_token_v1"
+        guard !d.bool(forKey: key) else { return nil }
+        let keychain = keychain
+        return Task {
+            let removed = await Task.detached(priority: .utility) {
+                (try? keychain.deletePolestarDataPortalToken()) != nil
+            }.value
+            if removed { d.set(true, forKey: key) }
+        }
+    }
 
     /// One-time carry-over of stored preferences from a previous bundle identifier.
     /// `UserDefaults.standard` is keyed on `CFBundleIdentifier`, so without this the feature

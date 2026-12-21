@@ -73,6 +73,12 @@ def write_owner(lane, token, session, command, child=""):
     temporary.replace(lane / "owner")
 
 
+def child_environment():
+    # MSBuild nodes and the C# compiler server outlive `dotnet test` and inherit the lock, which
+    # would keep the lane busy for minutes after the command ended.
+    return {"MSBUILDDISABLENODEREUSE": "1", "UseSharedCompilation": "false", **os.environ}
+
+
 def run_claimed(lane, guard, session, command):
     token = uuid.uuid4().hex
     child = None
@@ -90,7 +96,7 @@ def run_claimed(lane, guard, session, command):
         write_owner(lane, token, session, command)
         # If the wrapper dies during startup, the build still holds the lock.
         try:
-            child = subprocess.Popen(command, pass_fds=(guard.fileno(),))
+            child = subprocess.Popen(command, pass_fds=(guard.fileno(),), env=child_environment())
         except (FileNotFoundError, PermissionError) as error:
             print(f"build lane: {error}", file=sys.stderr)
             return 127 if isinstance(error, FileNotFoundError) else 126

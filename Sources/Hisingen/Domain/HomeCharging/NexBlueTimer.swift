@@ -19,12 +19,12 @@ enum NexBlueTimerError: LocalizedError, Equatable {
 }
 
 struct NexBlueScheduleItem: Codable, Equatable, Sendable {
-    let startHour: Int
-    let startMinute: Int
-    let stopHour: Int
-    let stopMinute: Int
+    var startHour: Int
+    var startMinute: Int
+    var stopHour: Int
+    var stopMinute: Int
     let repeatDays: [Int]
-    let enabled: Bool
+    var enabled: Bool
     let scheduleCurrentLimit: Int?
 
     init(window: DateInterval, timeZone: TimeZone) {
@@ -43,7 +43,7 @@ struct NexBlueScheduleItem: Codable, Equatable, Sendable {
         startHour == item.startHour && startMinute == item.startMinute &&
             stopHour == item.stopHour && stopMinute == item.stopMinute &&
             repeatDays == item.repeatDays && enabled == item.enabled &&
-            (item.scheduleCurrentLimit == nil || item.scheduleCurrentLimit == 32)
+            (item.scheduleCurrentLimit ?? 32) == (scheduleCurrentLimit ?? 32)
     }
 }
 

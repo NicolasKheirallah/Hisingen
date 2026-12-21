@@ -102,7 +102,7 @@ struct LogSearchControl: View {
         Button {
             showLogSearch = true
         } label: {
-            Image(systemName: "magnifyingglass")
+            HeaderIcon(symbol: "magnifyingglass")
         }
         .buttonStyle(.pressable)
         .help(L10n.text("Search Log"))

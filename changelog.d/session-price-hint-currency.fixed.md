@@ -1,0 +1,1 @@
+- **Cheaper-charging hints return in Norway and Denmark.** A session saved in `kr` now matches the NOK or DKK prices Tibber reports for the same home.

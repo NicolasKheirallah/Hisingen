@@ -45,11 +45,7 @@ struct ChargingPlannerCard: View {
     private var zone: ElspotZone { preferences.electricityPriceZone }
 
     private var demandCapKw: Double? {
-        guard preferences.marketCountry == .sweden, let homeCharging, homeCharging.shouldShow(for: state),
-              let pairing = homeCharging.chargingPairing(for: state), pairing.isAtPairedLocation(state.chargeLocationPresence),
-              state.hasFreshReading(.location, now: .now) else { return nil }
-        let cap = preferences.demandPlanCapKw
-        return cap > 0 ? cap : nil
+        homeCharging?.plannerCapKw(for: state)
     }
 
     private var demandTaskID: String? {
@@ -472,12 +468,19 @@ struct ChargingPlannerCard: View {
         )
     }
 
-    private var plan: ChargingPlan? {
-        ChargingPlanner.cheapestWindow(
+    private var plan: ChargingPlan? { smartPlan?.plan }
+
+    private var smartPlan: SmartChargingPlan? {
+        let now = Date()
+        return ChargingPlanner.smartPlan(
             prices: priceSeries,
-            now: Date(),
+            now: now,
             energyKwh: neededEnergyKwh,
+            minimumEnergyKwh: preferences.plannerMinimumEnergyKwh(
+                for: state, capacityKwh: state.configuredCapacityReference(
+                    specification: preferences.vehicleSpecificationOverride(for: state.identity.vin)).kwh),
             chargerPowerKw: plannerPowerKw,
+            rules: preferences.chargingPlanRules(now: now),
             granularity: basis.granularity,
             canSchedule: { window in
                 guard let cap = demandCapKw else { return true }
@@ -535,7 +538,8 @@ struct ChargingPlannerCard: View {
               let target = state.energy.targetPercentage else { return nil }
 
         let now = Date()
-        guard let plan = self.plan else { return nil }
+        guard let smart = smartPlan else { return nil }
+        let plan = smart.plan
 
         let calendar = resolved?.calendar ?? ElectricityPriceService.stockholmCalendar
         let startDay = calendar.startOfDay(for: plan.start)
@@ -549,16 +553,25 @@ struct ChargingPlannerCard: View {
         } else {
             dayLabel = Format.shortDate(date: plan.start)
         }
-        let timeRange = "\(Format.shortTime(date: plan.start, timeZone: calendar.timeZone))–\(Format.shortTime(date: plan.end, timeZone: calendar.timeZone))"
+        let timeRange = plan.chargingWindows.map {
+            "\(Format.shortTime(date: $0.start, timeZone: calendar.timeZone))–\(Format.shortTime(date: $0.end, timeZone: calendar.timeZone))"
+        }.joined(separator: ", ")
 
         let minutes = Int((plan.hours * 60).rounded())
+        let level = smart.reason == .minimumCharge ? min(target, preferences.plannerMinimumPercentage) : target
         let detailLine = minutes % 60 == 0
-            ? L10n.format("Charge %@ over %d h to reach %d%%", Format.energyKwh(plan.energyKwh), minutes / 60, target)
-            : L10n.format("Charge %@ over %@ to reach %d%%", Format.energyKwh(plan.energyKwh), durationText(plan.hours), target)
+            ? L10n.format("Charge %@ over %d h to reach %d%%", Format.energyKwh(plan.energyKwh), minutes / 60, level)
+            : L10n.format("Charge %@ over %@ to reach %d%%", Format.energyKwh(plan.energyKwh), durationText(plan.hours), level)
 
-        let savingsLine = plan.savings > 0.5
-            ? L10n.format("Saves %@", Format.currency(plan.savings, symbol: resolvedCurrencySymbol))
-            : L10n.text("Charging now is cheapest")
+        let savingsLine: String
+        switch smart.reason {
+        case .minimumCharge: savingsLine = L10n.text("Charges to your minimum first, then waits for a cheap window")
+        case .readyBy: savingsLine = L10n.text("Timed for your ready-by time, because no cheaper window finishes before it")
+        case .cheapest:
+            savingsLine = plan.savings > 0.5
+                ? L10n.format("Saves %@", Format.currency(plan.savings, symbol: resolvedCurrencySymbol))
+                : L10n.text("Charging now is cheapest")
+        }
 
         return PlannerModel(
             timeRange: timeRange,

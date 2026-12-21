@@ -817,16 +817,7 @@ public sealed class PolestarHttpTransport : IPolestarTransport, IDisposable
             candidate = "https:" + candidate;
         }
 
-        Uri uri;
-        if (Uri.TryCreate(candidate, UriKind.Absolute, out var absolute))
-        {
-            uri = absolute;
-        }
-        else if (Uri.TryCreate(baseUri ?? options.OidcProvider, candidate, out var relative))
-        {
-            uri = relative;
-        }
-        else
+        if (!Uri.TryCreate(baseUri ?? options.OidcProvider, candidate, out var uri))
         {
             return false;
         }

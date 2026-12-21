@@ -301,9 +301,7 @@ struct VehicleChargingCard: View {
     /// DC fast-charge battery conditioning tracker. The provider passes the raw status token
     /// through (`MANUAL_PRECONDITIONING_STATUS_ON`, `_PRECONDITIONING_FINISHED`), so only the
     /// final token is matched — "preconditioning" itself contains "ON", and a whole-string
-    /// substring test would read every state as active. States that are neither active nor
-    /// finished (off, cancelled, unknown) omit the row entirely: it is a tracker, not a dump of
-    /// every enum value the car can send.
+    /// substring test would read every state as active.
     private func preconditioningRow(_ diagnostics: BatteryDiagnostics) -> KVRow? {
         guard let rawStatus = diagnostics.batteryPreconditioningStatus?
             .uppercased() else { return nil }
@@ -314,7 +312,12 @@ struct VehicleChargingCard: View {
             return KVRow(L10n.text("Battery Conditioning"), L10n.text("Finished"), symbol: "heat.waves",
                          info: L10n.text("High-voltage battery warming ahead of DC fast charging."))
         }
-        guard activeTokens.contains(token) else { return nil }
+        guard activeTokens.contains(token) else {
+            guard let reason = diagnostics.batteryPreconditioningUnavailableReason?
+                .trimmingCharacters(in: .whitespacesAndNewlines), !reason.isEmpty else { return nil }
+            return KVRow(L10n.text("Battery Conditioning"), L10n.text("Unavailable"), symbol: "heat.waves",
+                         info: reason.replacingOccurrences(of: "_", with: " "))
+        }
         var value = L10n.text("Active")
         // Countdown only while the reported end is still ahead; a stale timestamp renders as a
         // bare "Active" rather than a negative or zero remainder.
@@ -322,8 +325,11 @@ struct VehicleChargingCard: View {
             let minutes = max(1, Int((endsAt.timeIntervalSinceNow / 60).rounded()))
             value += " · " + Format.shortDuration(minutes: minutes)
         }
-        return KVRow(L10n.text("Battery Conditioning"), value, symbol: "heat.waves", valueWarning: true,
-                     info: L10n.text("High-voltage battery warming ahead of DC fast charging."))
+        var info = L10n.text("High-voltage battery warming ahead of DC fast charging.")
+        if let started = diagnostics.batteryPreconditioningStartedAt {
+            info += " " + L10n.text("Started") + " " + Format.dateTimeFormatter.string(from: started)
+        }
+        return KVRow(L10n.text("Battery Conditioning"), value, symbol: "heat.waves", valueWarning: true, info: info)
     }
 
     /// Charging-setting source tokens to a reader label, from the verified vocabulary

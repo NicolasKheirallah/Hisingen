@@ -167,7 +167,8 @@ class SessionRecorder:
         run.last_rise = end
         if end - start > COARSE_GAP:
             run.coarse = True
-        run.add(start, end, delta)
+        if not run.coarse:
+            run.add(start, end, delta)
 
     def tick(self, now: datetime, status: str | None) -> dict[str, Any] | None:
         """Finish a session that has been quiet long enough that it is over."""

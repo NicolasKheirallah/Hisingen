@@ -21,7 +21,7 @@ final class URLSessionPolestarGRPCTransport: PolestarGRPCTransport {
             let configuration = URLSessionConfiguration.ephemeral
             configuration.timeoutIntervalForRequest = 20 * 60
             configuration.timeoutIntervalForResource = 24 * 60 * 60
-            self.liveSession = URLSession(configuration: configuration)
+            self.liveSession = URLSession(configuration: configuration, delegate: CredentialRedirectGuard(), delegateQueue: nil)
         }
     }
 

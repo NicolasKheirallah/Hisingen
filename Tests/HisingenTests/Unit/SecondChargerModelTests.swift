@@ -38,6 +38,31 @@ struct SecondChargerModelTests {
                 wait: { _ in try await Task.sleep(for: .seconds(3_600)) }, observesWake: false))
     }
 
+    // MARK: - Sleep and wake
+
+    @Test("The charger without the live connection is read again after the Mac wakes")
+    func secondaryPollingResumesAfterSleep() async throws {
+        let garage = pairing(chargerID: "nexblue-1", name: "Garage", locationID: "home-loc")
+        let carport = pairing(chargerID: "nexblue-2", name: "Carport", locationID: "work-loc")
+        let scoped = try configuredStore("SecondChargerModelWake", pairings: [garage, carport])
+        let transport = MockHomeAssistantTransport()
+        transport.route({ $0.httpMethod == "GET" }) { _ in .json("{\"message\":\"Entity not found.\"}", status: 404) }
+        func carportReads() -> Int {
+            transport.requests.filter { $0.url?.path.contains("nexblue-2") == true }.count
+        }
+        let model = model(scoped, transport: transport)
+        model.start()
+        await eventually { carportReads() > 0 }
+        let beforeSleep = carportReads()
+        try #require(beforeSleep > 0)
+
+        model.suspendForSleep()
+        model.refreshNow()
+        await eventually { carportReads() > beforeSleep }
+        #expect(carportReads() > beforeSleep)
+        model.stop()
+    }
+
     // MARK: - Listing and selection
 
     @Test

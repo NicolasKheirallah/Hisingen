@@ -30,7 +30,7 @@ You can also download the signed DMG and drag Hisingen into Applications. Open t
 
 Hisingen also has a native WinUI 3 app for Windows 11 (build 22000 or later), x64 and ARM64. It
 uses the same local history, provider and command contracts as the Mac app. Build it from source
-with the .NET 10 SDK:
+with the .NET 11 SDK (`11.0.100`, pinned in `Windows/global.json`, targeting .NET 10):
 
 ```powershell
 cd Windows

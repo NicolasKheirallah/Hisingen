@@ -67,7 +67,7 @@ if (mode === '--retention') {
     'High-volume sample retention',
     'Erase local history on sign out',
     'Prune Samples Older Than %d Days',
-    'Keeps samples %d days. Charging and health summaries are kept %d days.',
+    'Keeps samples %d days and charging sessions %d days. Monthly totals stay until you erase the vehicle.',
     'Charging samples and telemetry older than %d days will be permanently removed. Summary sessions are kept.',
     'Off by default. Signing out keeps charging, trip and health history on this Mac; turn on to remove it with the session.',
   ];

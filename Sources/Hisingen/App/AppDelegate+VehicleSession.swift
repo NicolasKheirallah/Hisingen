@@ -26,6 +26,7 @@ extension AppDelegate: VehicleSessionControllerContext {
         // that can turn into an arrival or a departure.
         Task { @MainActor [weak self] in
             await self?.locationTriggers.vehicleStateDidUpdate(state)
+            await self?.conditionTriggers.vehicleStateDidUpdate(state)
         }
         if !state.commandState.hasAwaitingTelemetryConfirmation {
             fleetStore.retain(state)

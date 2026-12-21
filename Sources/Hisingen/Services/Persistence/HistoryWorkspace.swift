@@ -50,6 +50,7 @@ final class HistoryWorkspace {
         var capacityKwh: Double
         var hasElectricRange: Bool
         var hasCombustionEngine: Bool
+        var ratePolicy: ElectricityRatePolicy = .fixed
     }
 
     /// A period change can reuse the lifetime series supplied by the caller.
@@ -62,7 +63,8 @@ final class HistoryWorkspace {
                 tripLimit: query.tripCap, chargingCapacity: query.capacityKwh
             )
             let lifetime = loadLifetime && !Task.isCancelled
-                ? database.history.lifetime(vin: query.vin, hasCombustionEngine: query.hasCombustionEngine)
+                ? database.history.lifetime(vin: query.vin, hasCombustionEngine: query.hasCombustionEngine,
+                                            ratePolicy: query.ratePolicy)
                 : existing
             return HistoryDashboardLoadResult(
                 dashboard: dashboard,
@@ -189,6 +191,47 @@ final class HistoryWorkspace {
     @discardableResult
     func setTripPurpose(_ purpose: TripPurpose?, tripID: String, vin: String) -> Bool {
         database.history.setTripPurpose(purpose, tripID: tripID, vin: vin)
+    }
+
+    // MARK: - Logged trips and the mileage log
+
+    @discardableResult
+    func saveLoggedTrip(_ trip: LoggedTrip, details: TripDetails, purpose: TripPurpose?) -> Bool {
+        database.history.saveLoggedTrip(trip, details: details, purpose: purpose)
+    }
+
+    func loggedTrip(id: String, vin: String) -> LoggedTrip? {
+        database.history.loggedTrips(for: vin).first { $0.id == id }
+    }
+
+    @discardableResult
+    func deleteLoggedTrip(id: String, vin: String) -> Bool {
+        database.history.deleteLoggedTrip(id: id, vin: vin)
+    }
+
+    func tripDetails(vin: String) -> [String: TripDetails] {
+        database.history.tripDetails(for: vin)
+    }
+
+    @discardableResult
+    func setTripDetails(_ details: TripDetails, tripID: String, vin: String) -> Bool {
+        database.history.setTripDetails(details, tripID: tripID, vin: vin)
+    }
+
+    /// How many journeys were new, or `nil` when nothing could be written.
+    func importJourneys(_ journeys: [JourneyLogImport.Journey]) async -> Int? {
+        let database = database
+        return await detached { database.history.importJourneys(journeys) }
+    }
+
+    func mileageLog(vin: String, trips: [TripHistoryEntry]) async -> MileageLogExport {
+        let database = database
+        let rate = preferences.mileageRatePerKm
+        let currency = preferences.currencySymbol
+        return await detached {
+            MileageLogExport(lines: database.history.mileageLines(vin: vin, trips: trips),
+                             ratePerKm: rate, currency: currency)
+        }
     }
 
     // MARK: - Exports

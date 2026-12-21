@@ -120,7 +120,7 @@ extension PolestarAPI {
                 )
             } catch {
                 if Self.isRequestLevelFailure(error) { throw error }
-                self.logger.warning("Polestar vehicle telematics degraded (provider-specific): \(DiagnosticRedaction.redact(String(describing: error)), privacy: .public)")
+                self.logger.warning("Polestar vehicle telematics degraded (provider-specific): \(DiagnosticRedaction.describe(error), privacy: .public)")
                 return nil
             }
         }()

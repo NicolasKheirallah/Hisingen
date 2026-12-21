@@ -24,10 +24,10 @@ struct PolestarHTTP2Transport: PolestarGRPCTransport {
         }
     }
 
-    private struct CallbackError: Error {
+    fileprivate struct CallbackError: Error {
         let underlying: any Error
     }
-    private struct Stopped: Error {}
+    fileprivate struct Stopped: Error {}
 
     func execute(
         for request: URLRequest, live: Bool,
@@ -144,6 +144,7 @@ actor PolestarConnectionPool {
         let run: Task<Void, Never>
         var inFlight = 0
         var lastUsed: ContinuousClock.Instant
+        var idleTask: Task<Void, Never>?
     }
 
     static let shared = PolestarConnectionPool()
@@ -167,7 +168,11 @@ actor PolestarConnectionPool {
             try await body(client)
             release(key, id: id, failed: false)
         } catch {
-            release(key, id: id, failed: true)
+            // `Stopped` (normal `.firstSnapshot` completion) and `CallbackError` (caller-side
+            // error after healthy HTTP/2 delivery) do not taint the underlying HTTP/2 connection.
+            let transportFailed = !(error is PolestarHTTP2Transport.Stopped)
+                && !(error is PolestarHTTP2Transport.CallbackError)
+            release(key, id: id, failed: transportFailed)
             throw error
         }
     }
@@ -178,6 +183,8 @@ actor PolestarConnectionPool {
 
     private func lease(_ key: Key) throws -> (UInt64, GRPCClient<HTTP2ClientTransport.Posix>) {
         if var entry = entries[key] {
+            entry.idleTask?.cancel()
+            entry.idleTask = nil
             entry.inFlight += 1
             entry.lastUsed = .now
             entries[key] = entry
@@ -211,11 +218,15 @@ actor PolestarConnectionPool {
     }
 
     private func scheduleIdleCheck(_ key: Key, id: UInt64) {
+        guard var entry = entries[key], entry.id == id else { return }
+        entry.idleTask?.cancel()
         let timeout = idleTimeout
-        Task { [weak self] in
+        entry.idleTask = Task { [weak self] in
             try? await Task.sleep(for: timeout)
+            guard !Task.isCancelled else { return }
             await self?.dropIfIdle(key, id: id)
         }
+        entries[key] = entry
     }
 
     private func dropIfIdle(_ key: Key, id: UInt64) {
@@ -233,6 +244,7 @@ actor PolestarConnectionPool {
 
     private func drop(_ key: Key) {
         guard let entry = entries.removeValue(forKey: key) else { return }
+        entry.idleTask?.cancel()
         entry.client.beginGracefulShutdown()
     }
 }

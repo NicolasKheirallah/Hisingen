@@ -1,6 +1,13 @@
 import Foundation
+@testable import HisingenSupport
 
 extension VehicleDatabase {
+    private static let clearLoggedTripPositions = """
+        UPDATE logged_trips SET start_latitude = NULL, start_longitude = NULL,
+                                end_latitude = NULL, end_longitude = NULL
+        """
+    private static let clearTripPlaces = "UPDATE trip_details SET start_place = '', end_place = ''"
+
     func clearStoredLocationsOrThrow(for vin: String) throws {
         try db.withTransaction {
             try db.query(sql: "UPDATE telemetry_logs SET latitude = NULL, longitude = NULL WHERE vin = ?;") { stmt in
@@ -11,6 +18,12 @@ extension VehicleDatabase {
                 try stmt.bindText(vin, at: 1)
                 try stmt.executeUpdate()
             } process: { _ in }
+            for sql in [Self.clearLoggedTripPositions, Self.clearTripPlaces] {
+                try db.query(sql: sql + " WHERE vin = ?;") { stmt in
+                    try stmt.bindText(vin.normalizedVIN, at: 1)
+                    try stmt.executeUpdate()
+                } process: { _ in }
+            }
         }
         try vacuumOrThrow()
     }
@@ -21,6 +34,8 @@ extension VehicleDatabase {
         try db.withTransaction {
             try db.execute(sql: "UPDATE telemetry_logs SET latitude = NULL, longitude = NULL;")
             try db.execute(sql: "UPDATE charging_sessions SET location_name = NULL;")
+            try db.execute(sql: Self.clearLoggedTripPositions + ";")
+            try db.execute(sql: Self.clearTripPlaces + ";")
         }
         try vacuumOrThrow()
     }
@@ -40,6 +55,8 @@ extension VehicleDatabase {
             "DELETE FROM battery_health_history WHERE vin = ?;",
             "DELETE FROM telemetry_logs WHERE vin = ?;",
             "DELETE FROM trip_tags WHERE vin = ?;",
+            "DELETE FROM logged_trips WHERE vin = ?;",
+            "DELETE FROM trip_details WHERE vin = ?;",
             "DELETE FROM charging_samples WHERE vin = ?;",
             "DELETE FROM remote_commands_log WHERE vin = ?;",
             "DELETE FROM connectivity_history WHERE vin = ?;",
@@ -51,7 +68,9 @@ extension VehicleDatabase {
             "DELETE FROM maintenance_entries WHERE vin = ?;",
             "DELETE FROM vehicle_ownership WHERE vin = ?;",
             "DELETE FROM vehicle_metric_log WHERE vin = ?;",
-            "DELETE FROM vehicle_images WHERE vin = ?;"
+            "DELETE FROM vehicle_images WHERE vin = ?;",
+            "DELETE FROM monthly_vehicle_rollups WHERE vin = ?;",
+            "DELETE FROM monthly_odometer_anchors WHERE vin = ?;"
         ]
         try db.withTransaction {
             for sql in statements {
@@ -79,6 +98,8 @@ extension VehicleDatabase {
             DELETE FROM battery_health_history;
             DELETE FROM telemetry_logs;
             DELETE FROM trip_tags;
+            DELETE FROM logged_trips;
+            DELETE FROM trip_details;
             DELETE FROM remote_commands_log;
             DELETE FROM air_quality_history;
             DELETE FROM tyre_pressure_history;
@@ -90,6 +111,8 @@ extension VehicleDatabase {
             DELETE FROM vehicle_ownership;
             DELETE FROM vehicle_metric_log;
             DELETE FROM vehicle_images;
+            DELETE FROM monthly_vehicle_rollups;
+            DELETE FROM monthly_odometer_anchors;
             """)
             try removeRecoveryCopies()
         }

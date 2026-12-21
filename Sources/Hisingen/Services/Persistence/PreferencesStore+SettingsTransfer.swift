@@ -14,12 +14,13 @@ extension PreferencesStore {
     /// Keychain material, and session/cache state. The exported property list is suitable
     /// for moving presentation and alert preferences between Macs without leaking identity.
     private static func isTransferableSettingsKey(_ key: String) -> Bool {
+        let folded = key.lowercased()
         let forbiddenFragments = ["email", "password", "secret", "api_key", "session", "token", "vin", "nickname"]
-        guard !forbiddenFragments.contains(where: key.contains) else { return false }
+        guard !forbiddenFragments.contains(where: folded.contains) else { return false }
         let exact: Set<String> = [
             "charging_stat_order", "floating_charging_panel",
             "privacy_redaction_enabled", "statusbar_display_option", "panel_size",
-            "content_density", "custom_panel_size_enabled", "custom_panel_width",
+            "content_density", textSizeKey, "custom_panel_size_enabled", "custom_panel_width",
             "custom_panel_height", "wide_card_layout", "panel_close_behavior",
             "car_render_angle", "vehicle_model_badge_position", "registration_badge_position",
             "now_readings_position", "now_first_reading", "now_quick_controls", "compact_now_summary", "now_limit_step", "custom_themes_v1",

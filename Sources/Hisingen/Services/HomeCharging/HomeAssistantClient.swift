@@ -68,7 +68,7 @@ struct URLSessionHomeAssistantTransport: HomeAssistantTransport {
         configuration.timeoutIntervalForResource = 45
         configuration.waitsForConnectivity = false
         configuration.urlCache = nil
-        session = URLSession(configuration: configuration)
+        session = URLSession(configuration: configuration, delegate: CredentialRedirectGuard(), delegateQueue: nil)
     }
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {

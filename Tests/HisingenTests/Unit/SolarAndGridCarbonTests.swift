@@ -98,7 +98,7 @@ struct SolarAndGridCarbonTests {
         #expect(scoped.store.hasElectricityMapsKey)
         #expect(try scoped.keychain.readElectricityMapsKey() == "electricity-maps-test-token")
 
-        scoped.store.clearElectricityMapsKey()
+        try scoped.store.clearElectricityMapsKey()
         #expect(!scoped.store.hasElectricityMapsKey)
     }
 }

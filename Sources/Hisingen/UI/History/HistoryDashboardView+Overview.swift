@@ -31,10 +31,6 @@ extension HistoryDashboardView {
                     message: L10n.text("Battery health, lifetime odometer totals, fuel fill-ups, cabin temperatures and lifetime cost use the full history."),
                     subject: L10n.text("History Period")
                 )
-
-                logSearchButton
-                historyJumpMenu()
-                exportMenu.labelStyle(.iconOnly)
             }
 
             // History describes energy, cost and range, and it was the one data surface that never
@@ -53,19 +49,23 @@ extension HistoryDashboardView {
                         .minimumScaleFactor(0.9)
                         .truncationMode(.middle)
                     Spacer()
+                    if state.freshness.isCached { InlineRefreshButton() }
                 }
                 // Asleep with a recent check is the car's resting state: muted. Warning colour is
                 // kept for an offline copy or a reading Hisingen could not re-check.
                 .foregroundStyle(state.freshness.isCached || state.isStale()
                                  ? HisingenTheme.semanticWarning : HisingenTheme.inkMuted)
-                .accessibilityElement(children: .combine)
             }
 
-            UnderlineSegments(
-                options: HistorySectionGroup.allCases.map { ($0, $0.title) },
-                selection: $sectionGroup,
-                accessibilityLabel: L10n.text("History section category")
-            )
+            HStack(alignment: .bottom, spacing: 4) {
+                UnderlineSegments(
+                    options: HistorySectionGroup.allCases.map { ($0, $0.title) },
+                    selection: $sectionGroup,
+                    accessibilityLabel: L10n.text("History section category")
+                )
+                logSearchButton
+                logMenu
+            }
 
             if period == .custom || snapshot.truncated {
                 HStack(spacing: 4) {
@@ -85,6 +85,8 @@ extension HistoryDashboardView {
                 }
             }
         }
+        // On the cards' own text edge, so the filters and what they filter line up.
+        .padding(.horizontal, HisingenTheme.cardPadding)
     }
 
     var customRangePopover: some View {
@@ -187,16 +189,15 @@ extension HistoryDashboardView {
                     }
                     .accessibilityElement(children: .combine)
                 }
-                let fuelSpend = lifetime.lifetimeFuelCost
                 let lifetimePrice = effectiveLifetimePricePerKwh()
-                let lifetimeCostPerKm = HistoryInsights.costPerKm(
-                    totalEnergyKwh: lifetime.lifetimeChargingEnergyKwh,
-                    pricePerKwh: lifetimePrice,
-                    odometerPoints: allTimeOdometerPoints,
-                    fuelCost: fuelSpend
-                )
+                let lifetimeCostPerKm = lifetime.comparableUse.flatMap {
+                    HistoryInsights.costPerKm(electricSpend: $0.energyKwh * lifetimePrice,
+                                              distanceKm: $0.distanceKm, fuelCost: $0.fuelCost)
+                }
                 if let costPerKm = lifetimeCostPerKm, lifetimePrice > 0 {
-                    let perUnit = costPerKm * (preferences.distanceUnit == .kilometers ? 1 : UnitConversion.kilometersPerMile)
+                    let perUnit = preferences.distanceUnit == .kilometers
+                        ? costPerKm
+                        : costPerKm / UnitConversion.milesPerKilometer
                     HStack(spacing: 5) {
                         Image(systemName: "speedometer")
                             .hisType(.caption).foregroundStyle(HisingenTheme.accent)
@@ -464,7 +465,8 @@ extension HistoryDashboardView {
         let thisYear = snapshot.thisYear
         let lastYear = snapshot.lastYear
         let hasMonth = thisMonth.distanceKm > 0 || thisMonth.energyKwh > 0 || lastMonth.distanceKm > 0 || lastMonth.energyKwh > 0
-        guard hasMonth else { return AnyView(EmptyView()) }
+        let years = lifetime.years
+        guard hasMonth || years.count > 1 else { return AnyView(EmptyView()) }
         return AnyView(Card {
             VStack(alignment: .leading, spacing: 8) {
                 CardHeader(symbol: "calendar", title: L10n.text("This Month vs Last"), color: HisingenTheme.chartInfo)
@@ -498,8 +500,37 @@ extension HistoryDashboardView {
                         Spacer()
                     }
                 }
+                if years.count > 1 { yearTotalsTable(years) }
             }
         })
+    }
+
+    /// One row per calendar year. Years older than the detailed history come from its monthly totals.
+    private func yearTotalsTable(_ years: [VehicleHistoryLedger.YearTotals]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Divider().opacity(HisingenTheme.dividerOpacity)
+            Text(L10n.text("By year")).hisType(.micro, weight: .semibold).foregroundStyle(.secondary)
+            Grid(alignment: .trailing, horizontalSpacing: 16, verticalSpacing: 4) {
+                ForEach(years) { row in
+                    let year = String(row.year)
+                    let distance = row.totals.distanceKm > 0
+                        ? Format.distance(km: row.totals.distanceKm, decimals: 0, unit: preferences.distanceUnit) : "–"
+                    let energy = row.totals.energyKwh > 0 ? Format.energyKwh(row.totals.energyKwh) : "–"
+                    let cost = row.totals.costs.isEmpty ? "–" : row.totals.costs.sorted { $0.key < $1.key }
+                        .map { Format.currency($0.value, symbol: $0.key) }.joined(separator: " + ")
+                    GridRow {
+                        Text(year).foregroundStyle(HisingenTheme.inkMuted).gridColumnAlignment(.leading)
+                        Text(distance).frame(maxWidth: .infinity, alignment: .trailing)
+                        Text(energy).frame(maxWidth: .infinity, alignment: .trailing)
+                        Text(cost).frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                    .hisType(.caption)
+                    .monospacedDigit()
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(year): \(L10n.text("Distance")) \(distance), \(L10n.text("Energy")) \(energy), \(L10n.text("Cost")) \(cost)")
+                }
+            }
+        }
     }
 
     func delta(_ current: Double, _ previous: Double) -> Double? {

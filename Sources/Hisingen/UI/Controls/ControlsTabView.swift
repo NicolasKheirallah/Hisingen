@@ -104,7 +104,7 @@ struct ControlsTabView: View {
     }
 
     private var canSetPlannerAutoStart: Bool {
-        preferences.smartChargingPlannerAvailable || preferences.plannerAutoStartEnabled
+        preferences.chargingPlannerReadoutAvailable || preferences.plannerAutoStartEnabled
     }
 
     private var canSetCalendarPreconditioning: Bool {

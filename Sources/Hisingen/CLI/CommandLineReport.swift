@@ -69,6 +69,8 @@ enum CommandLineExit: Int32 {
     case confirmationRequired = 4
     /// Not sent, and safe to retry: busy, telemetry still loading, or the selection moved.
     case notSent = 5
+    /// Sent or handed off, but the outcome could not be confirmed (do not blindly retry).
+    case unknownOutcome = 6
 
     static func exitCode(for status: CommandLineSendReport.Status) -> Int32 {
         switch status {
@@ -76,7 +78,7 @@ enum CommandLineExit: Int32 {
         case .refused: return CommandLineExit.refused.rawValue
         case .confirmationRequired: return CommandLineExit.confirmationRequired.rawValue
         case .notSent: return CommandLineExit.notSent.rawValue
-        case .unknown: return CommandLineExit.failure.rawValue
+        case .unknown: return CommandLineExit.unknownOutcome.rawValue
         }
     }
 }

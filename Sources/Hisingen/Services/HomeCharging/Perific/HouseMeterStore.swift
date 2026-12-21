@@ -1,7 +1,7 @@
 import Foundation
 @testable import HisingenDomain
 
-/// Where the house meter keeps what the reader configured. The Perific login lives in the Keychain
+/// Where the house meter keeps what the reader configured. The Perific token lives in the Keychain
 /// alone, in one item with the other vendor logins; the chosen meter is not secret and stays out of
 /// the settings archive because its key is not on the transferable list.
 @MainActor
@@ -33,21 +33,20 @@ struct HouseMeterStore {
 
     var hasCredentials: Bool { keychain.hasStoredChargerCredentials(vendor: Self.vendor) }
 
-    func credentials() throws -> DirectChargerCredentials? {
-        guard let json = try keychain.readChargerCredentials(vendor: Self.vendor),
-              let data = json.data(using: .utf8) else { return nil }
-        return try? JSONDecoder().decode(DirectChargerCredentials.self, from: data)
+    func login() throws -> VendorLogin? { try keychain.vendorLogin(Self.vendor) }
+
+    func saveLogin(_ login: VendorLogin) throws {
+        try keychain.saveVendorLogin(login, vendor: Self.vendor)
     }
 
-    func saveCredentials(_ credentials: DirectChargerCredentials) throws {
-        let data = try JSONEncoder().encode(credentials)
-        try keychain.saveChargerCredentials(String(decoding: data, as: UTF8.self), vendor: Self.vendor)
+    func replaceLogin(_ previous: VendorLogin, with next: VendorLogin) throws {
+        try keychain.replaceVendorLogin(previous, with: next, vendor: Self.vendor)
     }
 
-    /// The meter and the login. Signing in again is all it takes to come back.
-    @discardableResult
-    func eraseAll() -> Bool {
-        defaults.removeObject(forKey: Self.meterKey)
-        return (try? keychain.deleteChargerCredentials(vendor: Self.vendor)) != nil
+    /// The login and the meter. Signing in again is all it takes to come back. The login goes first:
+    /// if it cannot be deleted, the meter stays connected and can be tried again.
+    func eraseAll() throws {
+        try keychain.deleteChargerCredentials(vendor: Self.vendor)
+        meter = nil
     }
 }

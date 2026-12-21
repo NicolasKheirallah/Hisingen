@@ -298,7 +298,7 @@ struct SettingsTabsAndCardsCard: View {
                     .foregroundStyle(.secondary)
                 Text(composition.title(for: selectedTab))
                     .hisType(.label, weight: .semibold)
-                if selectedTab != .settings { tabOrderControls(selectedTab) }
+                if selectedTab != .settings { tabOptions(selectedTab) }
                 Spacer()
                 HStack(spacing: 4) {
                     Text(L10n.text("Enabled"))
@@ -327,31 +327,23 @@ struct SettingsTabsAndCardsCard: View {
                 .buttonStyle(.hisSecondary)
                 .controlSize(.small)
 
-                Button {
-                    var updated = composition
-                    let items = composition.renderableItems(for: selectedTab)
-                    for entry in items { updated.setItem(entry, shown: true, on: selectedTab) }
-                    save(updated)
+                Menu {
+                    Button(L10n.text("Show All")) { setAllItems(shown: true) }
+                    Button(L10n.text("Hide All")) { setAllItems(shown: false) }
+                        .disabled(!composition.renderableItems(for: selectedTab).contains {
+                            composition.shows($0, on: selectedTab)
+                        })
                 } label: {
-                    Label(L10n.text("Show All"), systemImage: "eye")
-                        .hisType(.micro, weight: .medium)
+                    HStack(spacing: 4) {
+                        Text(L10n.text("Show or Hide All")).hisType(.label)
+                        Image(systemName: "chevron.down").hisType(.micro)
+                    }
+                    .frame(minHeight: 28)
                 }
-                .buttonStyle(.hisSecondary)
-                .controlSize(.small)
-
-                Button {
-                    var updated = composition
-                    for entry in composition.renderableItems(for: selectedTab) { updated.setItem(entry, shown: false, on: selectedTab) }
-                    save(updated)
-                } label: {
-                    Label(L10n.text("Hide All"), systemImage: "eye.slash")
-                        .hisType(.micro, weight: .medium)
-                }
-                .buttonStyle(.hisSecondary)
-                .controlSize(.small)
-                .disabled(!composition.renderableItems(for: selectedTab).contains {
-                    composition.shows($0, on: selectedTab)
-                })
+                .menuStyle(.button)
+                .buttonStyle(.pressable)
+                .menuIndicator(.hidden)
+                .fixedSize()
 
                 Spacer()
 
@@ -559,6 +551,14 @@ struct SettingsTabsAndCardsCard: View {
         let index = composition.renderableItems(for: selectedTab).firstIndex(of: item)
         let isExtra = isPlacedExtra(item)
         let base = HStack(spacing: 8) {
+            Image(systemName: "line.3.horizontal")
+                .hisType(.label)
+                .foregroundStyle(HisingenTheme.inkMuted)
+                .frame(width: 24, height: 28)
+                .contentShape(Rectangle())
+                .opacity(isHeader || isExtra ? 0 : 1)
+                .help(L10n.text("Drag to reorder"))
+                .accessibilityHidden(true)
             Image(systemName: TabItemCatalog.symbol(item))
                 .hisType(.body)
                 .foregroundStyle(shown ? .secondary : .tertiary)
@@ -629,18 +629,16 @@ struct SettingsTabsAndCardsCard: View {
 
             Spacer(minLength: 6)
 
-            if !isHeader, !isExtra {
-                reorderControls(item: item)
-            }
-
             Button {
                 var updated = composition
                 updated.setItem(item, shown: !shown, on: selectedTab)
                 save(updated)
             } label: {
                 Image(systemName: shown ? "eye" : "eye.slash")
-                    .hisType(.caption)
-                    .foregroundStyle(shown ? HisingenTheme.accent : .secondary)
+                    .hisType(.body)
+                    .foregroundStyle(shown ? HisingenTheme.ink : HisingenTheme.inkMuted)
+                    .frame(minWidth: 28, minHeight: 28)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.pressable)
             .help(shown ? L10n.text("Hide from this tab") : L10n.text("Show on this tab"))
@@ -674,11 +672,14 @@ struct SettingsTabsAndCardsCard: View {
                     save(updated)
                 }
             } label: {
-                Image(systemName: "ellipsis").hisType(.caption)
+                Image(systemName: "ellipsis").hisType(.body)
+                    .frame(width: 28, height: 28).contentShape(Rectangle())
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
+            .buttonStyle(.pressable)
             .menuIndicator(.hidden)
             .fixedSize()
+            .frame(minWidth: 28, minHeight: 28)
             .help(L10n.text("Card options"))
             .accessibilityLabel(L10n.text("Card options"))
         }
@@ -764,31 +765,6 @@ struct SettingsTabsAndCardsCard: View {
         }
     }
 
-    private func reorderControls(item: TabItemID) -> some View {
-        HStack(spacing: 1) {
-            Button { moveBy(item, -1) } label: {
-                Image(systemName: "chevron.up").hisType(.nano, weight: .bold)
-                    .frame(width: 20, height: 20)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.pressable)
-            .disabled(!composition.canMove(item, in: selectedTab, by: -1))
-            .help(L10n.text("Move Up"))
-            .accessibilityLabel(L10n.text("Move Up"))
-
-            Button { moveBy(item, 1) } label: {
-                Image(systemName: "chevron.down").hisType(.nano, weight: .bold)
-                    .frame(width: 20, height: 20)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.pressable)
-            .disabled(!composition.canMove(item, in: selectedTab, by: 1))
-            .help(L10n.text("Move Down"))
-            .accessibilityLabel(L10n.text("Move Down"))
-        }
-        .foregroundStyle(.secondary)
-    }
-
     private func chip(_ text: String, warning: Bool = false) -> some View {
         Text(text)
             .hisType(.nano, weight: .semibold)
@@ -821,47 +797,34 @@ struct SettingsTabsAndCardsCard: View {
         save(updated)
     }
 
+    private func setAllItems(shown: Bool) {
+        var updated = composition
+        for item in composition.renderableItems(for: selectedTab) { updated.setItem(item, shown: shown, on: selectedTab) }
+        save(updated)
+    }
+
     private func moveBy(_ item: TabItemID, _ offset: Int) {
         var updated = composition
         updated.move(item, in: selectedTab, by: offset)
         save(updated)
     }
 
-    /// The selected tab's own reorder controls. Without these, moving a tab needed a drag or a
-    /// right-click, and a keyboard-only reader had no route to it at all.
-    private func tabOrderControls(_ tab: TabRef) -> some View {
-        HStack(spacing: 1) {
-            Button { moveTabToFirst(tab) } label: {
-                Image(systemName: "arrow.left.to.line").hisType(.nano, weight: .bold)
-                    .frame(width: 20, height: 20)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.pressable)
-            .disabled(!composition.canMoveTab(tab, by: -1))
-            .help(L10n.text("Move to First"))
-            .accessibilityLabel(L10n.text("Move to First"))
-
-            Button { moveTab(tab, -1) } label: {
-                Image(systemName: "chevron.left").hisType(.nano, weight: .bold)
-                    .frame(width: 20, height: 20)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.pressable)
-            .disabled(!composition.canMoveTab(tab, by: -1))
-            .help(L10n.text("Move Left"))
-            .accessibilityLabel(L10n.text("Move Left"))
-
-            Button { moveTab(tab, 1) } label: {
-                Image(systemName: "chevron.right").hisType(.nano, weight: .bold)
-                    .frame(width: 20, height: 20)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.pressable)
-            .disabled(!composition.canMoveTab(tab, by: 1))
-            .help(L10n.text("Move Right"))
-            .accessibilityLabel(L10n.text("Move Right"))
+    /// The selected tab's own actions: moving, hiding, renaming. The same menu a right-click on its
+    /// chip opens, here so a keyboard reaches it.
+    private func tabOptions(_ tab: TabRef) -> some View {
+        Menu {
+            tabContextMenu(tab)
+        } label: {
+            Image(systemName: "ellipsis").hisType(.body)
+                    .frame(width: 28, height: 28).contentShape(Rectangle())
         }
-        .foregroundStyle(.secondary)
+        .menuStyle(.button)
+        .buttonStyle(.pressable)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .frame(minWidth: 28, minHeight: 28)
+        .help(L10n.text("Tab options"))
+        .accessibilityLabel(L10n.text("Tab options"))
     }
 
     private func moveTab(_ tab: TabRef, _ offset: Int) {

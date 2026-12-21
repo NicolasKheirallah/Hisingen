@@ -40,7 +40,7 @@ struct PolestarConnectionPoolTests {
         #expect(await pool.openConnectionCount == 0)
     }
 
-    @Test func aFailedCallDropsTheConnectionAndTheNextOneReconnects() async throws {
+    @Test func callbackFailureAndFirstSnapshotKeepTheConnection() async throws {
         let server = PolestarHTTP2TestServer(reply: .success)
         let port = try server.start()
         defer { try? server.stop() }
@@ -52,7 +52,10 @@ struct PolestarConnectionPoolTests {
         await #expect(throws: Boom.self) {
             try await transport.execute(for: request(port: port), live: false) { _ in throw Boom() }
         }
-        #expect(await pool.openConnectionCount == 0)
+        #expect(await pool.openConnectionCount == 1)
+        try await transport.execute(for: request(port: port), live: false) { _ in false }
+        #expect(await pool.openConnectionCount == 1)
+
 
         try await transport.execute(for: request(port: port), live: false) { await parts.add($0) }
         #expect(await parts.statuses.map(\.code) == [0])

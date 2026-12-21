@@ -842,10 +842,21 @@ public sealed class PolestarProvider
             }
 
             PersistQuota();
-            foreach (var domain in admitted)
+            // Fan out admitted Data Portal domain reads concurrently, then process in order
+            // so quota, warnings, and domain lists stay deterministic and thread-safe.
+            var fetchedDomains = new List<(string Domain, PolestarHttpResponse Response)>();
+            foreach (var batch in admitted.Chunk(4))
             {
-                var response = await GetAsync(PortalUri(scope, PortalDomainPath(domain)), portalToken, cancellationToken)
-                    .ConfigureAwait(false);
+                fetchedDomains.AddRange(await Task.WhenAll(batch.Select(async domain =>
+                {
+                    var res = await GetAsync(PortalUri(scope, PortalDomainPath(domain)), portalToken, cancellationToken)
+                        .ConfigureAwait(false);
+                    return (domain, res);
+                })).ConfigureAwait(false));
+            }
+
+            foreach (var (domain, response) in fetchedDomains)
+            {
                 if (response.StatusCode is 401)
                 {
                     // A refused portal bearer is token-level; renew once after the sweep.

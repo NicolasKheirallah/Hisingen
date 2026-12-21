@@ -239,6 +239,7 @@ struct HisingenContentView: View {
     // also keeps scroll positions and disclosure state intact across resizes.
     @AppStorage("panel_size") private var storedPanelSizeRaw: String = PanelSize.standard.rawValue
     @AppStorage("content_density") private var storedDensityRaw: String = ContentDensity.standard.rawValue
+    @AppStorage(PreferencesStore.textSizeKey) private var storedTextSize = TextSize.standard.rawValue
     @AppStorage("custom_panel_size_enabled") private var storedCustomSizeEnabled = false
     @AppStorage("custom_panel_width") private var storedCustomWidth = 0.0
     @AppStorage("custom_panel_height") private var storedCustomHeight = 0.0
@@ -376,6 +377,7 @@ struct HisingenContentView: View {
         // Height comes pre-clamped by PanelLayout to what fits below the menu bar.
         .frame(width: layout.width, height: layout.height, alignment: .topLeading)
         .clipped()
+        .accessibilityHidden(showCommandPalette)
         .overlay {
             if showCommandPalette {
                 ZStack {
@@ -392,6 +394,7 @@ struct HisingenContentView: View {
                     )
                     .padding(.horizontal, 14)
                     .padding(.top, 24)
+                    .accessibilityAddTraits(.isModal)
                 }
             }
         }
@@ -407,14 +410,17 @@ struct HisingenContentView: View {
         .opacity(hasMaterialized ? 1 : 0)
         .hisAnimation(Motion.materialize, value: hasMaterialized)
         .environment(\.panelVisitID, panelVisit)
+        .environment(\.panelRefresh, panelRefresh)
+        .disclosureGroupStyle(WholeRowDisclosureStyle())
+        .hisTextSize(TextSize(rawValue: storedTextSize) ?? .standard)
         .onAppear { hasMaterialized = true }
         .onDisappear { PanelVisitHistory.shared.close(panelVisit) }
         .animation(reduceMotion ? nil : Motion.layout, value: panelLayout)
         .animation(reduceMotion ? nil : Motion.entrance, value: setupMode)
         .animation(reduceMotion ? nil : Motion.entrance, value: signInRequired)
         .tint(HisingenTheme.accent)
-        // Native controls and any text outside the ramp take the house face too.
-        .font(HisingenTheme.font(size: 13))
+        // Native controls and any text outside the ramp take the house face and scale with Dynamic Type.
+        .font(.custom("HelveticaNeue", size: 13, relativeTo: .body))
         // SwiftUI's own date renderings (`Text(date, style: .date)`, FormatStyle in Text) read
         // the environment locale, which is the system region by default; an English UI on a
         // Swedish-region Mac got "19 september 2026". Pin the environment to the same display
@@ -546,7 +552,7 @@ struct HisingenContentView: View {
 
     private var automationPlanLink: ((TabItemID) -> Void)? {
         guard state != nil, tabComposition.visibleItems(for: .controls).contains(.controlsRoutines) else { return nil }
-        let hasAutomation = preferences.smartChargingPlannerAvailable || preferences.plannerAutoStartEnabled
+        let hasAutomation = preferences.chargingPlannerReadoutAvailable || preferences.plannerAutoStartEnabled
             || preferences.calendarPreconditioningEnabled
             || !preferences.features.enabled.isDisjoint(with: AppFeature.remoteFeatures)
         return hasAutomation ? planLink : nil
@@ -911,7 +917,7 @@ struct HisingenContentView: View {
     }
 
     private func panelHeader(tabs: [TabRef], current: TabRef) -> some View {
-        let compact = HisingenTheme.layoutWidth < 540
+        let compact = HisingenTheme.readingWidth < 540
         return HStack(alignment: .center, spacing: compact ? 16 : 28) {
             Text(L10n.text("Hisingen"))
                 .hisType(.displaySmall)
@@ -939,10 +945,14 @@ struct HisingenContentView: View {
                 Image(systemName: "gearshape")
                     .hisSymbolSize(15)
                     .foregroundStyle(HisingenTheme.ink)
-                    .frame(minWidth: 34, minHeight: 34)
+                    .frame(minWidth: 34, minHeight: 44)
+                    .overlay(alignment: .bottom) {
+                        if current == .settings { tabIndicator }
+                    }
                     .contentShape(Rectangle())
             }
             .buttonStyle(.pressable)
+            .accessibilityAddTraits(current == .settings ? .isSelected : [])
             .keyboardShortcut(",", modifiers: .command)
             .help(L10n.text("Settings…"))
             .accessibilityLabel(L10n.text("Settings…"))
@@ -1239,6 +1249,14 @@ struct HisingenContentView: View {
         currentTab == .vehicle
             && TabLayout.resolve(tabComposition, for: .vehicle).draws(.vehicleSwitcher)
             && cars.count > 1 && garageStates.count <= cars.count && !otherBrandResumable
+    }
+
+    private var panelRefresh: PanelRefreshAction {
+        PanelRefreshAction(
+            blockedReason: PanelRefreshStatus(signInRequired: signInRequired, diagnostics: diagnostics).reason(at: Date()),
+            isRefreshing: diagnostics?.refreshInProgress == true,
+            perform: onRefresh
+        )
     }
 
     private var footerBar: some View {

@@ -82,34 +82,35 @@ try {
     if ($missing.Count -ne 0) {
         throw "Empty Windows test selection; missing $($missing -join ', ')."
     }
+    $minAppTests = 798
+    $minDomainTests = 1019
+    $minPersistenceTests = 1705
     @(
         "source_sha=$sourceSha"
         'selection=deterministic Windows contract tests'
         "assemblies=$($assemblies -join ',')"
         'filters=FullyQualifiedName~Hisingen.App.Tests,FullyQualifiedName~Hisingen.Domain.Tests,FullyQualifiedName~Hisingen.Persistence.Tests'
         'p0_gate=executed after the three assemblies: Windows/scripts/parity-regression.ps1 -NoBuild'
-        'minimum_expected_tests=App 752, Domain 1016, Persistence 1691 succeeded tests per assembly (skipped tests do not count)'
+        "minimum_expected_tests=App $minAppTests, Domain $minDomainTests, Persistence $minPersistenceTests succeeded tests per assembly (skipped tests do not count)"
     ) | Set-Content -LiteralPath (Join-Path $artifacts 'windows-contract-test-selection.txt') `
         -Encoding ascii
     # --minimum-expected-tests counts succeeded tests only; skipped/inconclusive
-    # tests do not count (Persistence: 1691 succeeded + 5 live-probe skipped = 1696 total).
-    # Floors are the succeeded-test counts at the 2026-12-12 hardening baseline: raise
-    # them when adding tests, never lower them to make a run pass silently.
+    # tests do not count. Floors are raised when adding tests, never lowered.
     Invoke-WindowsLane @(
         'test', '--project', 'tests/Hisingen.App.Tests', '-c', 'Release', '-p:Platform=x64',
         '--no-build',
         '--', '--filter', 'FullyQualifiedName~Hisingen.App.Tests',
-        '--minimum-expected-tests', '798'
+        '--minimum-expected-tests', "$minAppTests"
     )
     Invoke-WindowsLane @(
         'test', '--project', 'tests/Hisingen.Domain.Tests', '-c', 'Release', '--no-build',
         '--', '--filter', 'FullyQualifiedName~Hisingen.Domain.Tests',
-        '--minimum-expected-tests', '1019'
+        '--minimum-expected-tests', "$minDomainTests"
     )
     Invoke-WindowsLane @(
         'test', '--project', 'tests/Hisingen.Persistence.Tests', '-c', 'Release', '--no-build',
         '--', '--filter', 'FullyQualifiedName~Hisingen.Persistence.Tests',
-        '--minimum-expected-tests', '1705'
+        '--minimum-expected-tests', "$minPersistenceTests"
     )
 
     & (Join-Path $PSScriptRoot 'parity-regression.ps1') -Dotnet $Dotnet -NoBuild

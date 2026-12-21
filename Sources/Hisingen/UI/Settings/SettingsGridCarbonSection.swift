@@ -71,11 +71,15 @@ struct SettingsGridCarbonSection: View {
                     Spacer()
                     if hasLiveCarbonKey {
                         Button(L10n.text("Remove")) {
-                            preferences.clearElectricityMapsKey()
-                            hasLiveCarbonKey = false
-                            keyDraft = ""
-                            keyError = nil
-                            binder.bump()
+                            do {
+                                try preferences.clearElectricityMapsKey()
+                                hasLiveCarbonKey = false
+                                keyDraft = ""
+                                keyError = nil
+                                binder.bump()
+                            } catch {
+                                keyError = CredentialEraseError().localizedDescription
+                            }
                         }
                         .buttonStyle(.hisSecondary)
                         .controlSize(.small)

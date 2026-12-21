@@ -243,6 +243,26 @@ struct SolarForecastTests {
     }
 
     @Test
+    func vehicleWeatherFeedsThePlannerAtTheSameRoundedLocation() async throws {
+        SolarStubTransport.reset(status: 200, body: """
+        {"current":{"temperature_2m":8},"hourly":{"time":[1800000000],"temperature_2m":[7],"shortwave_radiation":[20]}}
+        """)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [SolarStubTransport.self]
+        let solar = Self.stubbedClient()
+        let client = OpenMeteoWeatherClient(session: URLSession(configuration: configuration),
+                                            diagnosticLog: APIDiagnosticLogStore(), solarCache: solar.cache)
+        let weather = await client.weatherWithForecast(latitude: 57.7089, longitude: 11.9746, scope: .account)
+        let forecast = await solar.forecast(latitude: 57.71, longitude: 11.97)
+        #expect(weather?.temperatureCelsius == 8)
+        #expect(forecast?.points.first?.wattsPerSquareMeter == 20)
+        #expect(forecast?.fetchedAt != nil)
+        #expect(SolarStubTransport.requests.count == 1)
+        #expect(SolarStubTransport.requests.first?.contains("shortwave_radiation") == true)
+        #expect(SolarStubTransport.requests.first?.contains("tilt") == false)
+    }
+
+    @Test
     func theClientAsksOnceAndParsesTheAnswerEndToEnd() async throws {
         SolarStubTransport.reset(status: 200, body: """
         {"timezone": "Europe/Stockholm", "hourly": {"time": [1800000000, 1800003600], "shortwave_radiation": [10.0, 20.0]}}

@@ -203,46 +203,23 @@ enum HomeSessionSync {
     /// The Home Assistant sources: the capture component first, then the recorder history.
     private static func homeAssistantCandidates(client: HomeAssistantClient, pairing: HomeChargingPairing, windowStart: Date,
                                                 now: Date, summary: inout Summary) async throws -> [HomeChargingSessionCandidate] {
-        var candidates: [HomeChargingSessionCandidate] = []
-
-        // 1. The durable capture component, when it is installed.
         let capture = try await captureSessions(client: client, pairing: pairing, since: windowStart.addingTimeInterval(-86_400))
         summary.captureComponentAnswered = capture != nil
-        candidates += capture ?? []
-
-        // 2. The recorder history of the charger's own sensors.
+        let captured = capture ?? []
         let entities = pairing.entities
-        if let statusID = entities.chargingState, let energyID = entities.sessionEnergy {
-            var ids = [statusID, energyID]
-            if let power = entities.power { ids.append(power) }
-            let history = try await client.history(entityIDs: ids, from: windowStart, to: now)
-            let reconstructed = HomeSessionReconstructor.reconstruct(
-                chargerID: pairing.chargerID,
-                status: history[statusID] ?? [], energy: history[energyID] ?? [],
-                power: entities.power.flatMap { history[$0] } ?? [], now: now
-            )
-            // A capture record for the same charge is the stronger source; do not feed the weaker twin.
-            let stronger = candidates
-            candidates += reconstructed.filter { weaker in
-                !stronger.contains { $0.keyKind.rank > weaker.keyKind.rank && overlaps($0, weaker) }
-            }
-        }
-        return candidates
-    }
-
-    /// `nil` when the component is not installed (Home Assistant says it does not know the action).
-    private static func captureSessions(client: HomeAssistantClient, pairing: HomeChargingPairing,
-                                        since: Date) async throws -> [HomeChargingSessionCandidate]? {
-        let data: HAJSONValue = .object(["charger_id": .string(pairing.chargerID), "since": .string(HATimestamp.format(since))])
-        do {
-            let result = try await client.callService(domain: "hisingen_home_charging", service: "get_sessions",
-                                                      data: data, returnResponse: true)
-            guard let response = result.response else { return [] }
-            return HomeCaptureSessions.candidates(from: response, chargerID: pairing.chargerID)
-        } catch HomeAssistantError.notFound {
-            return nil
-        } catch HomeAssistantError.rejected(let status, _) where status == 400 {
-            return nil
+        guard let statusID = entities.chargingState, let energyID = entities.sessionEnergy else { return captured }
+        var ids = [statusID, energyID]
+        if let power = entities.power { ids.append(power) }
+        let history = try await client.history(entityIDs: ids, from: windowStart, to: now)
+        // The component only knows the charges made since the charger was registered with it, and it
+        // answers with an empty list for a charger it has never seen. The recorder fills in the rest.
+        // A charge both sources saw is taken from the component, the stronger record.
+        return captured + HomeSessionReconstructor.reconstruct(
+            chargerID: pairing.chargerID,
+            status: history[statusID] ?? [], energy: history[energyID] ?? [],
+            power: entities.power.flatMap { history[$0] } ?? [], now: now
+        ).filter { weaker in
+            !captured.contains { $0.keyKind.rank > weaker.keyKind.rank && overlaps($0, weaker) }
         }
     }
 
@@ -250,5 +227,22 @@ enum HomeSessionSync {
         let overlap = min(a.endedAt, b.endedAt).timeIntervalSince(max(a.startedAt, b.startedAt))
         let shorter = max(60, min(a.endedAt.timeIntervalSince(a.startedAt), b.endedAt.timeIntervalSince(b.startedAt)))
         return overlap / shorter >= HomeSessionAttribution.requiredOverlap
+    }
+
+    /// `nil` when the component is not installed (Home Assistant says it does not know the action).
+
+    private static func captureSessions(client: HomeAssistantClient, pairing: HomeChargingPairing,
+                                        since: Date) async throws -> [HomeChargingSessionCandidate]? {
+        let data: HAJSONValue = .object(["charger_id": .string(pairing.chargerID), "since": .string(HATimestamp.format(since))])
+        do {
+            let result = try await client.callService(domain: "hisingen_home_charging", service: "get_sessions",
+                                                      data: data, returnResponse: true)
+            guard let response = result.response, response.objectValue?["sessions"]?.arrayValue != nil else { return nil }
+            return HomeCaptureSessions.candidates(from: response, chargerID: pairing.chargerID)
+        } catch HomeAssistantError.notFound {
+            return nil
+        } catch HomeAssistantError.rejected(let status, _) where status == 400 {
+            return nil
+        }
     }
 }

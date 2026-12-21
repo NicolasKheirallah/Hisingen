@@ -268,7 +268,7 @@ public sealed class VolvoHttpTransport : IVolvoTransport, IDisposable
         if (string.Equals(path, StatusPath, StringComparison.Ordinal))
         {
             Interlocked.Increment(ref telemetryCount);
-            return await GetStatusAsync(requestVin, bearer, cancellationToken).ConfigureAwait(false);
+            return await GetStatusAsync(requestVin, bearer, FindHeader(headers, "x-hisingen-skip-fuel") == "1", cancellationToken).ConfigureAwait(false);
         }
 
         if (VolvoProvider.IsNowStatusPath(path) && HasVin(requestVin))
@@ -329,6 +329,7 @@ public sealed class VolvoHttpTransport : IVolvoTransport, IDisposable
 
     public void Dispose()
     {
+        fuelCache = null;
         if (ownsClient)
         {
             client.Dispose();
@@ -393,8 +394,11 @@ public sealed class VolvoHttpTransport : IVolvoTransport, IDisposable
         return await ExchangeAsync(request, cancellationToken).ConfigureAwait(false);
     }
 
+    private sealed record FuelEntry(string Vin, string? Session, DateTimeOffset Until, VolvoHttpResponse Response);
+    private volatile FuelEntry? fuelCache;
+
     private async Task<VolvoHttpResponse> GetStatusAsync(
-        string? vin, string? providerBearer, CancellationToken cancellationToken)
+        string? vin, string? providerBearer, bool skipFuel, CancellationToken cancellationToken)
     {
         if (!HasVin(vin))
         {
@@ -415,11 +419,24 @@ public sealed class VolvoHttpTransport : IVolvoTransport, IDisposable
         foreach (var text in endpoints)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var response = await GetAsync(Absolute(text), vin, providerBearer, cancellationToken)
-                .ConfigureAwait(false);
+            var fuel = text.EndsWith("/fuel", StringComparison.Ordinal);
+            if (fuel && skipFuel)
+            {
+                continue;
+            }
+
+            var session = fuel && providerBearer is not null
+                ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(providerBearer)))
+                : null;
+            var cached = fuelCache;
+            var hit = fuel && cached is not null && cached.Vin == vin && cached.Session == session
+                && cached.Until > DateTimeOffset.UtcNow;
+            var response = hit ? cached!.Response
+                : await GetAsync(Absolute(text), vin, providerBearer, cancellationToken).ConfigureAwait(false);
             if (response.StatusCode is 401 or 429)
             {
-                blocking ??= response;
+                blocking = response;
+                break;
             }
 
             if (!IsSuccess(response.StatusCode))
@@ -431,6 +448,11 @@ public sealed class VolvoHttpTransport : IVolvoTransport, IDisposable
             if (!TryPayload(response.JsonBody, out var payload))
             {
                 continue;
+            }
+
+            if (fuel && !hit)
+            {
+                fuelCache = new FuelEntry(vin!, session, DateTimeOffset.UtcNow.AddMinutes(5), response);
             }
 
             merged ??= new JsonObject();

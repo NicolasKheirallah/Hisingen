@@ -211,7 +211,7 @@ internal sealed class PolestarCarDataClient(
             reply => Nested(reply, 1) is { } scheduler ? SoftwareSchedule(scheduler) : null,
             C3OptionalReadPolicy.Static, "software-schedule");
         var trips = Read(On(AppFeature.TripMeters) && !RefusedByVehicle(VehicleCapability.TripMeters),
-            [new(c3, "/services/vehiclestates.odometer.OdometerService/GetOdometer", Envelope: true)],
+            [new(c3, "/services.vehiclestates.odometer.OdometerService/GetOdometer", Envelope: true)],
             Short(), Trips, C3OptionalReadPolicy.Live, "trips");
         // No connectivity capability is advertised by the Windows capability producers, so this
         // read stays feature-gated and relies on the empty/refusal stand-down to avoid a loop.

@@ -1,0 +1,1 @@
+- **Home energy refreshes use fewer requests.** Tibber fetches the energy card in one request and reconnects after sleep or a silent stream. Home Assistant filters updates to paired entities. Easee renews sessions with refresh tokens, NexBlue loads charger names in batches, and Electricity Maps pauses requests after a rejected key or a rate limit.

@@ -141,7 +141,7 @@ final class SignInCoordinator {
         } catch {
             // Not a credential fallback: without a readable token the fast path is skipped and the
             // full browser sign-in runs, which writes a fresh token anyway.
-            logger.error("Could not read stored Volvo session token; signing in again: \(String(describing: error), privacy: .public)")
+            logger.error("Could not read stored Volvo session token; signing in again: \(DiagnosticRedaction.describe(error), privacy: .public)")
             sessionToken = nil
         }
 
@@ -295,7 +295,7 @@ final class SignInCoordinator {
             try Keychain.saveVolvoApiKey(vccApiKey)
         } catch {
             credentialsPersisted = false
-            logger.error("Volvo credentials could not be saved after sign-in: \(DiagnosticRedaction.redact(String(describing: error)), privacy: .public)")
+            logger.error("Volvo credentials could not be saved after sign-in: \(DiagnosticRedaction.describe(error), privacy: .public)")
         }
         // Only claim the new client ID once its secret is on file. Left unguarded, a new ID paired
         // with the previous secret fails the next launch with `invalid_client` – the same signature

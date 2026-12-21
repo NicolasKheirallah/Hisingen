@@ -376,8 +376,7 @@ extension HistoryDashboardView {
               wallbox.costMethod == HomeSessionCost.Method.intervalTibber.rawValue,
               loadedSessionPricesID == session.id, let series = selectedSessionPrices,
               series.basis == .tibberWithGridFee,
-              let currency = series.currency,
-              currency == chargingCurrency(wallbox.currency) else { return nil }
+              isSameSessionCurrency(session: wallbox.currency, series: series.currency) else { return nil }
         let rate = session.peakPowerKw > 0 ? session.peakPowerKw : preferences.electricityChargerPowerKw
         guard let best = series.cheapest(energyKwh: wallbox.energyKwh, rateKw: rate) else { return nil }
         return CheapestOption(cost: best.cost, saving: paid - best.cost, slots: best.slots, rateKw: rate)

@@ -80,6 +80,7 @@ struct HistoryDashboardView: View {
 
     /// One base value the whole dashboard scales from, so the OS "larger text" setting grows
     /// the charts and captions instead of being ignored by hard-coded point sizes.
+    @State private var expandedCollections: Set<String> = []
     @ScaledMetric(relativeTo: .body) var chartHeight: CGFloat = 112
 
     enum HistoryPeriod: String, CaseIterable, Identifiable {
@@ -125,6 +126,11 @@ struct HistoryDashboardView: View {
     @State var sessionPricePerKwhText = ""
     @State var sessionPlace: ChargingSessionPlace = .publicCharging
 
+    @State var tripEntry: TripEntrySheet.Request?
+    @State var showMileageLog = false
+    @State var tripDetails: [String: TripDetails] = [:]
+    @State var pendingJourneys: JourneyLogImport?
+    @State var journeyImportMessage: String?
     @State var failedTripEdit: (vin: String, id: String, purpose: TripPurpose?)?
     @State var exportError: String?
 
@@ -362,6 +368,9 @@ struct HistoryDashboardView: View {
             }
         }
 
+        /// Looked up now and then rather than read on each visit, so All folds it to a row.
+        var isReference: Bool { [.energy, .cabin, .status].contains(self) }
+
         var title: String {
             self == .chargingSummary ? L10n.text("Charging Summary") : group.title
         }
@@ -483,7 +492,23 @@ struct HistoryDashboardView: View {
 
     @ViewBuilder
     private func historyRun(_ run: HistoryRun) -> some View {
-        if let collection = run.collection, collection != .sessions,
+        if let collection = run.collection, collection.isReference, sectionGroup == .all,
+           draws(.historyPeriodPicker) {
+            ReferenceSection(
+                title: collection.title, contents: run.sections.map(\.title),
+                isExpanded: Binding(
+                    get: { expandedCollections.contains(collection.rawValue) },
+                    set: { open in
+                        if open { expandedCollections.insert(collection.rawValue) }
+                        else { expandedCollections.remove(collection.rawValue) }
+                    }
+                )
+            ) {
+                ForEach(run.sections) { section in
+                    historySectionContent(section.id).id(section.id)
+                }
+            }
+        } else if let collection = run.collection, collection != .sessions,
            run.sections.count > 1 || collection == .activity {
             Card {
                 VStack(alignment: .leading, spacing: 12) {
@@ -524,7 +549,7 @@ struct HistoryDashboardView: View {
     private func historySectionContent(_ id: String) -> some View {
         switch id {
         case "overview":
-            if HisingenTheme.layoutWidth >= 580 && !state.powertrain.hasCombustionEngine {
+            if HisingenTheme.readingWidth >= 580 && !state.powertrain.hasCombustionEngine {
                 awardHistoryOverview
             } else {
                 overviewCard
@@ -564,22 +589,27 @@ struct HistoryDashboardView: View {
         }
     }
 
-    /// Jumps the shared scroller to a card. Info has had this for its 22 sections all along; the
-    /// stack here is just as long and had nothing.
-    func historyJumpMenu() -> some View {
+    /// Where to go and what to take away: the jump list and the exports, behind one button.
+    var logMenu: some View {
         Menu {
-            ForEach(visibleHistorySections) { section in
-                Button(section.title) { requestHistoryJump(section.id) }
+            Menu(L10n.text("Jump to section")) {
+                ForEach(visibleHistorySections) { section in
+                    Button(section.title) { requestHistoryJump(section.id) }
+                }
             }
+            exportMenu
+            Divider()
+            tripEntryMenuItems
         } label: {
-            Image(systemName: "list.bullet")
-                .hisType(.label, weight: .medium)
+            HeaderIcon(symbol: "ellipsis.circle")
         }
-        .menuStyle(.borderlessButton)
+        .menuStyle(.button)
+        .buttonStyle(.pressable)
         .menuIndicator(.hidden)
-        .fixedSize(horizontal: true, vertical: false)
-        .help(L10n.text("Jump to section"))
-        .accessibilityLabel(L10n.text("Jump to section"))
+        .fixedSize()
+        .frame(minWidth: 28, minHeight: 32)
+        .help(L10n.text("Jump to section or export"))
+        .accessibilityLabel(L10n.text("Jump to section or export"))
     }
 
     var showsHistoryExportHeader: Bool {
@@ -631,6 +661,26 @@ struct HistoryDashboardView: View {
 
         .sheet(isPresented: $showFuelSheet) { fuelEntrySheet }
         .sheet(isPresented: $showChargingSessionSheet) { chargingSessionEntrySheet }
+        .sheet(item: $tripEntry) { tripEntrySheet($0) }
+        .sheet(isPresented: $showMileageLog) { mileageLogSheet }
+        .confirmationDialog(
+            L10n.text("Import these trips?"),
+            isPresented: Binding(get: { pendingJourneys != nil }, set: { if !$0 { pendingJourneys = nil } }),
+            presenting: pendingJourneys
+        ) { _ in
+            Button(L10n.text("Import")) { importPendingJourneys() }
+            Button(L10n.text("Cancel"), role: .cancel) { pendingJourneys = nil }
+        } message: { log in
+            Text(journeyImportSummary(log))
+        }
+        .alert(L10n.text("Journey Log"), isPresented: Binding(
+            get: { journeyImportMessage != nil },
+            set: { if !$0 { journeyImportMessage = nil } }
+        )) {
+            Button(L10n.text("OK"), role: .cancel) { journeyImportMessage = nil }
+        } message: {
+            Text(journeyImportMessage ?? "")
+        }
         .alert(L10n.text("Export failed"), isPresented: Binding(
             get: { exportError != nil },
             set: { if !$0 { exportError = nil } }
@@ -695,7 +745,9 @@ struct HistoryDashboardView: View {
     }
 
     func requestHistoryJump(_ id: String) {
-        if HistoryCollection.forSection(id) == .activity { activityFilter = .all }
+        let collection = HistoryCollection.forSection(id)
+        if collection == .activity { activityFilter = .all }
+        if let collection, collection.isReference { expandedCollections.insert(collection.rawValue) }
         requestedSection = id
     }
 

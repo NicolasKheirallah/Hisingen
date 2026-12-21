@@ -158,9 +158,9 @@ public sealed partial class App
 
         try
         {
-            // A window-bound verifier still asks Windows Hello in the running app. Headless, no
-            // prompt can own itself: the dispatcher has already refused the write unless
-            // --confirm was supplied, so that explicit flag is the confirmation here.
+            // A window-bound verifier asks Windows Hello in the running app. Headless, no owner
+            // window exists for Windows Hello, so CommandLineOwnerVerifier fails closed for
+            // security-sensitive/destructive commands and whenever biometrics are required for all.
             var verifier = ownerVerifier is WindowsHelloOwnerVerifier { HasOwnerWindow: true } hello
                 ? (IOwnerVerifier)hello
                 : new CommandLineOwnerVerifier(

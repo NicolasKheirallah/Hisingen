@@ -26,6 +26,7 @@ struct SettingsTibberCard: View {
     @State var homes: [TibberHome]?
     @State var selection = ""
     @State private var failure: String?
+    @State private var removalFailure: String?
 
     var body: some View {
         SettingsConnectedServiceCard(
@@ -122,9 +123,12 @@ struct SettingsTibberCard: View {
                 .disabled(isConnecting)
 
                 Button {
-                    model.disconnectTibber()
-                    isReplacingToken = false
-                    clearDraft()
+                    do {
+                        try model.disconnectTibber()
+                        isReplacingToken = false
+                        clearDraft()
+                        removalFailure = nil
+                    } catch { removalFailure = CredentialEraseError().localizedDescription }
                 } label: {
                     Text(L10n.text("Disconnect Tibber"))
                 }
@@ -132,6 +136,10 @@ struct SettingsTibberCard: View {
                 .disabled(isConnecting)
             }
             .controlSize(.small)
+            if let removalFailure {
+                Text(removalFailure).hisType(.label).foregroundStyle(HisingenTheme.semanticCritical)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 

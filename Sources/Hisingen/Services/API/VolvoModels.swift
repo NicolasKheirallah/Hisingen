@@ -72,7 +72,7 @@ private enum VolvoUnits {
     static func kilometers(_ value: Double?, unit: String?) -> Double? {
         guard let value else { return nil }
         switch unit?.lowercased() {
-        case "mi", "mile", "miles": return value / UnitConversion.kilometersPerMile
+        case "mi", "mile", "miles": return value / UnitConversion.milesPerKilometer
         case "m", "meter", "meters", "metre", "metres": return value / 1_000
         default: return value
         }
@@ -265,7 +265,7 @@ struct VolvoEnergyStateDTO: Decodable, Sendable {
     var rangeKm: Int? {
         guard let value = electricRange?.value else { return nil }
         switch electricRange?.unit?.lowercased() {
-        case "mi", "mile", "miles": return Int((value / UnitConversion.kilometersPerMile).rounded())
+        case "mi", "mile", "miles": return Int((value / UnitConversion.milesPerKilometer).rounded())
         default: return Int(value.rounded())
         }
     }
@@ -659,7 +659,7 @@ struct VolvoStatisticsDTO: Decodable, Sendable {
 
     private func kilometersPerHour(_ field: VolvoField<Double>?) -> Double? {
         guard let value = field?.value else { return nil }
-        return field?.unit?.lowercased() == "mph" ? value / UnitConversion.kilometersPerMile : value
+        return field?.unit?.lowercased() == "mph" ? value / UnitConversion.milesPerKilometer : value
     }
 
     var regeneratedEnergyKwh: Double? {
@@ -748,7 +748,7 @@ struct VolvoLocationDTO: Decodable, Sendable {
 
     var speedKmH: Double? {
         guard let value = speed?.value else { return nil }
-        return speed?.unit?.lowercased() == "mph" ? value / UnitConversion.kilometersPerMile : value
+        return speed?.unit?.lowercased() == "mph" ? value / UnitConversion.milesPerKilometer : value
     }
 }
 
@@ -819,33 +819,36 @@ struct VolvoWarningsDTO: Decodable, Sendable {
     let hazardLightsWarning: VolvoField<String>?
     let reverseLightsWarning: VolvoField<String>?
 
-    var activeWarnings: [String] {
-        let list: [(VolvoField<String>?, String)] = [
-            (brakeLightCenterWarning, L10n.text("Center brake light")),
-            (brakeLightLeftWarning, L10n.text("Left brake light")),
-            (brakeLightRightWarning, L10n.text("Right brake light")),
-            (fogLightFrontWarning, L10n.text("Front fog light")),
-            (fogLightRearWarning, L10n.text("Rear fog light")),
-            (positionLightFrontLeftWarning, L10n.text("Front left position light")),
-            (positionLightFrontRightWarning, L10n.text("Front right position light")),
-            (positionLightRearLeftWarning, L10n.text("Rear left position light")),
-            (positionLightRearRightWarning, L10n.text("Rear right position light")),
-            (highBeamLeftWarning, L10n.text("Left high beam")),
-            (highBeamRightWarning, L10n.text("Right high beam")),
-            (lowBeamLeftWarning, L10n.text("Left low beam")),
-            (lowBeamRightWarning, L10n.text("Right low beam")),
-            (daytimeRunningLightLeftWarning, L10n.text("Left DRL")),
-            (daytimeRunningLightRightWarning, L10n.text("Right DRL")),
-            (turnIndicationFrontLeftWarning, L10n.text("Front left turn indicator")),
-            (turnIndicationFrontRightWarning, L10n.text("Front right turn indicator")),
-            (turnIndicationRearLeftWarning, L10n.text("Rear left turn indicator")),
-            (turnIndicationRearRightWarning, L10n.text("Rear right turn indicator")),
-            (registrationPlateLightWarning, L10n.text("License plate light")),
-            (sideMarkLightsWarning, L10n.text("Side marker lights")),
-            (hazardLightsWarning, L10n.text("Hazard warning lights")),
-            (reverseLightsWarning, L10n.text("Reverse light"))
+    var lightFields: [(VolvoField<String>?, String, String)] {
+        [
+            (brakeLightCenterWarning, "brakeLightCenterWarning", L10n.text("Center brake light")),
+            (brakeLightLeftWarning, "brakeLightLeftWarning", L10n.text("Left brake light")),
+            (brakeLightRightWarning, "brakeLightRightWarning", L10n.text("Right brake light")),
+            (fogLightFrontWarning, "fogLightFrontWarning", L10n.text("Front fog light")),
+            (fogLightRearWarning, "fogLightRearWarning", L10n.text("Rear fog light")),
+            (positionLightFrontLeftWarning, "positionLightFrontLeftWarning", L10n.text("Front left position light")),
+            (positionLightFrontRightWarning, "positionLightFrontRightWarning", L10n.text("Front right position light")),
+            (positionLightRearLeftWarning, "positionLightRearLeftWarning", L10n.text("Rear left position light")),
+            (positionLightRearRightWarning, "positionLightRearRightWarning", L10n.text("Rear right position light")),
+            (highBeamLeftWarning, "highBeamLeftWarning", L10n.text("Left high beam")),
+            (highBeamRightWarning, "highBeamRightWarning", L10n.text("Right high beam")),
+            (lowBeamLeftWarning, "lowBeamLeftWarning", L10n.text("Left low beam")),
+            (lowBeamRightWarning, "lowBeamRightWarning", L10n.text("Right low beam")),
+            (daytimeRunningLightLeftWarning, "daytimeRunningLightLeftWarning", L10n.text("Left DRL")),
+            (daytimeRunningLightRightWarning, "daytimeRunningLightRightWarning", L10n.text("Right DRL")),
+            (turnIndicationFrontLeftWarning, "turnIndicationFrontLeftWarning", L10n.text("Front left turn indicator")),
+            (turnIndicationFrontRightWarning, "turnIndicationFrontRightWarning", L10n.text("Front right turn indicator")),
+            (turnIndicationRearLeftWarning, "turnIndicationRearLeftWarning", L10n.text("Rear left turn indicator")),
+            (turnIndicationRearRightWarning, "turnIndicationRearRightWarning", L10n.text("Rear right turn indicator")),
+            (registrationPlateLightWarning, "registrationPlateLightWarning", L10n.text("License plate light")),
+            (sideMarkLightsWarning, "sideMarkLightsWarning", L10n.text("Side marker lights")),
+            (hazardLightsWarning, "hazardLightsWarning", L10n.text("Hazard warning lights")),
+            (reverseLightsWarning, "reverseLightsWarning", L10n.text("Reverse light"))
         ]
-        return list.compactMap { field, name in
+    }
+
+    var activeWarnings: [String] {
+        lightFields.compactMap { field, _, name in
             guard let val = field?.value?.uppercased(), volvoWarningIsPresent(val) else { return nil }
             return "\(name): \(val)"
         }

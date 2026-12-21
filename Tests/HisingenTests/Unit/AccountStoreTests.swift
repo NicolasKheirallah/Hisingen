@@ -44,7 +44,7 @@ struct AccountStoreTests {
         preferences.email = "second@example.invalid"
         preferences.vin = "YSMSWITCH0000002"
         try scoped.keychain.saveSessionToken("token-second")
-        store.commitActiveAccount()
+        store.commitActiveAccount(for: .polestar)
 
         #expect(store.accounts(for: .polestar).count == 2)
         #expect(store.activeAccount(for: .polestar)?.label == "second@example.invalid")
@@ -77,8 +77,11 @@ struct AccountStoreTests {
         _ = try store.addAccount(brand: .polestar, label: "Second")
         preferences.email = "second@example.invalid"
         try scoped.keychain.saveSessionToken("token-second")
-        store.commitActiveAccount()
+        store.commitActiveAccount(for: .polestar)
+        // A finished switch deletes the bundle; a quit before the end leaves it.
+        let bundle = try #require(try scoped.keychain.readAccountCredentialBundle(accountID: first.id))
         try store.switchTo(accountID: first.id)
+        try scoped.keychain.saveAccountCredentialBundle(bundle, accountID: first.id)
 
         try scoped.keychain.deleteSessionToken()
         try scoped.keychain.deleteEmail()
@@ -131,7 +134,7 @@ struct AccountStoreTests {
         let second = try store.addAccount(brand: .polestar, label: "Second")
         preferences.email = "second@example.invalid"
         try scoped.keychain.saveSessionToken("token-second")
-        store.commitActiveAccount()
+        store.commitActiveAccount(for: .polestar)
 
         try store.switchTo(accountID: first.id)
         #expect(scoped.defaults.string(forKey: AccountStore.switchMarkerKey) == nil)
@@ -161,7 +164,7 @@ struct AccountStoreTests {
         let second = try store.addAccount(brand: .polestar, label: "Second")
         preferences.email = "second@example.invalid"
         try scoped.keychain.saveSessionToken("token-second")
-        store.commitActiveAccount()
+        store.commitActiveAccount(for: .polestar)
         try store.switchTo(accountID: first.id)
         try scoped.keychain.saveAccountCredentialBundle(Data("not json".utf8), accountID: second.id)
 

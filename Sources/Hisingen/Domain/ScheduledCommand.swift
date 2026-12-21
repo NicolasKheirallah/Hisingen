@@ -15,9 +15,12 @@ struct ScheduledCommand: Codable, Equatable, Identifiable, Sendable {
     var command: RemoteCommand
     var isEnabled: Bool
     var targetVIN: String? = nil
+    /// A saved routine to run in place of `command`.
+    var routineID: UUID? = nil
 
     init(id: UUID = UUID(), hour: Int, minute: Int, weekdays: Set<Int> = [],
-         command: RemoteCommand, isEnabled: Bool = true, targetVIN: String? = nil) {
+         command: RemoteCommand, isEnabled: Bool = true, targetVIN: String? = nil,
+         routineID: UUID? = nil) {
         self.id = id
         self.hour = min(max(hour, 0), 23)
         self.minute = min(max(minute, 0), 59)
@@ -26,10 +29,11 @@ struct ScheduledCommand: Codable, Equatable, Identifiable, Sendable {
         self.isEnabled = isEnabled
         let normalized = targetVIN?.normalizedVIN
         self.targetVIN = (normalized?.isEmpty == false) ? normalized : nil
+        self.routineID = routineID
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, hour, minute, weekdays, command, isEnabled, targetVIN
+        case id, hour, minute, weekdays, command, isEnabled, targetVIN, routineID
     }
 
     init(from decoder: Decoder) throws {
@@ -41,7 +45,8 @@ struct ScheduledCommand: Codable, Equatable, Identifiable, Sendable {
             weekdays: try c.decode(Set<Int>.self, forKey: .weekdays),
             command: try c.decode(RemoteCommand.self, forKey: .command),
             isEnabled: try c.decode(Bool.self, forKey: .isEnabled),
-            targetVIN: try c.decodeIfPresent(String.self, forKey: .targetVIN)
+            targetVIN: try c.decodeIfPresent(String.self, forKey: .targetVIN),
+            routineID: try c.decodeIfPresent(UUID.self, forKey: .routineID)
         )
     }
 
@@ -108,7 +113,7 @@ struct ScheduledCommand: Codable, Equatable, Identifiable, Sendable {
     /// does not lock it six hours late.
     func isDue(now: Date, calendar: Calendar, catchUp: TimeInterval = ScheduledCommand.defaultCatchUp)
     -> Date? {
-        guard isEnabled, AutomationCommandPolicy.allows(command),
+        guard isEnabled, (routineID != nil || AutomationCommandPolicy.allows(command)),
               let recent = mostRecentFireDate(atOrBefore: now, calendar: calendar),
               now.timeIntervalSince(recent) <= catchUp else { return nil }
         return recent

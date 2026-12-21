@@ -1,0 +1,170 @@
+import SwiftUI
+@testable import HisingenDomain
+@testable import HisingenSupport
+
+/// Builds the per-trip mileage log for a claim: pick a month, set the rate, fill in missing
+/// addresses, export.
+@MainActor
+struct MileageLogSheet: View {
+    let history: HistoryWorkspace
+    let preferences: PreferencesStore
+    let vin: String
+    let months: [MonthlyMileageReport]
+    let trips: [TripHistoryEntry]
+    @State var month: Date?
+    /// Called after addresses were stored, so the trip list can show them.
+    let onChange: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var includesPrivate = false
+    @State private var rateText = ""
+    @State private var log: MileageLogExport?
+    @State private var revision = 0
+    @State private var lookup: Task<Void, Never>?
+    @State private var message: String?
+    @State private var exportError: String?
+    @State private var geocoder = ReverseGeocoder()
+
+    private var unit: DistanceUnit { preferences.distanceUnit }
+
+    private var lines: [MileageLogExport.Line] {
+        (log?.lines ?? []).filter { includesPrivate || $0.purpose == .business }
+    }
+
+    /// Lines whose missing address can be found from a stored position.
+    private var addressable: [MileageLogExport.Line] {
+        lines.filter {
+            ($0.details.startPlace.isEmpty && $0.trip.startLatitude != nil && $0.trip.startLongitude != nil)
+                || ($0.details.endPlace.isEmpty && $0.trip.endLatitude != nil && $0.trip.endLongitude != nil)
+        }
+    }
+
+    var body: some View {
+        let rate = LoggedTripValidation.parse(rateText)
+        let rateInvalid = !rateText.trimmingCharacters(in: .whitespaces).isEmpty && (rate ?? 0) <= 0
+        let business = lines.filter { $0.purpose == .business }
+        VStack(alignment: .leading, spacing: 12) {
+            Text(L10n.text("Mileage Log")).hisType(.heading, weight: .semibold)
+            Picker(L10n.text("Month"), selection: $month) {
+                Text(L10n.text("All months")).tag(Date?.none)
+                ForEach(months) { report in
+                    Text(report.monthStart.formatted(.dateTime.month(.wide).year().locale(L10n.displayLocale)))
+                        .tag(Optional(report.monthStart))
+                }
+            }
+            HistoryDashboardView.LabeledField(
+                title: L10n.format("Rate per %@ (%@)", unit.suffix, preferences.currencySymbol), text: $rateText,
+                reason: rateInvalid ? L10n.text("Enter a rate above zero, or leave it empty.") : nil)
+            Toggle(L10n.text("Include private and unclassified trips"), isOn: $includesPrivate)
+                .toggleStyle(.checkbox)
+            Divider().opacity(HisingenTheme.dividerOpacity)
+            if business.isEmpty {
+                note(L10n.text("No business trips in this selection. Mark a trip as Business in the trip list first."))
+            } else {
+                KVRow(L10n.text("Business"), L10n.format("%d trips · %@", business.count,
+                    Format.distance(km: business.reduce(0) { $0 + $1.trip.distanceKm }, decimals: 1, unit: unit)),
+                      symbol: "briefcase")
+                if let log, log.ratePerKm != nil {
+                    KVRow(L10n.text("Amount"), Format.currency(log.totalAmount, symbol: log.currency), symbol: "banknote")
+                }
+            }
+            if !addressable.isEmpty, !preferences.privacyRedactionEnabled {
+                HStack(spacing: 8) {
+                    Button(L10n.format("Look Up %d Addresses", addressable.count)) { lookUpAddresses() }
+                        .buttonStyle(.hisSecondary)
+                        .controlSize(.small)
+                        .disabled(lookup != nil)
+                    if lookup != nil { ProgressView().controlSize(.small) }
+                }
+                note(L10n.text("The start and end positions of these trips are sent to Apple to find their addresses."))
+            }
+            if let message { note(message) }
+            if let exportError {
+                Text(exportError).hisType(.micro, weight: .semibold).foregroundStyle(HisingenTheme.semanticCritical)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            note(L10n.text("Detected distances come from odometer readings. Check them, and what your tax authority requires, before you file a claim."))
+            HStack {
+                Spacer()
+                Button(L10n.text("Close"), role: .cancel) { dismiss() }
+                Button(L10n.text("Export CSV")) { export() }
+                    .buttonStyle(.hisProminent)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(lines.isEmpty || rateInvalid || lookup != nil)
+            }
+        }
+        .padding(16)
+        .frame(width: 380)
+        .onAppear {
+            rateText = preferences.mileageRatePerKm.map {
+                String(format: "%.2f", locale: L10n.displayLocale, $0 / unit.convert(km: 1.0))
+            } ?? ""
+        }
+        .onChange(of: rateText) { storeRate() }
+        .onDisappear { lookup?.cancel() }
+        .task(id: "\(month?.timeIntervalSince1970 ?? 0)_\(revision)") { await reload() }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).hisType(.micro).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func storeRate() {
+        let perUnit = LoggedTripValidation.parse(rateText)
+        let perKm = perUnit.flatMap { $0 > 0 ? $0 * unit.convert(km: 1.0) : nil }
+        guard perKm != preferences.mileageRatePerKm else { return }
+        preferences.mileageRatePerKm = perKm
+        revision &+= 1
+    }
+
+    private func reload() async {
+        let selected = trips.filter { trip in
+            month.map { Calendar.current.isDate(trip.endedAt, equalTo: $0, toGranularity: .month) } ?? true
+        }
+        let loaded = await history.mileageLog(vin: vin, trips: selected)
+        if !Task.isCancelled { log = loaded }
+    }
+
+    /// Apple limits how fast one app may ask, so a run stops at the first address it is refused
+    /// and keeps the ones it has.
+    private func lookUpAddresses() {
+        let pending = Array(addressable.prefix(40))
+        let geocoder = geocoder
+        message = nil
+        lookup = Task {
+            var found = 0
+            for line in pending {
+                var details = line.details
+                if details.startPlace.isEmpty, let lat = line.trip.startLatitude, let lon = line.trip.startLongitude {
+                    guard let place = await geocoder.geocode(latitude: lat, longitude: lon) else { break }
+                    details.startPlace = place
+                }
+                if details.endPlace.isEmpty, let lat = line.trip.endLatitude, let lon = line.trip.endLongitude {
+                    guard let place = await geocoder.geocode(latitude: lat, longitude: lon) else { break }
+                    details.endPlace = place
+                }
+                guard !Task.isCancelled, history.setTripDetails(details, tripID: line.trip.id, vin: vin) else { break }
+                found += 1
+            }
+            if found < pending.count {
+                message = L10n.format("Found addresses for %d of %d trips. Try again in a minute.", found, pending.count)
+            }
+            lookup = nil
+            revision &+= 1
+            if found > 0 { onChange() }
+        }
+    }
+
+    private func export() {
+        guard let log else { return }
+        let content = MileageLogExport(lines: lines, ratePerKm: log.ratePerKm, currency: log.currency).csv()
+        let period = month.map { $0.formatted(.iso8601.year().month()) } ?? "all"
+        exportError = nil
+        FileExport.save(content, type: .commaSeparatedText,
+                        filename: "Hisingen-mileage-log-\(period)-\(vin.suffix(6)).csv", modal: true) { url, error in
+            if let error {
+                exportError = L10n.format("Could not write %@: %@", url.lastPathComponent, error.localizedDescription)
+            }
+        }
+    }
+}

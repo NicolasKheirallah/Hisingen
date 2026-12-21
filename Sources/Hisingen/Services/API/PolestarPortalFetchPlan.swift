@@ -2,9 +2,11 @@ import Foundation
 @testable import HisingenDomain
 
 struct PolestarPortalFetchPlan: Sendable {
-    private enum Endpoint: CaseIterable {
-        case battery, exterior, health, odometer, location, availability, climate
-        case target, amp, now, locations, timer, climateTimer, cleaning
+    private enum Endpoint: String, CaseIterable {
+        case battery, exterior, health, odometer, location, availability, climate = "parking-climatization"
+        case target = "target-soc", amp = "amp-limit", now = "charge-now"
+        case locations = "charge-locations", timer = "global-charge-timer"
+        case climateTimer = "parking-climate-timer", cleaning = "pre-cleaning"
     }
     static let maximumCost = Endpoint.allCases.count
     let needsBattery: Bool
@@ -23,7 +25,8 @@ struct PolestarPortalFetchPlan: Sendable {
     let needsPreCleaning: Bool
     let estimatedCost: Int
 
-    init(features: FeatureSelection, budget: Int, rotation: Int = Calendar(identifier: .gregorian).component(.hour, from: Date())) {
+    init(features: FeatureSelection, budget: Int, rotation: Int = Calendar(identifier: .gregorian).component(.hour, from: Date()),
+         localEndpoints: Set<String> = []) {
         let candidates: [(Endpoint, Bool)] = [
             (.battery, features.contains(.chargingDetails) || features.contains(.batteryDiagnostics)),
             (.exterior, features.contains(.exteriorStatus)),
@@ -45,7 +48,9 @@ struct PolestarPortalFetchPlan: Sendable {
         let optional = wanted.filter { $0 != .battery }
         let start = optional.isEmpty ? 0 : ((rotation % optional.count) + optional.count) % optional.count
         let ordered = core + Array(optional.dropFirst(start)) + Array(optional.prefix(start))
-        let chosen = Set(ordered.prefix(max(0, budget)))
+        let local = Set(ordered.filter { localEndpoints.contains($0.rawValue) })
+        let requested = ordered.filter { !local.contains($0) }.prefix(max(0, budget))
+        let chosen = local.union(requested)
         needsBattery = chosen.contains(.battery)
         needsExterior = chosen.contains(.exterior)
         needsHealth = chosen.contains(.health)
@@ -60,6 +65,6 @@ struct PolestarPortalFetchPlan: Sendable {
         needsGlobalChargeTimer = chosen.contains(.timer)
         needsParkingClimateTimer = chosen.contains(.climateTimer)
         needsPreCleaning = chosen.contains(.cleaning)
-        estimatedCost = chosen.count
+        estimatedCost = requested.count
     }
 }

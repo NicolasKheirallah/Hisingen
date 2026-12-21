@@ -25,7 +25,9 @@ struct SettingsHouseMeterCard: View {
         SettingsConnectedServiceCard(
             title: "House Meter",
             symbol: "gauge",
-            detail: "Optional. Reads your home's electricity use from a Perific monitor, so charging can be shown against the whole house. Hisingen only reads it. Perific keeps balancing the charger."
+            detail: meter.meter?.isEqualizer == true || (meter.meter == nil && meter.easee != nil)
+                ? (meter.meter == nil ? "Not connected" : "Easee Equalizer")
+                : "Optional. Reads your home's electricity use from a Perific monitor, so charging can be shown against the whole house. Hisingen only reads it. Perific keeps balancing the charger."
         ) {
             if let chosen = meter.meter {
                 connectedView(chosen)
@@ -39,6 +41,12 @@ struct SettingsHouseMeterCard: View {
 
     private var setupView: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if let provider = meter.easee {
+                EqualizerSetup(meter: meter, provider: provider)
+                    .id(ObjectIdentifier(provider.session))
+                    .disabled(isSigningIn)
+                PanelRule()
+            }
             signInFields(detail: L10n.text("The account you use in the Perific app. It is stored in the macOS Keychain and never exported."))
             Button { Task { await signIn() } } label: {
                 Text(isSigningIn ? L10n.text("Signing in…") : L10n.text("Sign in and find meters")).frame(minHeight: 24)
@@ -75,17 +83,17 @@ struct SettingsHouseMeterCard: View {
         let reading = meter.presentation(carKw: nil)
         return VStack(alignment: .leading, spacing: 10) {
             VStack(spacing: 4) {
-                KVRow(L10n.text("Source"), "Perific")
+                KVRow(L10n.text("Source"), chosen.isEqualizer ? "Easee Equalizer" : "Perific")
                 KVRow(L10n.text("Meter"), chosen.name)
                 KVRow(L10n.text("Status"), statusText, valueWarning: needsAttention)
                 if let value = reading.houseValue {
-                    KVRow(L10n.text("House Now"), value, info: L10n.text("Calculated from the meter's current and voltage, so it can read slightly above the energy your supplier bills."))
+                    KVRow(L10n.text("House Now"), value, info: chosen.isEqualizer ? nil : L10n.text("Calculated from the meter's current and voltage, so it can read slightly above the energy your supplier bills."))
                 }
                 ForEach(reading.details) { detail in
                     KVRow(detail.label, detail.value, info: detail.info)
                 }
             }
-            if meter.link == .unauthorized {
+            if !chosen.isEqualizer, meter.link == .unauthorized {
                 PanelRule()
                 signInFields(detail: L10n.text("Perific did not accept the saved login. Enter the account and password again to reconnect."))
                 Button { Task { await reconnect(chosen) } } label: {
@@ -95,8 +103,15 @@ struct SettingsHouseMeterCard: View {
                 .disabled(isSigningIn || !credentials.isComplete)
             }
             failureView
-            Button { meter.disconnect(); password = ""; found = nil } label: {
-                Text(L10n.text("Disconnect Perific")).frame(minHeight: 24)
+            Button {
+                do {
+                    try meter.disconnect()
+                    password = ""
+                    found = nil
+                    failure = nil
+                } catch { failure = CredentialEraseError().localizedDescription }
+            } label: {
+                Text(chosen.isEqualizer ? L10n.text("Remove") : L10n.text("Disconnect Perific")).frame(minHeight: 24)
             }
             .buttonStyle(.hisSecondary(HisingenTheme.semanticCritical))
         }
@@ -197,6 +212,56 @@ struct SettingsHouseMeterCard: View {
             password = ""
         } catch {
             failure = error.localizedDescription
+        }
+    }
+}
+
+@MainActor
+private struct EqualizerSetup: View {
+    @ObservedObject var meter: HouseMeterModel
+    let provider: EaseeProvider
+    @State private var expanded = false
+    @State private var meters: [HouseMeter]?
+    @State private var failure: String?
+    @State private var selection = ""
+
+    var body: some View {
+        DisclosureGroup("Easee Equalizer", isExpanded: $expanded) {
+            if expanded {
+                VStack(alignment: .leading, spacing: 8) {
+                    if let failure {
+                        Text(failure).hisType(.label)
+                    } else if let meters {
+                        if meters.isEmpty {
+                            KVRow(L10n.text("Meter"), L10n.text("None"))
+                        } else {
+                            Picker(L10n.text("Meter"), selection: $selection) {
+                                ForEach(meters) { Text($0.name).tag($0.id) }
+                            }
+                            Button(L10n.text("Use this meter")) {
+                                guard meter.easee?.session === provider.session,
+                                      let chosen = meters.first(where: { $0.id == selection }) else { return }
+                                meter.select(chosen)
+                            }
+                            .buttonStyle(.hisProminent)
+                        }
+                    } else {
+                        ProgressView(L10n.text("Connecting…")).controlSize(.small)
+                    }
+                }
+                .task {
+                    failure = nil
+                    meters = nil
+                    do {
+                        let found = try await provider.equalizers()
+                        try Task.checkCancellation()
+                        selection = found.first?.id ?? ""
+                        meters = found
+                    } catch {
+                        if !Task.isCancelled { failure = error.localizedDescription }
+                    }
+                }
+            }
         }
     }
 }

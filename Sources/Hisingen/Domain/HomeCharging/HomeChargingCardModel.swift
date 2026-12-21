@@ -40,7 +40,7 @@ enum HomeChargingTime {
             return L10n.text("tomorrow")
         }
         let formatter = DateFormatter()
-        formatter.locale = L10n.displayLocale
+        formatter.locale = L10n.dateLocale
         formatter.timeZone = zone
         formatter.setLocalizedDateFormatFromTemplate("EEE d MMM")
         return formatter.string(from: date)
@@ -287,6 +287,15 @@ struct HomeChargingCardModel: Equatable {
             rows.append(Detail(label: L10n.text("Voltage"), value: voltsList(phases)))
             rows.append(Detail(label: L10n.text("Current per Phase"), value: ampsList(phases)))
         }
+        func appendTerminals(_ readings: HomeChargerReading<[String: Double]>?, label: String, unit: String) {
+            guard let readings, telemetry.isFresh(readings, now: now) else { return }
+            let values = readings.value.sorted { $0.key < $1.key }.map { name, value in
+                name + " " + Format.number(value, decimals: 1) + " " + unit
+            }
+            rows.append(Detail(label: label, value: values.joined(separator: " · ")))
+        }
+        appendTerminals(telemetry.terminalCurrents, label: L10n.text("Current"), unit: "A")
+        appendTerminals(telemetry.terminalVoltages, label: L10n.text("Voltage"), unit: "V")
         // The limit alone is the Current Limit card's job. This row earns its place by setting it
         // against the cable and the fuse.
         if let limits = telemetry.limits, limits.cableAmps != nil || limits.circuitFuseAmps != nil {
@@ -309,6 +318,9 @@ struct HomeChargingCardModel: Equatable {
         if let locked = telemetry.cableLocked, telemetry.isFresh(locked, now: now) {
             rows.append(Detail(label: L10n.text("Cable lock"),
                                value: locked.value ? L10n.text("Locked") : L10n.text("Unlocked")))
+        }
+        if let permanent = telemetry.permanentCableLock, telemetry.isFresh(permanent, now: now) {
+            rows.append(Detail(label: L10n.text("Cable lock"), value: permanent.value ? L10n.text("On") : L10n.text("Off")))
         }
         if let lifetime = telemetry.lifetimeEnergyKwh?.value, lifetime > 0 {
             rows.append(Detail(label: L10n.text("Lifetime energy"), value: Format.energyKwh(lifetime, decimals: 0)))
