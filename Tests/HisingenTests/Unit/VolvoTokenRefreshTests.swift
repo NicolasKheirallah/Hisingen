@@ -107,7 +107,7 @@ struct VolvoTokenRefreshTests {
 
     @MainActor
     private func makeAPI(keychain: KeychainStore) async -> VolvoAPI {
-        let suite = "VolvoTokenRefreshTests.\(UUID())"
+        let suite = TestDefaults.suite("VolvoTokenRefreshTests.\(UUID())")
         let defaults = UserDefaults(suiteName: suite)!
         let api = VolvoAPI(keychain: keychain, preferences: PreferencesStore(defaults: defaults))
         await api.configure(clientID: "test-client", clientSecret: "test-secret", vccApiKey: "test-key")

@@ -51,6 +51,7 @@ extension VehicleState {
                 energy.powerWatts = battery.chargingPowerWatts ?? energy.powerWatts
                 energy.currentAmps = battery.chargingCurrentAmps ?? energy.currentAmps
                 energy.voltageVolts = battery.chargingVoltageVolts ?? energy.voltageVolts
+                energy.dropStalePowerFlow()
                 if let reportedAt { freshness.readingDates[.charging] = reportedAt }
                 appliedReading = true
             }

@@ -232,6 +232,7 @@ struct PolestarConsumerSnapshotAssembler {
             probedCapabilities: probes.count > 0 ? probes : nil,
             otaCapabilities: otaCapabilities.value
         )
+        state.energy.dropStalePowerFlow()
         state.energy.reportedBatteryCapacityKwh = capacityKwh
         state.energy.estimatedTimeToTargetMinutes = extras?.diagnostics.timeToTargetMinutes
         func batteryDate(primaryPresent: Bool, secondaryPresent: Bool) -> Date? {

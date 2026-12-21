@@ -99,8 +99,22 @@ extension EnergyAndChargingSnapshot {
             // snapshot and the live reading below appends to it.
             samples: previous.samples
         )
+        // A just-sent command owns the displayed values until its lock expires.
+        if !policy.isCommandLocked { merged.dropStalePowerFlow() }
         merged.absorbChargingSample(at: policy.fetchedAt)
         return merged
+    }
+
+    /// Clears power, current and voltage left over from a charge that has ended. Polestar ID keeps
+    /// answering with the last charge's 10 kW after the cable is out, and a merge would otherwise
+    /// carry the previous snapshot's figures forward.
+    mutating func dropStalePowerFlow() {
+        guard !chargingState.isActivelyCharging, chargingState != .discharging else { return }
+        let ended = chargingState == .idle || chargingState == .complete || chargingState == .scheduled
+        guard connection == .disconnected || ended else { return }
+        powerWatts = nil
+        currentAmps = nil
+        voltageVolts = nil
     }
 
     /// Live charging-sample accumulation for the in-progress charging curve. Runs on every

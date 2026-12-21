@@ -185,6 +185,22 @@ struct HomeSessionAttributionTests {
                 == .unassigned(.overlapsAnotherVehicle))
     }
 
+    @Test("When two cars overlap, the paired one wins if it started with the charger and the other did not")
+    func closestStartSettlesAnOverlap() {
+        let mine = observed("YSMTEST", start: 26, end: 130, id: "mine")
+        let earlier = observed("YSMOTHER", start: -250, end: 210, id: "theirs")
+        #expect(HomeSessionAttribution.decide(candidate: candidate(), pairing: NexBlueFixture.pairing(), observed: [earlier, mine])
+                == .enrich(rowID: "mine", vin: "YSMTEST"))
+        // The other car started nearly as close, so the starts prove nothing.
+        let nearby = observed("YSMOTHER", start: -40, end: 210, id: "theirs")
+        #expect(HomeSessionAttribution.decide(candidate: candidate(), pairing: NexBlueFixture.pairing(), observed: [nearby, mine])
+                == .unassigned(.overlapsAnotherVehicle))
+        // The paired car started long after the charger did.
+        let late = observed("YSMTEST", start: 45, end: 130, id: "mine")
+        #expect(HomeSessionAttribution.decide(candidate: candidate(), pairing: NexBlueFixture.pairing(), observed: [earlier, late])
+                == .unassigned(.overlapsAnotherVehicle))
+    }
+
     @Test("Overlap is judged against the shorter session, and a brush is not a match")
     func overlapThreshold() {
         let brush = observed("YSMTEST", start: 110, end: 400, id: "brush")

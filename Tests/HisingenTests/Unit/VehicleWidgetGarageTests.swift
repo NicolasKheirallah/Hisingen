@@ -26,7 +26,7 @@ struct VehicleWidgetGarageTests {
         private let suiteName: String
 
         init() {
-            suiteName = "VehicleWidgetGarageTests.\(UUID().uuidString)"
+            suiteName = TestDefaults.suite("VehicleWidgetGarageTests.\(UUID().uuidString)")
             defaults = UserDefaults(suiteName: suiteName)!
             keychain = KeychainStore(service: "io.kheirallah.hisingen.tests.\(UUID().uuidString)")
         }

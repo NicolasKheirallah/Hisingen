@@ -11,7 +11,7 @@ struct PanelCloseBehaviorTests {
         // UUID-scoped domain + throwaway keychain service (TESTS-05): leftovers from an
         // earlier run must not be able to flip the default, and the suite must never read
         // the developer's real app keychain.
-        let suite = "HisingenTests.panel-close.\(UUID().uuidString)"
+        let suite = TestDefaults.suite("HisingenTests.panel-close.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let keychain = KeychainStore(service: "io.kheirallah.hisingen.tests.\(UUID().uuidString)")

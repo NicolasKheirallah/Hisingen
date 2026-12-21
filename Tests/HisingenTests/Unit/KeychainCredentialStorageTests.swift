@@ -12,7 +12,7 @@ struct KeychainCredentialStorageTests {
     func testEmailMigratesFromUserDefaultsIntoKeychain() throws {
         let service = "io.kheirallah.hisingen.tests.\(UUID().uuidString)"
         let keychain = KeychainStore(service: service)
-        let suiteName = "HisingenTests.\(UUID().uuidString)"
+        let suiteName = TestDefaults.suite("HisingenTests.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         defer {
             try? keychain.deleteEmail()

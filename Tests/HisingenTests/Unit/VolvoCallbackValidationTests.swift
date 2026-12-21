@@ -166,7 +166,7 @@ struct VolvoCallbackValidationTests {
     }
 
     private func makeAPI() async throws -> VolvoAPI {
-        let suite = "VolvoCallbackValidationTests.\(UUID().uuidString)"
+        let suite = TestDefaults.suite("VolvoCallbackValidationTests.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suite))
         let api = VolvoAPI(
             keychain: KeychainStore(service: "io.kheirallah.hisingen.tests.\(UUID().uuidString)"),

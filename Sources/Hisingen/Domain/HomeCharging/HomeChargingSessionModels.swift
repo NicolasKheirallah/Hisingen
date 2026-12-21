@@ -213,7 +213,7 @@ enum HomeSessionAttribution {
     enum Reason: Equatable, Sendable {
         /// The charger is shared and the paired vehicle's own charging does not overlap.
         case sharedChargerWithoutOverlap
-        /// A different vehicle's charging overlaps, alone or alongside the paired one.
+        /// A different vehicle's charging overlaps, and the paired one's start does not settle it.
         case overlapsAnotherVehicle
     }
 
@@ -227,13 +227,29 @@ enum HomeSessionAttribution {
 
     /// The share of the shorter session that must overlap for two sessions to be the same charge.
     static let requiredOverlap = 0.5
+    /// How far the paired vehicle's start may lie from the charger's. A car reports a charge a
+    /// little after the cable goes live; recorded pairs were up to 26 minutes apart.
+    static let closeStart: TimeInterval = 30 * 60
+    /// How much further off every other vehicle's start must be before the paired one is chosen.
+    static let clearStartMargin: TimeInterval = 30 * 60
 
     static func decide(candidate: HomeChargingSessionCandidate, pairing: HomeChargingPairing,
                        observed: [ObservedVehicleSession]) -> Decision {
         let overlapping = observed.filter { overlapFraction(candidate: candidate, session: $0) >= requiredOverlap }
         let others = overlapping.filter { !pairing.isPaired(toVehicle: $0.vin) }
-        if !others.isEmpty { return .unassigned(.overlapsAnotherVehicle) }
         let own = overlapping.filter { pairing.isPaired(toVehicle: $0.vin) }
+        if !others.isEmpty {
+            // Two cars charging at once, on this charger and somewhere else. The one that started
+            // with the charger is the one plugged into it, when the starts are far enough apart.
+            func startGap(_ session: ObservedVehicleSession) -> TimeInterval {
+                abs(session.start.timeIntervalSince(candidate.startedAt))
+            }
+            guard let closest = own.min(by: { startGap($0) < startGap($1) }), startGap(closest) <= closeStart,
+                  others.allSatisfy({ startGap($0) - startGap(closest) >= clearStartMargin }) else {
+                return .unassigned(.overlapsAnotherVehicle)
+            }
+            return .enrich(rowID: closest.id, vin: pairing.vin)
+        }
         if let best = own.max(by: { overlapSeconds(candidate: candidate, session: $0) < overlapSeconds(candidate: candidate, session: $1) }) {
             return .enrich(rowID: best.id, vin: pairing.vin)
         }

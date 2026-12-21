@@ -9,7 +9,7 @@ struct PolestarRefreshRequestTests {
     private static let schedulePath = "SchedulerService"
 
     private func makeClient(transport: PathRecordingTransport, session: URLSession) -> PolestarGRPC {
-        let suite = "refresh-requests.\(UUID())"
+        let suite = TestDefaults.suite("refresh-requests.\(UUID())")
         return PolestarGRPC(defaultsSuiteName: suite, session: session,
                             diagnosticLog: APIDiagnosticLogStore(), transport: transport)
     }

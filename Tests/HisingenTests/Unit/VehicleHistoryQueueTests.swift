@@ -15,7 +15,7 @@ import Testing
 struct VehicleHistoryRecorderPerformanceTests {
     @Test("Every enqueued observation reaches the history tiers, in order")
     func deliversEveryObservationInOrder() async throws {
-        let suite = "HisingenTests.HistoryWriterOrder.\(UUID())"
+        let suite = TestDefaults.suite("HisingenTests.HistoryWriterOrder.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let database = VehicleDatabase.inMemory()

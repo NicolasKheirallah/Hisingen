@@ -14,7 +14,7 @@ struct PolestarSoftwareDeadlineTests {
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
         let transport = SoftwareDeadlineTransport(firstRequestTimesOut: firstRequestTimesOut)
-        let suite = "software-deadline.\(UUID())"
+        let suite = TestDefaults.suite("software-deadline.\(UUID())")
         defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         let client = PolestarGRPC(defaultsSuiteName: suite, session: session,
                                  diagnosticLog: APIDiagnosticLogStore(), transport: transport)

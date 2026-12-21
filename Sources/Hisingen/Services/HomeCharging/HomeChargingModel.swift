@@ -125,6 +125,11 @@ final class HomeChargingModel: ObservableObject {
     /// screen; the 15-second task still feeds the command observer the real time.
     @Published private(set) var clock = Date()
 
+    /// Called with the provider's name when it refuses the saved login. Polling stops there and
+    /// imports with it, which nothing on screen shows unless the charging card is open.
+    var onSavedLoginRejected: ((String) -> Void)?
+    private var savedLoginRejectionReported = false
+
     // MARK: Internals
 
     /// The optional Perific house meter. It lives beside the charger, not inside the pairing: it reads
@@ -415,6 +420,11 @@ final class HomeChargingModel: ObservableObject {
             } catch DirectChargerError.unauthorized {
                 link = .unauthorized
                 tick()
+                logger.error("\(pairing.source.providerName, privacy: .public) refused the saved login; polling and imports stop until the reader signs in again")
+                if !savedLoginRejectionReported {
+                    savedLoginRejectionReported = true
+                    onSavedLoginRejected?(pairing.source.providerName)
+                }
                 return
             } catch is CancellationError {
                 return
@@ -443,6 +453,7 @@ final class HomeChargingModel: ObservableObject {
         telemetry = fresh
         lastContact = now
         link = .live
+        savedLoginRejectionReported = false
         clock = now
         trackSessionPeak()
         trackLiveChargingCost(for: pairing, now: now)

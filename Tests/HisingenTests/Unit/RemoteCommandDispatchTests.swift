@@ -604,7 +604,7 @@ private final class DispatchMock: RemoteCommandDispatching, CommandExecutionCont
          now: @escaping () -> Date = Date.init) {
         self.provider = RecordingProvider(brand: brand)
         self.now = now
-        scopedSuite = "RemoteCommandDispatchTests.mock.\(UUID().uuidString)"
+        scopedSuite = TestDefaults.suite("RemoteCommandDispatchTests.mock.\(UUID().uuidString)")
         scopedDefaults = UserDefaults(suiteName: scopedSuite)!
         self.preferences = PreferencesStore(defaults: scopedDefaults)
         self.receipts = CommandReceiptLedger(

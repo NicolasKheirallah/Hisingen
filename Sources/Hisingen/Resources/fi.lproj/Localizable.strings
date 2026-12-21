@@ -2735,6 +2735,8 @@
 "Add cards to %@" = "Lisää kortteja: %@";
 "Add cards to this tab in Settings → Tabs & Cards. Everything you add is the same card the other tabs draw." = "Lisää kortteja tähän välilehteen kohdassa Asetukset → Välilehdet ja kortit. Kaikki lisäämäsi kortit ovat samoja kortteja, joita muut välilehdet näyttävät.";
 "Add your Polestar Developer Portal Client ID and Client Secret in Settings first." = "Lisää ensin Polestar Developer Portalin Client ID ja Client Secret Asetuksissa.";
+"Add your Polestar Developer Portal Account ID in Settings first." = "Lisää ensin Polestar Developer Portalin tilin tunnus Asetuksissa.";
+"Polestar no longer accepts this Developer Portal client. It may have expired. Create a new one in the portal, then enter its Client ID and Client Secret in Settings." = "Polestar ei enää hyväksy tätä Developer Portalin asiakasta. Se on voinut vanhentua. Luo portaalissa uusi ja anna sen Client ID ja Client Secret Asetuksissa.";
 "Additional discharge energy expected once battery conditioning completes." = "Lisäenergiankulutus odotettavissa, kun akun esikäsittely on valmis.";
 "After Conditioning" = "Esikäsittelyn jälkeen";
 "All outcomes" = "Kaikki tulokset";

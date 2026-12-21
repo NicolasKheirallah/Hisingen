@@ -72,7 +72,7 @@ struct RefreshFetchingOptimizationTests {
     @Test("RefreshCoordinator passes bypassDisplayCaches on manual refresh and respectTTL on scheduled")
     @MainActor
     func manualRefreshBypassesDisplayCaches() async throws {
-        let suite = "HisingenRefreshCachePolicyTests.\(UUID().uuidString)"
+        let suite = TestDefaults.suite("HisingenRefreshCachePolicyTests.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let preferences = PreferencesStore(defaults: defaults)
@@ -113,7 +113,7 @@ struct RefreshFetchingOptimizationTests {
     @Test("GarageScanner interrupts a sibling fetch and discards a late result")
     @MainActor
     func garageScannerImmediateInterruptCancelsFetch() async throws {
-        let suite = "HisingenGarageInterruptTests.\(UUID().uuidString)"
+        let suite = TestDefaults.suite("HisingenGarageInterruptTests.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let preferences = PreferencesStore(defaults: defaults)

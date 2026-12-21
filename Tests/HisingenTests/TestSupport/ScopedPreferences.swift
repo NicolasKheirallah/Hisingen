@@ -19,7 +19,7 @@ final class ScopedPreferences {
     private let suiteName: String
 
     init(label: String) {
-        suiteName = "HisingenTests.\(label).\(UUID().uuidString)"
+        suiteName = TestDefaults.suite("HisingenTests.\(label).\(UUID().uuidString)")
         defaults = UserDefaults(suiteName: suiteName)!
         keychain = KeychainStore(service: "io.kheirallah.hisingen.tests.\(UUID().uuidString)")
         store = PreferencesStore(defaults: defaults, keychain: keychain)

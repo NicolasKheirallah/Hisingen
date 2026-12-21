@@ -11,11 +11,11 @@ Both `PolestarError` and `VolvoError` are provider-specific `Error, LocalizedErr
 | 2xx | success | success |
 | 401 | `.authenticationRequired(.expiredSession)` | `.authenticationRequired(.expiredSession)` (or `.appNotConfigured` if the body mentions the VCC API key) |
 | 403 | `.permissionDenied`, or `.authenticationRequired` for specific calls that pass `forbiddenIsAuthentication: true` | `.permissionDenied` for discovery/commands; `.regionRestricted` for per-vehicle telemetry GETs (see below) |
-| 429 | `.rateLimited(retryAfter:)`: `Retry-After` header actually parsed | `.rateLimited(retryAfter: nil)`: `Retry-After` header **never parsed**, always `nil` |
+| 429 | `.rateLimited(retryAfter:)`: `Retry-After` header actually parsed | `.rateLimited(retryAfter:)`: same parsing |
 | 5xx | `.server(statusCode:)` | `.server(statusCode:)` |
 | other 4xx | `.client(statusCode:)` | `.client(statusCode:)` |
 
-**`Retry-After` parsing (Polestar only):** `retryAfter(from:)` handles both raw-seconds (`Retry-After: 30`) and HTTP-date (`Retry-After: Wed, 21 Oct 2026 07:28:00 GMT`) formats, converting the latter to a relative interval. Volvo's `httpFailure` is always called with `retryAfter: nil` at every call site: a real gap, not a deliberate simplification; see
+**`Retry-After` parsing:** `ServiceResponseClassifier.retryAfter(from:)` serves both providers. It handles raw seconds (`Retry-After: 30`) and HTTP dates (`Retry-After: Wed, 21 Oct 2026 07:28:00 GMT`), converting a date to a relative interval.
 
 ## Volvo's `regionRestricted` heuristic
 

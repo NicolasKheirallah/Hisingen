@@ -213,7 +213,7 @@ struct VolvoIdentityProviderTests {
     private func makeAPI(clientID: String, sessionIssuedBy: VolvoIdentityProvider? = nil,
                          backoffs: ProviderBackoffStore? = nil) async -> (api: VolvoAPI, keychain: KeychainStore) {
         let keychain = KeychainStore(service: "io.kheirallah.hisingen.tests.\(UUID().uuidString)")
-        let defaults = UserDefaults(suiteName: "VolvoIdentityProviderTests.\(UUID())")!
+        let defaults = UserDefaults(suiteName: TestDefaults.suite("VolvoIdentityProviderTests.\(UUID())"))!
         let preferences = PreferencesStore(defaults: defaults)
         preferences.volvoRestrictedScopesEnabled = false
         // Defaults to a session from the client's own system, the usual case after sign-in.

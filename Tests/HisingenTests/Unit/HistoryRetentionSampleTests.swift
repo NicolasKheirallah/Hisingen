@@ -8,7 +8,7 @@ import Foundation
 struct HistoryRetentionSampleTests {
 
     private func makeDefaults(_ name: String) -> UserDefaults {
-        let suite = "HisingenTests.HistoryRetentionSample.\(name)"
+        let suite = TestDefaults.suite("HisingenTests.HistoryRetentionSample.\(name)")
         let defaults = UserDefaults(suiteName: suite)!
         defaults.removePersistentDomain(forName: suite)
         return defaults
@@ -26,7 +26,7 @@ struct HistoryRetentionSampleTests {
     @Test("Saved sample retention is read from defaults, falling back to 90 days")
     func resolvesSavedRetention() {
         let defaults = makeDefaults("resolve")
-        defer { defaults.removePersistentDomain(forName: "HisingenTests.HistoryRetentionSample.resolve") }
+        defer { defaults.removePersistentDomain(forName: TestDefaults.suite("HisingenTests.HistoryRetentionSample.resolve")) }
 
         #expect(HistoryRetention.sampleRetentionDays(defaults: defaults) == 90)
 

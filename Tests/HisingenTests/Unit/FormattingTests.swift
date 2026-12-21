@@ -9,7 +9,7 @@ struct FormattingTests {
     /// Isolated preference store per test – the dead `Preferences` global (deleted) wrote to
     /// `UserDefaults.standard` and leaked state across runs on developer machines.
     private func makeStore() throws -> (store: PreferencesStore, defaults: UserDefaults, suiteName: String) {
-        let suiteName = "HisingenTests.\(UUID().uuidString)"
+        let suiteName = TestDefaults.suite("HisingenTests.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         return (PreferencesStore(defaults: defaults), defaults, suiteName)
     }
@@ -309,7 +309,7 @@ struct FormattingTests {
 
     @Test
     func testDiskSnapshotExpiresAndOmitsPersonalDetails() throws {
-        let suiteName = "HisingenTests.\(UUID().uuidString)"
+        let suiteName = TestDefaults.suite("HisingenTests.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
         let store = VehicleStateStore(defaults: defaults, database: .inMemory())
@@ -539,7 +539,7 @@ struct FormattingTests {
 
     @Test
     func testChargingSessionSamplesSurviveCachedStateRoundTrip() async throws {
-        let suiteName = "HisingenTests.ChargingSamples.\(UUID().uuidString)"
+        let suiteName = TestDefaults.suite("HisingenTests.ChargingSamples.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
 

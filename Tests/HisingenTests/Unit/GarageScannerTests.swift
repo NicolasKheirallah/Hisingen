@@ -7,7 +7,7 @@ import Testing
 @MainActor
 struct GarageScannerTests {
     private func makeDefaults() throws -> (UserDefaults, String) {
-        let suiteName = "HisingenGarageScannerTests.\(UUID().uuidString)"
+        let suiteName = TestDefaults.suite("HisingenGarageScannerTests.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         return (defaults, suiteName)
     }

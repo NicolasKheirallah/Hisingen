@@ -19,7 +19,7 @@ struct FleetStoreTests {
 
     @Test
     func activeStateOverridesRetainedStateWithoutPersistingItsOptimisticValues() throws {
-        let suite = "FleetStoreTests.\(UUID())"
+        let suite = TestDefaults.suite("FleetStoreTests.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let preferences = PreferencesStore(defaults: defaults)
@@ -38,7 +38,7 @@ struct FleetStoreTests {
 
     @Test
     func forgettingAnAccountClearsItsRetainedSnapshotsAndPreservesTheOtherBrand() throws {
-        let suite = "FleetStoreTests.\(UUID())"
+        let suite = TestDefaults.suite("FleetStoreTests.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let preferences = PreferencesStore(defaults: defaults)

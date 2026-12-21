@@ -45,6 +45,7 @@ extension ChargingSessionLedger {
         var end: Date
         var startReason: String?
         var stopReason: String?
+        var attribution: String?
     }
 
     /// Vehicle-observed sessions near a window, for matching. Rows the charger created are not
@@ -90,6 +91,14 @@ extension ChargingSessionLedger {
                                cost: HomeSessionCost?, locationName: String?) throws -> WallboxRecordResult {
         // 1. The same key: a repeated sync.
         if let existing = try wallboxRow(key: candidate.key) {
+            // A row left unassigned because two cars overlapped moves to its car once the match is
+            // clear. The candidate carries every figure the row held, so nothing is lost with it.
+            if existing.attribution == WallboxAttribution.anotherVehicle, case .enrich(let rowID, _) = decision,
+               try !hasWallboxSession(rowID: rowID) {
+                try deleteUnassignedRow(id: existing.id)
+                try writeWallboxColumns(rowID: rowID, candidate: candidate, cost: cost, attribution: WallboxAttribution.overlap)
+                return WallboxRecordResult(rowID: rowID, kind: .enriched)
+            }
             let same = Self.sameFigures(existing, candidate, cost: cost)
             if !same { try writeWallboxColumns(rowID: existing.id, candidate: candidate, cost: cost, attribution: nil) }
             return WallboxRecordResult(rowID: existing.id, kind: same ? .unchanged : .updated)
@@ -139,6 +148,13 @@ extension ChargingSessionLedger {
             let id = try insertWallboxRow(candidate, vin: "", cost: cost, locationName: locationName, attribution: label)
             return WallboxRecordResult(rowID: id, kind: .inserted)
         }
+    }
+
+    private func deleteUnassignedRow(id: String) throws {
+        try sql.query(sql: "DELETE FROM charging_sessions WHERE id = ? AND vin = '' AND energy_source = 'wallbox_only';") { stmt in
+            try stmt.bindText(id, at: 1)
+            try stmt.executeUpdate()
+        } process: { _ in }
     }
 
     private func hasWallboxSession(rowID: String) throws -> Bool {
@@ -202,7 +218,7 @@ extension ChargingSessionLedger {
         SELECT id, wallbox_key_kind, wallbox_session_key, wallbox_measured_at, wallbox_energy_kwh, wallbox_cost,
                COALESCE(wallbox_started_at, started_at),
                COALESCE(wallbox_ended_at, ended_at, started_at),
-               wallbox_start_reason, wallbox_stop_reason
+               wallbox_start_reason, wallbox_stop_reason, wallbox_attribution
         FROM charging_sessions
         """
 
@@ -211,7 +227,8 @@ extension ChargingSessionLedger {
         return WallboxRowRef(id: id, keyKind: stmt.columnText(at: 1), key: stmt.columnText(at: 2),
                              measuredAt: stmt.columnDate(at: 3), energyKwh: stmt.columnDouble(at: 4),
                              cost: stmt.columnDouble(at: 5), start: start, end: end,
-                             startReason: stmt.columnText(at: 8), stopReason: stmt.columnText(at: 9))
+                             startReason: stmt.columnText(at: 8), stopReason: stmt.columnText(at: 9),
+                             attribution: stmt.columnText(at: 10))
     }
 
     private func writeWallboxColumns(rowID: String, candidate: HomeChargingSessionCandidate,

@@ -17,7 +17,7 @@ struct PolestarCommandVerificationTests {
     }
 
     @Test func angleChangeDownloadsTheNewSelectedImage() async throws {
-        let suiteName = "io.kheirallah.hisingen.tests.artwork.\(UUID())"
+        let suiteName = TestDefaults.suite("io.kheirallah.hisingen.tests.artwork.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
         let keychain = KeychainStore(service: suiteName)

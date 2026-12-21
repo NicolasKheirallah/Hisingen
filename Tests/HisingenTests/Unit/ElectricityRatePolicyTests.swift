@@ -121,8 +121,8 @@ struct ElectricityRatePolicyTests {
 struct MarketCountryTests {
 
     private func store(_ name: String) -> PreferencesStore {
-        let defaults = UserDefaults(suiteName: "MarketCountryTests.\(name)")!
-        defaults.removePersistentDomain(forName: "MarketCountryTests.\(name)")
+        let defaults = UserDefaults(suiteName: TestDefaults.suite("MarketCountryTests.\(name)"))!
+        defaults.removePersistentDomain(forName: TestDefaults.suite("MarketCountryTests.\(name)"))
         return PreferencesStore(defaults: defaults)
     }
 

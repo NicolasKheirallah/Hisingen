@@ -2743,6 +2743,8 @@
 "Add cards to %@" = "Kaarten toevoegen aan %@";
 "Add cards to this tab in Settings → Tabs & Cards. Everything you add is the same card the other tabs draw." = "Voeg kaarten toe aan dit tabblad via Instellingen → Tabbladen en kaarten. Alles wat je toevoegt is dezelfde kaart die de andere tabbladen tonen.";
 "Add your Polestar Developer Portal Client ID and Client Secret in Settings first." = "Voeg eerst je Client ID en Client Secret van het Polestar Developer Portal toe in Instellingen.";
+"Add your Polestar Developer Portal Account ID in Settings first." = "Voeg eerst je account-ID van het Polestar Developer Portal toe in Instellingen.";
+"Polestar no longer accepts this Developer Portal client. It may have expired. Create a new one in the portal, then enter its Client ID and Client Secret in Settings." = "Polestar accepteert deze client van het Developer Portal niet meer. Mogelijk is deze verlopen. Maak een nieuwe aan in het portal en voer daarna de Client ID en Client Secret in bij Instellingen.";
 "Additional discharge energy expected once battery conditioning completes." = "Extra ontladingsenergie wordt verwacht zodra de batterijconditionering is afgerond.";
 "After Conditioning" = "Na conditionering";
 "All outcomes" = "Alle resultaten";

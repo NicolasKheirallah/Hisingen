@@ -17,7 +17,7 @@ struct PersistenceAuditFixTests {
 
     @Test
     func activationDeletesLegacyPlistCachesWithoutImportingThem() throws {
-        let suite = "HisingenTests.LegacyMirrors.\(UUID())"
+        let suite = TestDefaults.suite("HisingenTests.LegacyMirrors.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let vin = "YSM-LEGACY-A"
@@ -57,7 +57,7 @@ struct PersistenceAuditFixTests {
 
     @Test
     func sessionErasePropagatesDatabaseFailure() throws {
-        let suite = "HisingenTests.EraseFailure.\(UUID())"
+        let suite = TestDefaults.suite("HisingenTests.EraseFailure.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let db = VehicleDatabase.inMemory()
@@ -92,7 +92,7 @@ struct PersistenceAuditFixTests {
 
     @Test
     func queuedHistoryCannotRepopulateAfterErase() async throws {
-        let suite = "HisingenTests.HistoryErase.\(UUID())"
+        let suite = TestDefaults.suite("HisingenTests.HistoryErase.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let db = VehicleDatabase.inMemory()
@@ -121,7 +121,7 @@ struct PersistenceAuditFixTests {
     }
     @Test(arguments: ["locationsVehicle", "sessionVehicle", "locationsAll", "sessionAll", "everythingAll"])
     func scopedEraseInvalidatesOnlyAffectedQueuedHistory(scope: String) async throws {
-        let suite = "HisingenTests.ScopedHistoryErase.\(UUID())"
+        let suite = TestDefaults.suite("HisingenTests.ScopedHistoryErase.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let db = VehicleDatabase.inMemory()
@@ -182,7 +182,7 @@ struct PersistenceAuditFixTests {
 
     @Test
     func fullFleetEraseCallsTheInjectedAccountClearHookOnly() throws {
-        let suite = "HisingenTests.AccountHook.\(UUID())"
+        let suite = TestDefaults.suite("HisingenTests.AccountHook.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         var clears = 0
@@ -199,7 +199,7 @@ struct PersistenceAuditFixTests {
 
     @Test
     func admissionFenceRejectsObservationsDuringBackgroundErase() async throws {
-        let suite = "HisingenTests.AdmissionFence.\(UUID())"
+        let suite = TestDefaults.suite("HisingenTests.AdmissionFence.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let db = VehicleDatabase.inMemory()
@@ -249,7 +249,7 @@ struct PersistenceAuditFixTests {
 
     @Test
     func failedLocationEraseReopensAdmissionAndKeepsLocationRecordingDisabled() async throws {
-        let suite = "HisingenTests.FailedLocationErase.\(UUID())"
+        let suite = TestDefaults.suite("HisingenTests.FailedLocationErase.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let database = VehicleDatabase.inMemory()

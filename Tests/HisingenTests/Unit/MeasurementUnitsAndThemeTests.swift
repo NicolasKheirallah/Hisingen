@@ -9,7 +9,7 @@ struct MeasurementUnitsAndThemeTests {
     @Test
     @MainActor
     func testInjectedPreferencesStoreOwnsPanelAndPrivacySettings() throws {
-        let suiteName = "HisingenTests.preferences.\(UUID().uuidString)"
+        let suiteName = TestDefaults.suite("HisingenTests.preferences.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
         let store = PreferencesStore(defaults: defaults)
@@ -122,7 +122,7 @@ struct MeasurementUnitsAndThemeTests {
     @Test
     @MainActor
     func testSoftwareEventDismissalIsPerVehicleAndReversible() throws {
-        let suiteName = "hisingen.tests.software-dismissal.\(UUID().uuidString)"
+        let suiteName = TestDefaults.suite("hisingen.tests.software-dismissal.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
         let store = PreferencesStore(defaults: defaults)
@@ -185,7 +185,7 @@ struct MeasurementUnitsAndThemeTests {
         #expect(AppearanceMode.light.nsAppearance?.name == .aqua)
         #expect(AppearanceMode.dark.nsAppearance?.name == .darkAqua)
 
-        let suiteName = "HisingenTests.\(UUID().uuidString)"
+        let suiteName = TestDefaults.suite("HisingenTests.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
         let store = PreferencesStore(defaults: defaults)

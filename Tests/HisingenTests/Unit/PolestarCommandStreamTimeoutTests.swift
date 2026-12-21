@@ -26,7 +26,7 @@ struct PolestarCommandStreamTimeoutTests {
         configuration.protocolClasses = [StalledCommandStream.self]
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
-        let suite = "HisingenPolestarCommandTimeout.\(UUID().uuidString)"
+        let suite = TestDefaults.suite("HisingenPolestarCommandTimeout.\(UUID().uuidString)")
         defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         let grpc = PolestarGRPC(defaultsSuiteName: suite, session: session,
                                 diagnosticLog: APIDiagnosticLogStore())

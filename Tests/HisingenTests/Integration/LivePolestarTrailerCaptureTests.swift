@@ -25,7 +25,7 @@ struct LivePolestarTrailerCaptureTests {
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
         let identifier = UUID().uuidString
         let keychain = KeychainStore(service: "io.kheirallah.hisingen.trailer-capture.\(identifier)")
-        let suite = "io.kheirallah.hisingen.trailer-capture.\(identifier)"
+        let suite = TestDefaults.suite("io.kheirallah.hisingen.trailer-capture.\(identifier)")
         guard let defaults = UserDefaults(suiteName: suite) else {
             Issue.record("Could not create isolated capture preferences")
             return

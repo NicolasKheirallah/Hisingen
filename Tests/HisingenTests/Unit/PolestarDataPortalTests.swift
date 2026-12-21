@@ -214,7 +214,7 @@ struct PolestarDataPortalTests {
     @Test
     @MainActor
     func providerRegistrySwitchesBasedOnPolestarConnectionMode() async throws {
-        let suite = "io.kheirallah.hisingen.portal.registry.\(UUID().uuidString)"
+        let suite = TestDefaults.suite("io.kheirallah.hisingen.portal.registry.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let preferences = PreferencesStore(defaults: defaults)
@@ -1467,7 +1467,7 @@ struct PolestarDataPortalTests {
     @Test
     @MainActor
     func augmentedModeResumesSessionWithPortalCredentials() throws {
-        let suite = "io.kheirallah.hisingen.augmented-test.\(UUID().uuidString)"
+        let suite = TestDefaults.suite("io.kheirallah.hisingen.augmented-test.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
 
@@ -1501,7 +1501,7 @@ struct PolestarDataPortalTests {
             UserDefaults.standard.set(previousPassword, forKey: "has_polestar_password")
         }
 
-        let suite = "io.kheirallah.hisingen.augmented-gate.\(UUID().uuidString)"
+        let suite = TestDefaults.suite("io.kheirallah.hisingen.augmented-gate.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
 

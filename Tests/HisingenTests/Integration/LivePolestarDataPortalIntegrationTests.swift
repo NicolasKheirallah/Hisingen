@@ -45,7 +45,7 @@ struct LivePolestarDataPortalIntegrationTests {
             clientSecret: clientSecret
         )
 
-        let suite = "io.kheirallah.hisingen.live-portal-prefs.\(UUID().uuidString)"
+        let suite = TestDefaults.suite("io.kheirallah.hisingen.live-portal-prefs.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let preferences = PreferencesStore(defaults: defaults)

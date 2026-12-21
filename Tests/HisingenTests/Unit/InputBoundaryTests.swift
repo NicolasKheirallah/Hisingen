@@ -10,7 +10,7 @@ struct InputBoundaryTests {
     @Test
     func testTemperatureClampingAndStepPrecision() throws {
 
-        let suiteName = "HisingenTests.\(UUID().uuidString)"
+        let suiteName = TestDefaults.suite("HisingenTests.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
         let store = PreferencesStore(defaults: defaults)

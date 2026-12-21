@@ -63,7 +63,7 @@ struct CustomThemeTests {
     }
 
     @Test func storeSavesReplacesAndDeletesWithFallback() throws {
-        let suite = "io.kheirallah.hisingen.tests.customthemes.\(UUID())"
+        let suite = TestDefaults.suite("io.kheirallah.hisingen.tests.customthemes.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
 
@@ -86,7 +86,7 @@ struct CustomThemeTests {
     }
 
     @Test func themesComeBackFromTheDatabaseWhenPreferencesAreCleared() throws {
-        let suite = "io.kheirallah.hisingen.tests.customthemes.db.\(UUID())"
+        let suite = TestDefaults.suite("io.kheirallah.hisingen.tests.customthemes.db.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let database = VehicleDatabase.inMemory()
@@ -106,7 +106,7 @@ struct CustomThemeTests {
     }
 
     @Test func themesMadeBeforeTheTableExistedMoveIntoTheDatabase() throws {
-        let suite = "io.kheirallah.hisingen.tests.customthemes.legacy.\(UUID())"
+        let suite = TestDefaults.suite("io.kheirallah.hisingen.tests.customthemes.legacy.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let database = VehicleDatabase.inMemory()

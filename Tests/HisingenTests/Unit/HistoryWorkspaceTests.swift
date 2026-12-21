@@ -17,7 +17,7 @@ struct HistoryWorkspaceTests {
         let suite: String
 
         init(label: String) {
-            let suite = "HisingenTests.\(label).\(UUID().uuidString)"
+            let suite = TestDefaults.suite("HisingenTests.\(label).\(UUID().uuidString)")
             let defaults = UserDefaults(suiteName: suite)!
             let database = VehicleDatabase.inMemory()
             let store = PreferencesStore(defaults: defaults,

@@ -14,7 +14,7 @@ struct PanelInspectionTests {
         let path = try #require(environment["HISINGEN_PANEL_RENDERS"])
         let output = URL(fileURLWithPath: path, isDirectory: true)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
-        let suite = "io.kheirallah.hisingen.tests.panel.\(UUID())"
+        let suite = TestDefaults.suite("io.kheirallah.hisingen.tests.panel.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let keychain = KeychainStore(service: suite)

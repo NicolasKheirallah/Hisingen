@@ -21,7 +21,7 @@ struct PolestarCommandDeadlineTests {
     }
 
     private func send(_ parts: [PolestarGRPCResponsePart], trailers: Bool = true) async throws -> Data {
-        let suite = "HisingenPolestarCommandDeadline.\(UUID().uuidString)"
+        let suite = TestDefaults.suite("HisingenPolestarCommandDeadline.\(UUID().uuidString)")
         defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         let grpc = PolestarGRPC(defaultsSuiteName: suite, diagnosticLog: APIDiagnosticLogStore(),
                                 transport: ScriptedTransport(supportsTrailers: trailers, parts: parts))

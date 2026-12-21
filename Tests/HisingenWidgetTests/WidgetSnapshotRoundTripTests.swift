@@ -24,12 +24,17 @@ struct WidgetSnapshotRoundTripTests {
         private let suiteName: String
 
         init() {
-            suiteName = "HisingenWidgetTests.\(UUID().uuidString)"
+            // A path keeps the suite's plist out of ~/Library/Preferences, where emptying it leaves a file.
+            suiteName = FileManager.default.temporaryDirectory
+                .appendingPathComponent("HisingenWidgetTests.\(UUID().uuidString)").path
             defaults = UserDefaults(suiteName: suiteName)!
             keychain = KeychainStore(service: "io.kheirallah.hisingen.tests.\(UUID().uuidString)")
         }
 
-        deinit { defaults.removePersistentDomain(forName: suiteName) }
+        deinit {
+            defaults.removePersistentDomain(forName: suiteName)
+            try? FileManager.default.removeItem(atPath: suiteName + ".plist")
+        }
 
         @MainActor func preferences() -> PreferencesStore {
             PreferencesStore(defaults: defaults, keychain: keychain)

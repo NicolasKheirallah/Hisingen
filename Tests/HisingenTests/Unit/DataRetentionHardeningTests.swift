@@ -21,7 +21,7 @@ struct DataRetentionHardeningTests {
     }
 
     private func makeDefaults() throws -> UserDefaults {
-        try #require(UserDefaults(suiteName: "io.kheirallah.hisingen.retentiontest.\(UUID().uuidString)"))
+        try #require(UserDefaults(suiteName: TestDefaults.suite("io.kheirallah.hisingen.retentiontest.\(UUID().uuidString)")))
     }
 
     @Test
@@ -183,8 +183,8 @@ struct DataRetentionHardeningTests {
 
     @Test
     func legacyDefaultsAreCarriedForwardOnce() throws {
-        let legacyName = "io.kheirallah.hisingen.retentiontest.\(UUID().uuidString)"
-        let targetName = "io.kheirallah.hisingen.retentiontest.\(UUID().uuidString)"
+        let legacyName = TestDefaults.suite("io.kheirallah.hisingen.retentiontest.\(UUID().uuidString)")
+        let targetName = TestDefaults.suite("io.kheirallah.hisingen.retentiontest.\(UUID().uuidString)")
         let legacy = try #require(UserDefaults(suiteName: legacyName))
         let target = try #require(UserDefaults(suiteName: targetName))
         defer {

@@ -107,7 +107,7 @@ struct VolvoCommandOutcomeTests {
     @MainActor
     private func makeAPI(reply: CommandTransport.Reply) async -> VolvoAPI {
         let keychain = KeychainStore(service: "io.kheirallah.hisingen.tests.\(UUID().uuidString)")
-        let defaults = UserDefaults(suiteName: "VolvoCommandOutcomeTests.\(UUID())")!
+        let defaults = UserDefaults(suiteName: TestDefaults.suite("VolvoCommandOutcomeTests.\(UUID())"))!
         let api = VolvoAPI(keychain: keychain, preferences: PreferencesStore(defaults: defaults))
         await api.configure(clientID: "test-client", clientSecret: "test-secret", vccApiKey: "test-key")
         CommandTransport.reply.set(reply)

@@ -136,6 +136,17 @@ final class TokenLifecycle: @unchecked Sendable {
     private var grantStorage: (id: UUID, expectedToken: String?)?
     private static let refreshTokenHistoryLimit = 8
     private var lastGrantAt: Date?
+    /// A rotated token storage would not take. The durable copy is one the identity provider has
+    /// already retired, so quitting now would sign the reader out; the write is retried until it
+    /// lands. `expectedDurable` is what storage held at the failure, so a token another process
+    /// saved since, or a sign-out that deleted it, is never overwritten.
+    private struct UnsavedRotation {
+        let token: String
+        let expectedDurable: String?
+        var lastAttempt: Date
+    }
+    private var unsavedRotation: UnsavedRotation?
+    private static let unsavedRetryInterval: TimeInterval = 30
     /// The most recent grants that were applied, newest last. A caller that joined a grant and
     /// resumes late must still find it applied even when newer grants landed in between; one slot
     /// answered "not current" for it and turned a good grant into a cancellation.
@@ -259,6 +270,7 @@ final class TokenLifecycle: @unchecked Sendable {
 
         switch decision {
         case .skip:
+            await retryUnsavedRotation(now: now)
             return .notNeeded
         case .join(let entry):
             return try await apply(entry, now: now, epochIsCurrent: epochIsCurrent)
@@ -392,10 +404,72 @@ final class TokenLifecycle: @unchecked Sendable {
                 if rotated != previous { rememberRefreshToken(previous) }
             }
             storedRefreshToken = rotated
-            try save(rotated)
+            do { try save(rotated) }
+            catch {
+                noteUnsavedRotation(rotated, at: .distantPast)
+                throw error
+            }
+            unsavedRotation = nil
             if sharedStore != nil {
                 grantStorage?.expectedToken = rotated
                 requiresDurableRefresh = true
+            }
+        }
+    }
+
+    private func noteUnsavedRotation(_ token: String, at date: Date) {
+        let expected = grantStorage?.expectedToken
+        guard sharedStore == nil || expected != nil else { return }
+        unsavedRotation = UnsavedRotation(token: token, expectedDurable: expected, lastAttempt: date)
+    }
+
+    private func retryUnsavedRotation(now: Date) async {
+        let due = locked { () -> Bool in
+            guard inFlight == nil, let pending = unsavedRotation,
+                  now.timeIntervalSince(pending.lastAttempt) >= Self.unsavedRetryInterval else { return false }
+            unsavedRotation?.lastAttempt = now
+            return true
+        }
+        guard due else { return }
+        guard let sharedStore else {
+            saveUnsavedRotation()
+            return
+        }
+        _ = try? await sharedStore.withLock {
+            self.saveUnsavedRotation()
+            return .alreadyAdopted
+        }
+    }
+
+    private func saveUnsavedRotation() {
+        locked {
+            guard inFlight == nil, let pending = unsavedRotation, storedRefreshToken == pending.token else { return }
+            do {
+                if let sharedStore {
+                    let durable = try sharedStore.readRefreshToken()
+                    guard durable == pending.expectedDurable || durable == pending.token else {
+                        unsavedRotation = nil
+                        return
+                    }
+                    if durable != pending.token { try persist(pending.token) }
+                    requiresDurableRefresh = true
+                    if let accessToken = storedAccessToken, let expiry = storedTokenExpiry {
+                        try sharedStore.writeSession(StoredOAuthSession(
+                            accessToken: accessToken,
+                            refreshToken: pending.token,
+                            expiresAt: expiry,
+                            lifetime: storedTokenLifetime,
+                            generation: storedGeneration,
+                            previousRefreshTokenHashes: storedPreviousRefreshTokenHashes
+                        ))
+                    }
+                } else {
+                    try persist(pending.token)
+                }
+                unsavedRotation = nil
+                logger.notice("\(self.providerName, privacy: .public) refresh token saved on retry")
+            } catch {
+                logger.error("\(self.providerName, privacy: .public) refresh token persistence retry failed")
             }
         }
     }
@@ -541,8 +615,10 @@ final class TokenLifecycle: @unchecked Sendable {
                 if sharedStore != nil, let previous { rememberRefreshToken(previous) }
                 do {
                     try persist(renewable)
+                    unsavedRotation = nil
                     if sharedStore != nil { requiresDurableRefresh = true }
                 } catch {
+                    noteUnsavedRotation(renewable, at: now)
                     logger.error("\(self.providerName, privacy: .public) refresh token persistence failed")
                 }
             }
@@ -579,6 +655,7 @@ final class TokenLifecycle: @unchecked Sendable {
             storedGeneration = generation
             storedPreviousRefreshTokenHashes = []
             requiresDurableRefresh = false
+            unsavedRotation = nil
             lastGrantAt = now
             return (renewable, previous, generation)
         }
@@ -663,6 +740,7 @@ final class TokenLifecycle: @unchecked Sendable {
             storedGeneration = 0
             storedPreviousRefreshTokenHashes = []
             requiresDurableRefresh = false
+            unsavedRotation = nil
         }
         return cancelled
     }

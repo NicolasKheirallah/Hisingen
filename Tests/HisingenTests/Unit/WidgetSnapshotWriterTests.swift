@@ -19,7 +19,7 @@ struct WidgetSnapshotWriterTests {
         private let suiteName: String
 
         init() {
-            suiteName = "WidgetSnapshotWriterTests.\(UUID().uuidString)"
+            suiteName = TestDefaults.suite("WidgetSnapshotWriterTests.\(UUID().uuidString)")
             defaults = UserDefaults(suiteName: suiteName)!
             keychain = KeychainStore(service: "io.kheirallah.hisingen.tests.\(UUID().uuidString)")
         }

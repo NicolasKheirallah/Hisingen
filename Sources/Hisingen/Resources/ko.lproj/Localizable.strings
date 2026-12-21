@@ -2735,6 +2735,8 @@
 "Add cards to %@" = "%@에 카드 추가";
 "Add cards to this tab in Settings → Tabs & Cards. Everything you add is the same card the other tabs draw." = "설정 → Tabs & Cards에서 이 탭에 카드를 추가하세요. 추가한 카드는 다른 탭에 표시되는 것과 같은 카드입니다.";
 "Add your Polestar Developer Portal Client ID and Client Secret in Settings first." = "먼저 설정에서 Polestar Developer Portal 클라이언트 ID와 클라이언트 비밀 값을 추가하세요.";
+"Add your Polestar Developer Portal Account ID in Settings first." = "먼저 설정에서 Polestar Developer Portal 계정 ID를 추가하세요.";
+"Polestar no longer accepts this Developer Portal client. It may have expired. Create a new one in the portal, then enter its Client ID and Client Secret in Settings." = "Polestar가 이 Developer Portal 클라이언트를 더 이상 허용하지 않습니다. 만료되었을 수 있습니다. 포털에서 새 클라이언트를 만든 다음 설정에서 클라이언트 ID와 클라이언트 비밀 값을 입력하세요.";
 "Additional discharge energy expected once battery conditioning completes." = "배터리 컨디셔닝이 끝나면 추가로 방전될 것으로 예상되는 에너지입니다.";
 "After Conditioning" = "컨디셔닝 후";
 "All outcomes" = "모든 결과";

@@ -173,6 +173,26 @@ struct HomeWallboxLedgerTests {
         #expect(ledger.recentChargingSessions(for: "YSMOTHER").first?.wallbox == nil)
     }
 
+    @Test("A session stored unassigned moves to its vehicle once the match is clear, leaving one row")
+    func unassignedSessionIsReassigned() throws {
+        let ledger = VehicleDatabase.inMemory().charging
+        ingestVehicleCharge(ledger, vin: vin, from: 2, to: 130)
+        let mine = try #require(ledger.recentChargingSessions(for: vin).first)
+        _ = ledger.recordWallboxSession(candidate(), decision: .unassigned(.overlapsAnotherVehicle), cost: fixedCost, locationName: "Home")
+        #expect(ledger.unassignedWallboxSessions(chargerID: "NX1234567").count == 1)
+
+        let decision = HomeSessionAttribution.Decision.enrich(rowID: mine.id, vin: vin)
+        let result = try #require(ledger.recordWallboxSession(candidate(), decision: decision, cost: fixedCost, locationName: "Home"))
+        #expect(result == .init(rowID: mine.id, kind: .enriched))
+        #expect(ledger.unassignedWallboxSessions(chargerID: "NX1234567").isEmpty)
+        #expect(ledger.wallboxSessionCount(chargerID: "NX1234567") == 1)
+        let row = try #require(ledger.recentChargingSessions(for: vin).first)
+        #expect(row.wallbox?.energyKwh == 16.2)
+        #expect(row.wallbox?.attribution == "overlap")
+        let again = try #require(ledger.recordWallboxSession(candidate(), decision: decision, cost: fixedCost, locationName: "Home"))
+        #expect(again.kind == .unchanged)
+    }
+
     @Test("A dedicated charger's session recorded with no battery reading is kept without inventing percentages")
     func noBatteryReading() throws {
         let ledger = VehicleDatabase.inMemory().charging

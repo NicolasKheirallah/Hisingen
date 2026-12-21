@@ -15,7 +15,7 @@ struct KeychainProductionGuardTests {
     }
 
     @Test func aDefaultConstructedPreferencesStoreDoesNotPersistAnEmail() throws {
-        let suite = "KeychainProductionGuardTests.\(UUID())"
+        let suite = TestDefaults.suite("KeychainProductionGuardTests.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let preferences = PreferencesStore(defaults: defaults)

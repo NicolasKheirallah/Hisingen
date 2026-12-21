@@ -32,7 +32,7 @@ struct PanelModelTests {
     /// A store and keychain scoped to this test, paired into the connection model and the
     /// history workspace the panel serves.
     private func makeAccountServices(database: VehicleDatabase) -> (accountConnection: AccountConnectionModel, history: HistoryWorkspace) {
-        let suite = "HisingenTests.PanelModel.\(UUID().uuidString)"
+        let suite = TestDefaults.suite("HisingenTests.PanelModel.\(UUID().uuidString)")
         let defaults = UserDefaults(suiteName: suite)!
         let keychain = KeychainStore(service: "io.kheirallah.hisingen.tests.\(UUID().uuidString)")
         let store = PreferencesStore(defaults: defaults, keychain: keychain)
