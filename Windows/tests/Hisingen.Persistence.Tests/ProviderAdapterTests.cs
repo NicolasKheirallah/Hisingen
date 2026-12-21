@@ -16,7 +16,7 @@ public sealed class ProviderAdapterTests
     private const string VolvoVin = "YV1FIXTURE0000001";
     private const string VolvoVin2 = "YV1FIXTURE0000002";
     private const string PolestarVin = "YSMTEST0000000001";
-    private const string PolestarVin2 = "YSMTEST0000000001";
+    private const string PolestarVin2 = "YSMTEST0000000002";
 
     private static readonly DateTimeOffset Now = new(2026, 8, 15, 10, 0, 0, TimeSpan.Zero);
 
@@ -217,7 +217,7 @@ public sealed class ProviderAdapterTests
     private const string ConsumerCarsJson = """
         {"data":{"getConsumerCarsV2":[
           {"vin":"YSMTEST0000000001","modelName":"Polestar 2 Consumer"},
-          {"vin":"YSMTEST0000000001","modelName":"Polestar 3 Consumer"}
+          {"vin":"YSMTEST0000000002","modelName":"Polestar 3 Consumer"}
         ]}}
         """;
 
