@@ -13,16 +13,25 @@ extension HomeChargingModel {
             throw HomeChargingPlanError.unreachable
         }
         if client == nil { self.client = resolved }
+        let revision = pairingRevision
+        let originalID = planRecord?.planID
         let client = resolved
         do {
             let result = try await client.callService(domain: Self.componentDomain, service: service, data: data, returnResponse: true)
-            componentInstalled = true
+            if revision == pairingRevision { componentInstalled = true }
+            guard store.planRecord(for: pairing)?.planID == originalID,
+                  pairings.contains(where: { $0.identity == pairing.identity && $0.vin == pairing.vin }) else {
+                throw CancellationError()
+            }
+            if revision != pairingRevision && service != "cancel_plan" && service != "submit_plan" {
+                throw CancellationError()
+            }
             return Self.planStatus(from: result.response, chargerID: pairing.chargerID)
         } catch HomeAssistantError.notFound {
-            componentInstalled = false
+            if revision == pairingRevision { componentInstalled = false }
             throw HomeChargingPlanError.componentNotInstalled
         } catch HomeAssistantError.rejected(let status, let message) where status == 400 && message.lowercased().contains("service") {
-            componentInstalled = false
+            if revision == pairingRevision { componentInstalled = false }
             throw HomeChargingPlanError.componentNotInstalled
         } catch let error as HomeAssistantError {
             if error.isTransient { throw HomeChargingPlanError.unreachable }
@@ -48,25 +57,29 @@ extension HomeChargingModel {
         guard let pairing, pairing.isPaired(toVehicle: vin), pairing.chargerID == request.chargerID else {
             throw HomeChargingPlanError.notPaired
         }
+        let revision = pairingRevision
         let status = try await planCall("submit_plan", request.actionData)
         let now = dependencies.now()
         let record = HomeChargingPlanRecord(planID: request.planID, vin: vin, chargerID: request.chargerID,
                                             deadline: request.deadline, submittedAt: now)
-        planRecord = record
         store.setPlanRecord(record, for: pairing)
+        guard revision == pairingRevision else { return }
+        planRecord = record
         if let status { planStatus = status }
         nudgePoll()
     }
 
     func cancelPlan() async throws {
         guard let pairing else { throw HomeChargingPlanError.notPaired }
+        let revision = pairingRevision
+        let original = planRecord
         let status = try await planCall("cancel_plan", .object(["charger_id": .string(pairing.chargerID)]))
-        if var record = planRecord, record.endedAt == nil {
+        if var record = original, record.endedAt == nil {
             record.endedAt = dependencies.now()
-            planRecord = record
             store.setPlanRecord(record, for: pairing)
+            if revision == pairingRevision { planRecord = record }
         }
-        planStatus = status
+        if revision == pairingRevision { planStatus = status }
     }
 
     func holdPlan() async throws {
@@ -80,32 +93,23 @@ extension HomeChargingModel {
     /// this is the outer bound the app is willing to send at all.
     static let chargerCurrentLimitRange = 6...32
 
-    static func clampedCurrentLimit(_ amps: Int, within range: ClosedRange<Int> = chargerCurrentLimitRange) -> Int {
-        min(max(amps, range.lowerBound), range.upperBound)
+    var currentLimitChoices: [Int] {
+        let entity = pairing?.entities.currentLimitNumber
+        return Self.currentLimitChoices(from: entity.flatMap { table[$0]?.attributes } ?? [:])
     }
 
-    /// What the paired charger's current-limit entity accepts right now: the entity's own range
-    /// inside the outer bound, or the outer bound until the poll has read the entity.
-    var currentLimitRange: ClosedRange<Int> {
-        Self.currentLimitRange(in: table, entity: pairing?.entities.currentLimitNumber)
-    }
-
-    static func currentLimitRange(in table: [String: HAEntityState], entity: String?) -> ClosedRange<Int> {
-        entity.flatMap { table[$0] }
-            .map { currentLimitRange(fromEntityAttributes: $0.attributes) }
-            ?? chargerCurrentLimitRange
-    }
-
-    /// The outer bound narrowed to what the charger's own `number` entity accepts. Home Assistant
-    /// publishes that as `min` and `max` attributes; a missing, non-numeric or contradictory pair
-    /// leaves the outer bound alone.
-    static func currentLimitRange(fromEntityAttributes attributes: [String: HAJSONValue]) -> ClosedRange<Int> {
-        let outer = chargerCurrentLimitRange
-        guard let minimum = attributes["min"]?.doubleValue, let maximum = attributes["max"]?.doubleValue,
-              abs(minimum) < 1_000_000, abs(maximum) < 1_000_000 else { return outer }
-        let lower = max(outer.lowerBound, Int(minimum.rounded(.up)))
-        let upper = min(outer.upperBound, Int(maximum.rounded(.down)))
-        return lower <= upper ? lower...upper : outer
+    static func currentLimitChoices(from attributes: [String: HAJSONValue]) -> [Int] {
+        let minimum = attributes["min"]?.doubleValue ?? 6
+        let maximum = attributes["max"]?.doubleValue ?? 32
+        let step = attributes["step"]?.doubleValue
+        return chargerCurrentLimitRange.filter { amps in
+            let value = Double(amps)
+            guard value >= minimum, value <= maximum else { return false }
+            guard let step else { return true }
+            guard step.isFinite, step > 0 else { return false }
+            let increments = (value - minimum) / step
+            return abs(increments - increments.rounded()) < 1e-8
+        }
     }
 
     /// Sets the charger's current limit through Home Assistant.
@@ -124,21 +128,26 @@ extension HomeChargingModel {
         guard let client else {
             return L10n.text("Hisingen is not connected to Home Assistant yet.")
         }
-        // The entity's own range is the authority; the outer bound only caps what is ever sent.
-        // The poll already holds the entity, so the write needs no read of its own. Without it, a
-        // failed read is not a failed write, and the outer bound applies.
-        var range = currentLimitRange
-        if table[entity] == nil, let state = (try? await client.state(of: entity)) ?? nil {
-            range = Self.currentLimitRange(fromEntityAttributes: state.attributes)
-        }
-        let clamped = Self.clampedCurrentLimit(amps, within: range)
+        let revision = pairingRevision
         do {
+            let state: HAEntityState?
+            if let cached = table[entity] {
+                state = cached
+            } else {
+                state = try await client.state(of: entity)
+            }
+            guard revision == pairingRevision, let state else {
+                return L10n.text("The charger is unavailable in Home Assistant.")
+            }
+            guard Self.currentLimitChoices(from: state.attributes).contains(amps) else {
+                return L10n.text("Invalid Value")
+            }
             _ = try await client.callService(
                 domain: "number",
                 service: "set_value",
                 data: .object([
                     "entity_id": .string(entity),
-                    "value": .number(Double(clamped)),
+                    "value": .number(Double(amps)),
                 ])
             )
             nudgePoll()
@@ -160,8 +169,6 @@ extension HomeChargingModel {
         guard let pairing, pairing.source.supportsPlans else { return }
         do {
             _ = try await planCall("get_status", .object(["charger_id": .string(pairing.chargerID)]))
-        } catch HomeChargingPlanError.componentNotInstalled {
-            componentInstalled = false
         } catch {
             // Leave it unknown: a transient failure says nothing about the install.
         }

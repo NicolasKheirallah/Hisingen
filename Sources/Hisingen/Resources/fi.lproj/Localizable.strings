@@ -4574,3 +4574,6 @@
 "The entry could not be deleted." = "Merkintää ei voitu poistaa.";
 "Most solar" = "Eniten aurinkosähköä";
 "Costs assume grid power. Solar coverage excludes other household loads." = "Hinta perustuu verkkosähköön. Aurinkosähkön osuus ei huomioi kodin muuta kulutusta.";
+"Ajar" = "Raollaan";
+"The image could not be copied." = "Kuvaa ei voitu kopioida.";
+"The image could not be opened." = "Kuvaa ei voitu avata.";

@@ -1,0 +1,1 @@
+- **Incomplete backups are rejected.** Hisingen checks for missing tables and columns before replacing your vehicle history.

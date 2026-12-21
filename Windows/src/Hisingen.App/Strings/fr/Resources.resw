@@ -5407,7 +5407,7 @@
     <value>Fermé</value>
   </data>
   <data name="NowOpeningAjar" xml:space="preserve">
-    <value>Ajar</value>
+    <value>Entrouvert</value>
   </data>
   <data name="NowTyreITpmsNote" xml:space="preserve">
     <value>Le TPMS indirect de ce véhicule signale un niveau d'avertissement par pneu, pas une lecture de pression exacte.</value>

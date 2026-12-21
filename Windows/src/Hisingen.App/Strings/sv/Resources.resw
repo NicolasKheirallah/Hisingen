@@ -5407,7 +5407,7 @@
     <value>Stängd</value>
   </data>
   <data name="NowOpeningAjar" xml:space="preserve">
-    <value>Ajar</value>
+    <value>På glänt</value>
   </data>
   <data name="NowTyreITpmsNote" xml:space="preserve">
     <value>Detta fordons indirekta TPMS rapporterar en varningsnivå per däck, inte en exakt tryckavläsning.</value>

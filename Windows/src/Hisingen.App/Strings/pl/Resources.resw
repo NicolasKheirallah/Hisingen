@@ -5407,7 +5407,7 @@
     <value>Zamknięte</value>
   </data>
   <data name="NowOpeningAjar" xml:space="preserve">
-    <value>Ajar</value>
+    <value>Uchylone</value>
   </data>
   <data name="NowTyreITpmsNote" xml:space="preserve">
     <value>Pośredni TPMS tego pojazdu zgłasza poziom ostrzegawczy dla każdej opony, a nie dokładny odczyt ciśnienia.</value>

@@ -1,0 +1,1 @@
+- **Switching chargers keeps each plan with its charger.** A delayed cancellation can no longer end the newly selected plan.

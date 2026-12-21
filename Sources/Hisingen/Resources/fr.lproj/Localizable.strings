@@ -4574,3 +4574,6 @@
 "The entry could not be deleted." = "Impossible de supprimer cette entrée.";
 "Most solar" = "Part solaire maximale";
 "Costs assume grid power. Solar coverage excludes other household loads." = "Le coût suppose une alimentation par le réseau. La part solaire exclut les autres usages du foyer.";
+"Ajar" = "Entrouvert";
+"The image could not be copied." = "Impossible de copier l’image.";
+"The image could not be opened." = "Impossible d’ouvrir l’image.";

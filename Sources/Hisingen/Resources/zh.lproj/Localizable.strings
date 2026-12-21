@@ -4574,3 +4574,6 @@
 "The entry could not be deleted." = "无法删除这条记录。";
 "Most solar" = "太阳能占比最高";
 "Costs assume grid power. Solar coverage excludes other household loads." = "费用按全部使用电网供电计算。太阳能占比未计入其他家庭用电。";
+"Ajar" = "微开";
+"The image could not be copied." = "无法复制图像。";
+"The image could not be opened." = "无法打开图像。";

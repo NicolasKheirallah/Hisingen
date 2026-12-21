@@ -107,19 +107,25 @@ extension VehicleDatabase {
             try statement.stepOrThrow()
         }
         guard !unexpectedObjects, !brokenReferences else { throw DatabaseBackupError.invalidBackup }
-        try Self.validateBackupStructure(of: copy, against: db)
+        let reference = VehicleDatabase(database: try SQLiteDatabase.inMemory())
+        try Self.validateBackupStructure(of: copy, against: reference.db)
 
-        // Fails closed: without a recovery copy the restore does not start.
-        let snapshot = try writePreRestoreSnapshot(in: directory)
+        if version < Int64(Self.latestSchemaVersion) {
+            _ = VehicleDatabase(database: copy)
+        }
+        guard try Self.backupPragma("user_version", in: copy) == Int64(Self.latestSchemaVersion),
+              try Self.backupTables(in: copy) == Self.backupTables(in: reference.db) else {
+            throw DatabaseBackupError.invalidBackup
+        }
 
         let blocked = beginHistoryErase(scope: .everything(.all))
         defer { endHistoryErase(blocked) }
         try eraseWithHistoryBarrier {
+            let snapshot = try writePreRestoreSnapshot(in: directory)
+            try Self.restorePreservedTables(from: snapshot, into: copy)
+            let invalidReference = try copy.query(sql: "PRAGMA foreign_key_check;") { try $0.stepOrThrow() }
+            guard !invalidReference, copy.passesQuickCheck() else { throw DatabaseBackupError.invalidBackup }
             try db.restorePages(from: copy)
-            if version < Int64(Self.latestSchemaVersion) {
-                migrateToCurrentSchema()
-            }
-            try restorePreservedTables(from: snapshot)
         }
     }
 
@@ -147,7 +153,7 @@ extension VehicleDatabase {
     }
 
     /// Writes a full-size copy of the live database before `restorePages` overwrites it, and
-    /// returns the temporary copy used to put the non-history tables back afterwards.
+    /// returns the temporary copy used to preserve non-history tables in staging.
     ///
     /// Mirrors the migration path's `*.pre-vN.bak`: written with `VACUUM INTO`, mode 0600, and
     /// rotated so only the snapshot for the running schema version survives. A file-backed
@@ -200,10 +206,10 @@ extension VehicleDatabase {
         }
     }
 
-    /// Copies the settings and cache tables from the pre-restore snapshot back over the
-    /// restored pages, so restoring history does not replace the reader's themes, cached
+    /// Copies the settings and cache tables from the pre-restore snapshot into the
+    /// staged database, so restoring history does not replace the reader's themes, cached
     /// images, price cache, or provider backoff state.
-    private func restorePreservedTables(from snapshot: URL) throws {
+    private static func restorePreservedTables(from snapshot: URL, into db: SQLiteDatabase) throws {
         let path = snapshot.resolvingSymlinksInPath().standardizedFileURL.path
         guard !path.isEmpty, !path.contains("\0"), !path.contains(";"), !path.contains("--") else {
             throw DatabaseBackupError.preRestoreBackupFailed

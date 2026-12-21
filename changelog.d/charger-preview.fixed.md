@@ -1,0 +1,1 @@
+- **Plan previews leave the active charger alone.** Home Assistant keeps its existing mapping and listeners during a preview or a rejected submission.

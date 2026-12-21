@@ -91,7 +91,28 @@ extension VehicleDatabase {
             DELETE FROM vehicle_metric_log;
             DELETE FROM vehicle_images;
             """)
+            try removeRecoveryCopies()
         }
         try vacuumOrThrow()
+    }
+
+    private func removeRecoveryCopies() throws {
+        guard !db.path.isEmpty, db.path != ":memory:", db.path != ":unavailable:" else { return }
+        let file = URL(fileURLWithPath: db.path)
+        let directory = file.deletingLastPathComponent()
+        let prefixes = [".pre-v", ".pre-restore-"].map { file.lastPathComponent + $0 }
+        let manager = FileManager.default
+        for name in try manager.contentsOfDirectory(atPath: directory.path) {
+            guard let prefix = prefixes.first(where: { name.hasPrefix($0) }) else { continue }
+            let suffix = prefix.hasSuffix(".pre-restore-") && name.hasSuffix(".bak.tmp") ? ".bak.tmp" : ".bak"
+            guard name.hasSuffix(suffix) else { continue }
+            let version = name.dropFirst(prefix.count).dropLast(suffix.count)
+            guard let number = Int(version), number > 0, String(number) == version else { continue }
+            let path = directory.appendingPathComponent(name).path
+            guard try manager.attributesOfItem(atPath: path)[.type] as? FileAttributeType == .typeRegular else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            if unlink(path) != 0 { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        }
     }
 }
