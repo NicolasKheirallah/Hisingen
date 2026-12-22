@@ -1990,7 +1990,7 @@
     <value>Activate this action</value>
   </data>
   <data name="Settings.Accessibility.ActionName" xml:space="preserve">
-    <value>Action</value>
+    <value>Acción</value>
   </data>
   <data name="Settings.Accessibility.ChoiceHelp" xml:space="preserve">
     <value>Choose one of the available values</value>
@@ -2743,7 +2743,7 @@
     <value>Last refresh</value>
   </data>
   <data name="Settings.Diagnostics.NeverRefreshed" xml:space="preserve">
-    <value>Not yet</value>
+    <value>Todavía no</value>
   </data>
   <data name="Settings.Diagnostics.NoData" xml:space="preserve">
     <value>No diagnostic data is available.</value>
@@ -6493,7 +6493,7 @@
     <value>Amps…</value>
   </data>
   <data name="PlanSavedLocationSetMinimum" xml:space="preserve">
-    <value>Minimum…</value>
+    <value>Mínimo…</value>
   </data>
   <data name="PlanSavedLocationUnnamed" xml:space="preserve">
     <value>Unnamed place</value>
