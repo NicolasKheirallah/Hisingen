@@ -1569,6 +1569,8 @@ All notable changes to Hisingen are documented in this file. The project follows
 
 - **Windows windows stay where you put them.** Placement is saved and restored on screen, closing the panel no longer brings the main window back, and changing Appearance stays in Settings.
 
+- **Theme changes.** Open views now update their colours when you choose a theme or edit its palette.
+
 ### Removed
 
 - **Preference settings that nothing read have been removed.** The Volvo session-identity and notification-convenience descriptors, the unreachable demo-vehicle persist guard, and the never-used unconfigured Home Assistant client had no consumers; removing them keeps the settings catalog honest about what a switch or key does.
