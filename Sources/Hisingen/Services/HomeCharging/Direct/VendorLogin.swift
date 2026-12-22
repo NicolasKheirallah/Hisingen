@@ -53,6 +53,12 @@ extension KeychainStore {
         try readChargerCredentials(vendor: vendor).flatMap(VendorLogin.init(json:))
     }
 
+    func savedVendorUsername(_ vendor: String) async -> String? {
+        await Task.detached(priority: .userInitiated) {
+            ((try? vendorLogin(vendor)) ?? nil)?.username
+        }.value
+    }
+
     func saveVendorLogin(_ login: VendorLogin, vendor: String) throws {
         try saveChargerCredentials(try login.json(), vendor: vendor)
     }

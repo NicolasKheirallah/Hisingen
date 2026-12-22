@@ -35,6 +35,8 @@ struct HouseMeterStore {
 
     func login() throws -> VendorLogin? { try keychain.vendorLogin(Self.vendor) }
 
+    func savedUsername() async -> String? { await keychain.savedVendorUsername(Self.vendor) }
+
     func saveLogin(_ login: VendorLogin) throws {
         try keychain.saveVendorLogin(login, vendor: Self.vendor)
     }

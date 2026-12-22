@@ -540,9 +540,6 @@ extension HistoryDashboardView {
                 }
             }
         }
-        .task(id: chargingSessions.count) {
-            await backfillSpotCosts()
-        }
     }
 
     private func showSessions(matching filter: ChargingSessionFilter) {
@@ -555,14 +552,18 @@ extension HistoryDashboardView {
     /// are fetched lazily, bounded to the seven most recent uncovered days so a long history
     /// cannot turn one card appearance into an unbounded fetch storm. The uncovered scan and
     /// the per-session pricing/UPDATE pass run off the main actor, like the other loads.
-    private func backfillSpotCosts() async {
+    ///
+    /// The dashboard runs this, not the sessions card: the card appears again on every scroll past
+    /// it, and each appearance repeated the scan and could reload the whole Log mid-scroll.
+    func backfillSpotCosts() async {
+        guard didInitialLoad, draws(.historyChargingSessions), !chargingSessions.isEmpty else { return }
         let pricedSessions = await history.backfillSpotEstimatedCosts(
             vin: state.identity.vin, zone: preferences.electricityPriceZone,
             contract: preferences.electricityPriceContract)
 
         // Back on the main actor only for the reload decision.
         guard pricedSessions > 0, !Task.isCancelled else { return }
-        await loadDashboardData()
+        bumpDataToken()
     }
 
     static let stockholmCalendar = ElectricityPriceService.stockholmCalendar

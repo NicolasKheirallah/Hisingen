@@ -62,6 +62,9 @@ extension HistoryDashboardView {
         "\(selectedSession?.id ?? "")_\(overlayPreviousSession)_\(periodDataKey)"
     }
 
+    /// Repeats the missing-price scan only when a different set of sessions is loaded.
+    var spotCostKey: String { "\(state.identity.vin)_\(didInitialLoad)_\(chargingSessions.count)" }
+
     /// Full reload (manual refresh, fuel edits).
     func bumpRefresh() { refreshToken &+= 1 }
 
