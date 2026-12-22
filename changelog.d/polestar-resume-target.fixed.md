@@ -1,1 +1,0 @@
-- **Polestar sign-in follows relative resume paths.** The .NET client resolves paths against the sign-in server and checks the resulting address before continuing.

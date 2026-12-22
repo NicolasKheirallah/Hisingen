@@ -1,1 +1,0 @@
-- **Session completion now takes one value instead of twenty parameters.** `completeChargingSession` bound its UPDATE from a 20-argument list that mirrored the table column for column; the values now travel in a `ChargingSessionCompletion` struct with the same defaults and the same column order, so a misordered argument can no longer bind to the wrong column silently.

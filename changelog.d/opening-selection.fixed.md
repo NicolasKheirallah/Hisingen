@@ -1,1 +1,0 @@
-- **The diagram highlights the reported open door, window or flap.** Use the context menu or VoiceOver actions to select either side.

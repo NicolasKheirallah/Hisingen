@@ -1,1 +1,0 @@
-- **Intel tests run under Rosetta on Apple Silicon CI hosts.** SwiftPM uses an Intel process for test discovery and execution so it can load the test bundle.

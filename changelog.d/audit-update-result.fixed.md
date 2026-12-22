@@ -1,1 +1,0 @@
-- **Command history now reports missing audit records.** Confirmation and timeout handlers log failed updates without exposing vehicle details.

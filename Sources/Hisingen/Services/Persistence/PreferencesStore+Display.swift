@@ -170,6 +170,7 @@ extension PreferencesStore {
         }
         let targetBrand = brand ?? activeBrand
         ThemeChoice.assign(theme, scope: .brand(targetBrand), defaults: d)
+        themeChanges.revision &+= 1
     }
 
     func brandTheme(for brand: VehicleBrand) -> AppTheme {
@@ -192,11 +193,13 @@ extension PreferencesStore {
 
     var appTheme: AppTheme {
         get {
-            ThemeChoice.resolve(vin: vin, brand: activeBrand, defaults: d)
+            _ = themeChanges.revision
+            return ThemeChoice.resolve(vin: vin, brand: activeBrand, defaults: d)
         }
         set {
             if vin.isEmpty {
                 ThemeChoice.assign(newValue, scope: .brand(activeBrand), defaults: d)
+                themeChanges.revision &+= 1
             } else {
                 setTheme(newValue, for: vin, brand: activeBrand)
             }
@@ -205,6 +208,7 @@ extension PreferencesStore {
 
     func syncAppThemeStorageKey() {
         d.set(appTheme.rawValue, forKey: "app_theme")
+        themeChanges.revision &+= 1
     }
     var globalHotkeys: GlobalHotkeySet {
         get {

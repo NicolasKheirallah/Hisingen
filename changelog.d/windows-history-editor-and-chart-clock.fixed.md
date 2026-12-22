@@ -1,1 +1,0 @@
-- **Windows history editing and chart times are consistent.** Cancelling a delete returns to the editor with your changes, and chart readouts follow your 12 or 24 hour choice.

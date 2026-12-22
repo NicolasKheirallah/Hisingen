@@ -1,1 +1,0 @@
-- **Direct Easee chargers receive live power and status updates over SignalR.** Polling continues when the stream drops.

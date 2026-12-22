@@ -1,1 +1,0 @@
-- **Erasing a vehicle now also drops its decoded artwork.** The erase sequence cleared the raw image bytes but left the decoded renders resident in memory for the rest of the session, so a signed-out vehicle's pictures stayed available to the next reader until relaunch.

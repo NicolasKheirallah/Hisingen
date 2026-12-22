@@ -1,1 +1,0 @@
-- **Edit or delete NexBlue timers and set Zaptec installation current.** NexBlue checks the schedule before saving and verifies the result. Zaptec owners can confirm a shared current limit for all chargers at a manually managed installation.

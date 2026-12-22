@@ -13,6 +13,11 @@ final class PreferencesStore {
     /// opened its own Keychain handle set.
     static let shared = PreferencesStore()
 
+    @Observable final class ThemeChanges {
+        var revision = 0
+    }
+
+    let themeChanges = ThemeChanges()
     let d: UserDefaults
     let keychain: KeychainStore
     let logger = AppLog.logger("preferences")

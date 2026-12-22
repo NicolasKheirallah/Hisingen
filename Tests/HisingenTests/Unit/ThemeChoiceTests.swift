@@ -1,10 +1,36 @@
 import Foundation
+import Observation
+import Synchronization
 import Testing
 @testable import Hisingen
 @testable import HisingenDomain
 @testable import HisingenSupport
 
 struct ThemeChoiceTests {
+    @MainActor @Test
+    func activePaletteObservesBrandAndVehicleSelections() throws {
+        let (defaults, suite) = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = PreferencesStore(defaults: defaults)
+        store.vin = "YV1TEST0000000001"
+        for theme in [AppTheme.aurora, .polestar] {
+            let changed = Mutex(false)
+            _ = withObservationTracking {
+                store.appTheme
+            } onChange: {
+                changed.withLock { $0 = true }
+            }
+            if theme == .aurora {
+                store.setBrandTheme(theme, for: store.activeBrand)
+            } else {
+                store.setVehicleTheme(theme, for: store.vin)
+            }
+            let notified = changed.withLock { $0 }
+            #expect(notified)
+            #expect(PreferencesStore(defaults: defaults).appTheme == theme)
+        }
+    }
+
 
     private func makeDefaults() throws -> (UserDefaults, String) {
         let suiteName = TestDefaults.suite("HisingenThemeChoiceTests.\(UUID().uuidString)")

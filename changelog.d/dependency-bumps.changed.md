@@ -1,1 +1,0 @@
-- **Dependencies are on their latest patch releases.** swift-nio 2.105.3, swift-collections 1.7.7 and setup-node 7.2.0 in CI.

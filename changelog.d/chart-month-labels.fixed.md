@@ -1,1 +1,0 @@
-- **Monthly charts name each month once.** A chart with two or three months repeated their names.

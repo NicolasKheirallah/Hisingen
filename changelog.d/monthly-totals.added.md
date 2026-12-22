@@ -1,1 +1,0 @@
-- **Yearly totals that outlast detailed history.** Log compares distance, charging energy and cost by calendar year. Monthly totals stay after samples and sessions age out, and are included in the JSON backup and removed when you erase the vehicle. Battery-health readings are now kept for ten years. History already deleted by an earlier version cannot be recovered.
