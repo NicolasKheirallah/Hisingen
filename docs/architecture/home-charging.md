@@ -3,7 +3,7 @@
 Home charging is a second subsystem beside the vehicle providers. It reads a charger, sends it two
 commands, imports its finished sessions, prices them, and adds the grid tariff and house meter. It
 shares no code path with [`VehicleProviding`](providers.md) or the
-[refresh loop](refresh-system.md). For the reader-facing behaviour, see
+[refresh loop](refresh-system.md). For the user-facing behaviour, see
 [Home charging](../home-charging.md).
 
 ## Parts
@@ -33,8 +33,7 @@ protocol DirectChargerProvider: Sendable {
 }
 ```
 
-A provider never decides anything for the reader. It reads, it sends the command it is given, and it
-lists finished sessions. `chargers()` signs in on the way, so setup uses it as the credential check.
+A provider reads, sends the command it is given and lists finished sessions. It makes no decisions. `chargers()` signs in on the way, so setup uses it as the credential check.
 All three providers look back 30 days for the first import. A reading carries the time the cloud
 last vouched for the value, the same contract the Home Assistant path keeps, so staleness and
 command confirmation work the same for every source.
@@ -81,14 +80,16 @@ one is reported as unconfirmed and not as success. The unconfirmed reasons are `
 Imported sessions land on the vehicle's own `charging_sessions` row, so one physical charge is one
 row. A session is matched by its key, then by overlap on the same charger, and only then added.
 See [Persistence](persistence.md#charging_sessions) and
-[Charging](../domain/charging.md#charging-session-history).
+[Charging](../domain/charging.md#session-history).
 
 ## Prices and the planner
 
 `PreferencesStore.hasPriceSource` decides whether any price series can be read: a connected Tibber
-home with Tibber chosen as the supplier, or the country set to Sweden. The Charging Planner and the
-price threshold alert need it, and the planner also needs its feature switch. A Tibber home works in
-any country, which replaced an earlier check that tested only for Sweden.
+home with Tibber chosen as the supplier, in any country, or the country set to Sweden. Automatic
+rates and the price threshold alert need it. The Charging Planner needs its feature switch and
+either that source or an ENTSO-E zone: `advisorySpotZone` returns the saved zone only when
+`hasPriceSource` is false, and `plannerAutoStartEnabled` then stores its consent per zone, so a new
+zone asks again.
 
 Prices come from Tibber's own API when a home is connected. Home Assistant's `tibber.get_prices`
 service is the fallback. Without Tibber, Swedish spot prices come from `ElectricityPriceService`,
@@ -100,8 +101,10 @@ which fetches once a day after 14:15 Stockholm time and keeps the series in the
 `GridTariff` is the transfer fee on top of the electricity price. `GridTariffRegion` is the
 country: Sweden, Norway, Denmark, Germany or the Netherlands. The region decides the currency, the
 unit, and the calendar the high-load window follows, so the window uses the grid company's time
-zone and not the Mac's. Only Sweden and Norway carry presets (`vattenfall(_:fuseAmps:)` and
-`elvia()`). `isPreset` is true only in the preset's own country, and `normalizedForMarket` turns a
+zone and not the Mac's. Each country has at least one preset: `vattenfall(_:fuseAmps:)` and `ellevio(fuseAmps:on:)`
+for Sweden, `elvia()`, `radiusDenmark()`, `germanStandard()` and `lianderNetherlands()`. Ellevio has
+one price list per year, and `refreshedEllevioPreset(on:)` moves a stored preset to the list in
+force. `isPreset` is true only in the preset's own country, and `normalizedForMarket` turns a
 preset that has moved to another country into the reader's own figures with the money cleared.
 Another country keeps the weekday rule alone, because only Sweden's public holidays are known.
 
@@ -112,3 +115,9 @@ The tariff is stored under `home_charging_grid_tariff_v1`.
 Every login lives in the Keychain under `charger-credentials-<vendor>`, and
 [Keychain](../security/keychain.md) lists them. Every request is HTTPS except a Home Assistant
 address the reader chose as `http`. See [Security overview](../security/overview.md#network-transport).
+
+## Related documentation
+
+- [Chargers and prices API](../api/chargers-and-prices.md): hosts, endpoints and what each vendor reports
+- [Home charging hardware checks](../testing/home-charging-checks.md): behaviour that needs a physical charger
+- [Adding a charger source](../development/adding-a-charger-source.md)

@@ -115,7 +115,7 @@ The charger card shows when NexBlue has accepted a start or pause request and is
 <details>
 <summary>Grid tariff and house meter</summary>
 
-**Grid tariff.** Pick the country and the tariff your grid company charges per kWh on top of the electricity price. Sweden, Norway, Denmark, Germany and the Netherlands are offered, with presets for Vattenfall and Elvia. [Grid tariff](home-charging.md#grid-tariff)
+**Grid tariff.** Pick the country and the tariff your grid company charges per kWh on top of the electricity price. Sweden, Norway, Denmark, Germany and the Netherlands each have at least one preset. [Grid tariff](home-charging.md#grid-tariff)
 
 <img src="../assets/screenshots/live/settings/grid-tariff.png" width="560" loading="lazy" alt="Grid Tariff settings with the country set to Sweden and the tariff set to No grid fee">
 

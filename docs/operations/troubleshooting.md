@@ -1,228 +1,138 @@
-# Troubleshooting & Maintainer Runbooks
+# Maintainer runbooks
 
-Practical, symptom-first. Each entry: symptoms, likely causes, how to investigate, relevant code, possible fixes.
+How to diagnose reported problems. [Help](../help.md) is the version for users.
 
-## Getting logs from a user (diagnostic bundle export)
+## Start with a diagnostic report
 
-When investigating a user report, ask for a diagnostic bundle: **Settings → SQLite Storage & Data → Export Diagnostic Logs**. The resulting JSON (`schemaVersion: 5`) contains: `meta` (app version/build, macOS version, hardware model, locale/timezone), `unifiedLog` (the last 24 hours of Hisingen's own unified-log entries), `apiRequests` (an object of per-vehicle redacted request history from `APIDiagnosticLogStore`, keyed `account`, `legacy`, or `vehicle-<digest>`, including status codes, durations, gRPC statuses, and payloads), `apiRequestPartitions` (count and time window for each of those keys), `refreshDiagnostics` (refresh state, live-stream metrics, and active command-confirmation state), `polestarVDMS` when metadata discovery is in persistent-failure backoff, `commandAudit`, and `databaseStats`.
+Ask for a report from **Settings → SQLite Storage & Data → Export Diagnostic Logs**. It is one JSON file:
 
-Redaction runs before the file is written (`DiagnosticRedaction` in `Services/Diagnostics/DiagnosticLogExporter.swift`): VIN-shaped tokens become `<vehicle>`, UUIDs become `<identifier>`, and credential-bearing substrings become `<redacted>`; only this process's log entries are read. Reading the bundle: start with `refreshDiagnostics.refreshAttempts` (never worked vs stopped working), then `lastError`, then correlate an `apiRequests` row's timestamp with the matching `unifiedLog` lines. `apiRequests` is grouped by car, and the partition keys are digests: ask the user which car is which from the in-app inspector, or compare `apiRequestPartitions` windows with the refresh cycle. `legacy` holds rows recorded before per-vehicle logs existed; they cannot be attributed to a car. If a report predates the installed version's export button, fall back to `log show --predicate 'subsystem == "io.kheirallah.hisingen"' --last 24h`. See [architecture/logging.md](../architecture/logging.md) for the full conventions.
+| Section | Content |
+|---|---|
+| `meta` | App, macOS and hardware versions, locale and time zone |
+| `refreshDiagnostics` | Refresh state, live stream figures and commands waiting for confirmation |
+| `apiRequests` | Requests from the last 24 hours, grouped by car |
+| `apiRequestPartitions` | Number of requests and time range for each group |
+| `unifiedLog` | Hisingen's own log entries from the last 24 hours |
+| `commandAudit` | Recent remote commands and results |
+| `databaseStats` | Database size and row counts |
+| `polestarVDMS` | Present only while that source is in backoff |
 
-## Authentication fails
+VINs, identifiers and credentials are redacted before the file is written. Group names are hashes, so ask the user which car is which in the app's log inspector. The group `legacy` holds requests that cannot be linked to a car.
 
-**Symptoms:** "Sign in failed" on the Welcome/Settings screen; repeated auth-required notifications.
+Read `refreshDiagnostics.refreshAttempts` first, to see whether refresh has ever worked. Then read `lastError`, and match the time of a failed request to the log. See [Logging](../architecture/logging.md).
 
-**Likely causes:** wrong credentials (Polestar) or wrong/expired Developer Portal credentials (Volvo); Polestar's login page HTML changed shape (the scraped flow relies on regex-matched patterns); Volvo scope/consent issue; system clock skew affecting token expiry math.
+If the report cannot be exported, ask for the output of:
 
-**Investigate:** for Polestar, check whether the failure maps to `.invalidCredentials` (bad password; the "ERR001" string wasn't found in the login page) or `.callbackRejected` (the resume-path extraction failed, or `state` didn't match); see [api/authentication.md](../api/authentication.md#polestar-scraped-oidc-login). For Volvo, check whether the OAuth authorize request itself failed (redirect never happened) vs. the token exchange failed (check `error`/`error_description` on the callback URL). `Tests/HisingenTests/Unit/ResumePathTests.swift` is the first place to check if Polestar's login page HTML shape is suspected to have changed.
+```bash
+log show --predicate 'subsystem == "io.kheirallah.hisingen"' --last 24h
+```
 
-**Fix:** re-enter credentials via Settings. If it's systemic (many users affected, not just one account), see the "Polestar changes authentication" runbook below.
+## User problems
 
-## Refresh token no longer works
+### Sign-in fails
 
-**Symptoms:** app was signed in, now silently drops back to the sign-in screen; `restoreSession` fails at launch.
+- **Polestar:** `.invalidCredentials` means that Polestar rejected the email or password. `.callbackRejected` means that Hisingen could not follow the sign-in page, or that `state` did not match. If several users report the second, see [Polestar changes sign-in](#polestar-changes-sign-in).
+- **Volvo:** find out whether the browser returned to Hisingen. If it did not, the authorization request failed. If it did, read `error` and `error_description` in the callback.
+- An incorrect system clock affects token expiry for both.
 
-**Likely causes:** the refresh token was revoked (user changed their password elsewhere, or explicitly revoked third-party access via the vendor's own account settings), or it expired from disuse.
+### The app asks for sign-in again
 
-**Investigate:** `AppDelegate.resumeStoredSession()` → provider `restoreSession(token:)` → on an auth-requiring error, the stored Keychain token is deleted and the error propagates. Check `os.log` for the specific `VehicleServiceError` case.
+The provider rejected the refresh token, for example because the password changed, access was withdrawn or the token expired. The user must sign in again. If it happens within hours of signing in, check the token refresh in `TokenLifecycle`.
 
-**Fix:** this is expected behavior, not a bug; the user needs to sign in again. If it's happening much sooner than expected (e.g. within hours of a successful login), that's worth investigating as a possible token-lifetime or refresh-timing regression; check `refreshTokenIfNeeded`'s 5-minute-before-expiry trigger logic in the relevant provider.
+### A car is missing
 
-## Vehicle does not appear
+- **Polestar:** check whether both discovery sources returned an empty list. See [Vehicle discovery](../api/polestar.md#vehicle-discovery). A secondary driver's account may have no list, and the user can then enter the VIN in Settings.
+- **Volvo:** with a custom application, confirm that the Connected Vehicle product is added in the developer portal.
 
-**Symptoms:** signed in successfully, but `cars` is empty or missing the expected vehicle.
+### Readings are old
 
-**Likely causes:** account has no vehicles registered on this brand; Polestar's dual discovery (VDMS + legacy) both returned nothing; Volvo Developer Portal app isn't subscribed to the right API product; a guest/secondary account without an account-level vehicle list.
+Compare `vehicleReportedAt` with `fetchedAt`. If the fetch is recent and the report is old, the car is asleep and nothing is wrong. See [Freshness](../architecture/data-flow.md#freshness).
 
-**Investigate:** for Polestar, check whether `GetVDMSCars` and `GetConsumerCarsV2` both returned empty (see [api/polestar.md](../api/polestar.md#account-and-vehicle-discovery)); if so, the manually-entered VIN fallback path is the only option. For Volvo, confirm the Developer Portal application actually has the Connected Vehicle API product added (a missing product subscription manifests as an empty or 403 discovery response, not a clear error).
+If the fetch is old too, check `nextRefresh`, `lastError`, `networkAvailable` and `rateLimitedUntil`. If `refreshInProgress` stays true, a request may not be timing out. Relaunching clears the state in memory.
 
-**Fix:** for a guest/secondary account, use the manual-VIN entry field in Settings. For Volvo, verify Developer Portal product subscriptions.
+### One reading or control disappeared
 
-## Vehicle telemetry is stale
+Look at `unavailableFeatures` and `dataWarnings`. An optional request that failed waits between five minutes and six hours before it is tried again. See [Caching and backoff](../architecture/capabilities.md#caching-and-backoff). Also check that the feature is on, because values for a disabled feature are not kept.
 
-**Symptoms:** data shown is old; "Updated X ago" keeps growing.
+A control can disappear when an observation is older than six hours and the model table gives a more careful answer. A refresh normally restores it. The Car tab shows the reason a provider gave.
 
-**Likely causes:** the vehicle itself is asleep (most common; see next entry, this isn't a bug); the refresh loop is stuck (rate-limited, or stopped due to an unhandled error); network connectivity issue not being detected.
+### Too many requests (HTTP 429)
 
-**Investigate:** check `DiagnosticsSnapshot` (`lastSuccess`, `lastError`, `nextRefresh`, `refreshInProgress`, `sessionValid`, `networkAvailable`); `RefreshCoordinator` republishes this after nearly every state transition. If `nextRefresh` is far in the future, check whether `rateLimitedUntil` is set. If `refreshInProgress` has been `true` for a long time, a fetch may be hung (check for a provider-side call that never times out; `URLSession` calls in this codebase generally do have timeouts, but worth confirming for any new endpoint added).
+Refresh pauses until the time in `Retry-After`, or follows the normal [backoff](../architecture/refresh-system.md#retry--backoff). If it happens often in normal use, look for duplicate requests in `apiRequests` and check [coalescing](../architecture/refresh-system.md#coalescing).
 
-**Fix:** manual refresh from the menu; if `rateLimitedUntil` is the cause, wait it out (see [architecture/refresh-system.md](../architecture/refresh-system.md#retry-backoff) for the exact backoff schedule). If the coordinator appears genuinely stuck, a relaunch resets all in-memory refresh state.
+### A home charger, Tibber or the house meter stops updating
 
-## Vehicle shows asleep
+The Home Charging card in Settings gives the state. Common causes are a rejected token, a vendor's rate limit (Easee allows 10 session requests an hour), a changed Home Assistant address or a missing local network permission. See [Troubleshooting](../home-charging.md#troubleshooting) in the user guide. If the vendor changed its API, fix the provider in `Services/HomeCharging/Direct/`.
 
-**Not a bug.** `VehicleState.isStale(at:)` compares against `dataTimestamp` (the vehicle's own reported timestamp), not fetch time; Polestar vehicles in particular enter a low-power state while parked, and the backend serves the last sample it has, which can be hours old, without indicating an error. See [architecture/data-flow.md#freshness](../architecture/data-flow.md#freshness). If this is being reported as unexpected, first confirm whether it's *actually* stale (check `vehicleReportedAt` vs. wall-clock time) before treating it as a fetch problem.
+### Keychain errors
 
-## A home charger, Tibber or the house meter stops updating
+`KeychainError` contains the `OSStatus`. In a development build, a changed signature is the usual cause. See [Signing](../development/getting-started.md#signing). In a signed release, treat it as a bug.
 
-**Symptoms:** the home charger card shows "Last known", "Sign in required" or an unreachable
-message, session import stops, prices are missing, or the house line is gone.
+### Launch at login does not work
 
-**Likely causes:** a vendor token or login was refused or revoked (`DirectChargerError.unauthorized`),
-the vendor throttled the account (`rateLimited`, and Easee allows 10 session requests an hour), the
-Home Assistant address or its local-network permission changed, or the Tibber or Perific token
-expired. A charger the vendor reports offline is shown as unavailable and not as stale.
+Check `SMAppService.mainApp.status`. `.requiresApproval` means that the user must allow Hisingen under **System Settings → General → Login Items**. It works only in an app bundle.
 
-**Investigate:** the Home Charging card in Settings, Electricity names the connection state. The
-reader-facing causes and checks are in the table under Troubleshooting in
-[home-charging.md](../home-charging.md#troubleshooting). For a vendor cloud, check the live checks for
-that vendor in the same page, because the mock tests do not touch a real account.
+### The global shortcut does not work
 
-**Fix:** sign in again from the card. Hisingen keeps the login in the Keychain, and the card says
-where to sign in when a service rejects it. If a service changed its API, the provider under
-`Services/HomeCharging/Direct/` is the place to fix, and
-[adding-a-charger-source.md](../development/adding-a-charger-source.md) lists what else to update.
+It needs Accessibility permission, under **System Settings → Privacy & Security → Accessibility**. A build with a new signature loses the permission. Hisingen checks again when it becomes active, so a relaunch is not needed.
 
-## Charging details disappeared
+### Questions with an expected answer
 
-**Symptoms:** charging card vanished or shows partial data mid-session.
+| Report | Explanation |
+|---|---|
+| Tyre pressure is missing | Some cars report only a warning level. See the [capability matrix](../domain/capability-matrix.md). |
+| Text is hidden behind bars | Screenshot Privacy Mode is on, under Settings → Appearance |
+| Imported settings contain no account or car | Settings archives leave out credentials, VINs, nicknames and history |
+| The floating charging panel does not appear | It must be turned on under Settings → Appearance, and the car must be charging |
+| The parked address is unavailable | Apple returned no address. The coordinates are still shown. |
+| Database maintenance failed | Settings shows the SQLite error. Check that Hisingen can write to Application Support, then try Vacuum & Checkpoint before pruning. |
 
-**Likely causes:** the optional-capability fetch for that field failed and entered its backoff window (see [architecture/capabilities.md](../architecture/capabilities.md)); `mergingLastKnown` should be filling the gap from the last good value; if it isn't, check whether the relevant `AppFeature` is actually enabled (a disabled feature is never carried forward, by design) and whether `unavailableFeatures` actually lists it for this fetch (merging only kicks in when the feature both tried and failed).
+## Provider changes
 
-**Investigate:** check `VehicleState.dataWarnings` and `unavailableFeatures` on the latest fetch. For Polestar, check whether the relevant gRPC call (`BatteryService`, `TargetSocService`, `AmpLimitService`) is in an active backoff window (`capabilityBackoff`). For Volvo, check `endpointBackoff`.
+### Polestar changes sign-in
 
-**Fix:** usually self-resolves once the backoff window expires and the next probe succeeds. If it doesn't resolve after the expected window (5 min transient / 1 hr / 6 hr for Polestar depending on error type; flat 5 min for Volvo), the underlying endpoint may genuinely be broken; see "an API response schema changes" below.
+The password sign-in reads Polestar's login page, so a new page can break it. The embedded browser sign-in is the workaround for users.
 
-## Capability unexpectedly becomes unavailable
+1. Reproduce the failure and save the new page as a fixture, without personal data.
+2. Update `extractResumePath` in `PolestarAPI.swift`. Keep the existing patterns.
+3. Add a test to `ResumePathTests.swift`.
+4. If Polestar added a step, compare it with the current website before you implement it.
 
-**Symptoms:** a control that used to be enabled is now greyed out.
+### Volvo changes sign-in
 
-**Likely causes:** the live probe went stale (>6 hours since last successful observation) and fell back to the conservative static default, which may be more restrictive than the vehicle's actual capability; or the static default itself changed in a code update.
+Check developer.volvocars.com for announcements, then compare the authorization and token requests with `VolvoAPI.swift` and `VolvoIdentityProvider.swift`.
 
-**Investigate:** `VehicleState.probedCapabilities?.isStale` and the specific capability's static default in `VehicleCapabilityProfile.support(for:)`. Remember: **a failed probe never records an explicit "unsupported"** (except Volvo's energy-capabilities endpoint); if a capability regressed to unavailable, it's the static table's default reasserting itself after the probe went stale, not a new negative observation. See [architecture/capabilities.md](../architecture/capabilities.md).
+### A response format changes
 
-**Fix:** trigger a refresh to re-probe. If it's greyed out even immediately after a successful refresh, check whether the static table for that model genuinely marks it `.unavailable` or `.backendDependent`; the greyed-out state might be correct and the earlier "enabled" state might have been a stale/incorrect probe.
+A decoding failure in an optional field makes the field disappear without a visible error, so a user report is often the first sign. Save a sanitized response, update the fixture and DTO, and add a test if the field had none.
 
-## Volvo/Polestar API starts returning errors broadly
+- **GraphQL:** an error that names a field arrives together with partial data. Change the query and the DTO together.
+- **gRPC:** a renumbered field gives an implausible value and no error, because the messages have no published schema. List all fields of a response with `Protobuf.fields` and compare them with the parser.
 
-See the maintainer runbooks below ("An API response schema changes," "Polestar changes authentication," "Volvo changes authentication").
+### One Polestar service fails
 
-## API returns HTTP 429
+| Failing | Likely cause |
+|---|---|
+| Exterior, health, software and location, while battery works | C3 discovery (`cnepmob.volvocars.com`) or the C3 host |
+| Charge target, current limit and schedules only | The PCCS host (`api.pccs-prod.plstr.io`) |
+| Everything | Sign-in or the account |
 
-**Symptoms:** rate-limited errors, refreshes pausing for extended periods.
+A gRPC status 16 with the message `Access denied` means that this client may not use the service. It does not mean that the session has expired. Confirm that other calls with the same token succeeded in the same refresh. See [Errors and rate limits](../api/errors-and-rate-limits.md#grpc-status-mapping-polestar-only).
 
-**Investigate:** `RefreshCoordinator.rateLimitedUntil` and the backoff formula in [architecture/refresh-system.md](../architecture/refresh-system.md#retry-backoff) (`Retry-After`-driven if present, else exponential capped at 15 minutes). Note Volvo never actually surfaces a `Retry-After` value today (always `nil`; see [architecture/technical-debt.md](../architecture/technical-debt.md)), so Volvo 429s always use the exponential fallback regardless of what Volvo's response header says.
+### A new model appears
 
-**Fix:** this is the system working as intended; let it back off. If 429s are frequent even under normal single-user usage, check whether the refresh cadence itself needs adjusting, or whether a bug is causing duplicate/excessive requests (check for a coalescing failure; see [architecture/refresh-system.md#coalescing](../architecture/refresh-system.md#coalescing-how-duplicate-api-calls-are-avoided)).
+Add it to `VehicleModelFamily` with `.backendDependent` defaults and let the provider's answers decide. Do not check for the model anywhere else. See the [capability matrix](../domain/capability-matrix.md#changing-the-table).
 
-## Keychain access fails
+## Build and release
 
-**Symptoms:** "Hisingen couldn't update its protected Keychain session" error; credentials don't persist across relaunch.
+### CI fails
 
-**Likely causes:** a rebuilt-with-different-signing-identity local build losing access to items saved by a previous build (expected for ad-hoc `make app` builds; see [operations/build.md](build.md)); macOS Keychain corruption (rare); the `InMemorySecretCache` returning a stale value after an external Keychain modification (very unlikely in normal use, since nothing else modifies these items).
+Run `make doctor` and `make ci` locally. Common causes are a new runner image, an isolation error in Swift 6, or a check of the bundle's signature or `Info.plist`. See [Continuous integration](ci.md).
 
-**Investigate:** `KeychainError.status(OSStatus)`'s `errorDescription` (from `SecCopyErrorMessageString`) gives the exact `OSStatus` reason. Confirm whether this is a fresh ad-hoc rebuild (expected re-prompt) vs. a stable-identity build (unexpected).
+### Notarization fails
 
-**Fix:** for local dev, this is expected friction; see [getting-started.md](../development/getting-started.md#clone-build-test-run). For a Developer ID-signed build seeing this, it's a real bug worth investigating further.
+Read Apple's log with `xcrun notarytool log <submission-id>`. Look for a nested binary without a valid signature or the hardened runtime, or a certificate other than Developer ID Application. Temporary errors are retried automatically.
 
-## Launch at Login stops working
+### A release stops
 
-**Symptoms:** toggle is on in Settings but the app doesn't launch at login.
-
-**Investigate:** `AppDelegate.applyLaunchAtLogin(userInitiated:)` uses `SMAppService.mainApp`; check `service.status`: `.requiresApproval` means macOS is waiting on the user to approve it in System Settings → Login Items (only opened automatically when `userInitiated: true`, i.e. from a direct Settings toggle, not from the silent launch-time call); `.notFound` or an unexpected error resets `Preferences.launchAtLogin` to `false` to avoid a UI showing "on" when it isn't actually registered.
-
-**Fix:** direct the user to System Settings → Login Items. This only works at all when `Bundle.main.bundleURL.pathExtension == "app"`; `swift run`/unbundled builds silently no-op this entirely.
-
-## Global shortcut (⌥P etc.) stops working
-
-**Symptoms:** hotkeys work while Hisingen is frontmost but not globally.
-
-**Investigate:** `StatusItemController.installGlobalHotKey()` requires `AXIsProcessTrusted()`, the Accessibility permission. A rebuilt local app (new signing identity) commonly loses this grant and needs to be re-approved in System Settings → Privacy & Security → Accessibility. `refreshGlobalHotKeyAccess()` re-checks on every `applicationDidBecomeActive`, so approving it while the app is running should pick it up without a relaunch.
-
-**Fix:** re-grant Accessibility permission. For local ad-hoc builds, this happens on every rebuild; see [operations/build.md](build.md).
-
-## CI build fails
-
-Check, in order: `make doctor`'s output (toolchain mismatch is the most common cause after a runner image update; the Swift 6 language mode needs a 6.0+ toolchain); whether the failure is a Swift 6 actor-isolation error (reproduce locally with a plain `swift build`, see [development/development-workflow.md](../development/development-workflow.md#local-validation-exactly-what-ci-runs)); bundle-validation assertions (a signature/`Info.plist`/`LSUIElement` regression).
-
-## Notarization fails
-
-Check the `xcrun notarytool submit --wait` output/log directly (`notarytool log <submission-id>` if the workflow's inline output is insufficient); common causes are an unsigned/improperly-signed nested binary, a missing hardened-runtime entitlement, or Apple-side notary service issues (transient, retry). Confirm the imported certificate is a genuine "Developer ID Application" cert (not "Apple Development" or "Mac App Distribution," which won't notarize) via `security find-identity -v -p codesigning` inside the job.
-
----
-
-## Maintainer runbooks
-
-Situations likely to happen in a project built on undocumented/semi-documented vehicle APIs.
-
-### Polestar changes authentication
-
-Since the login flow scrapes real HTML (`extractResumePath`, `ERR001` string matching), Polestar changing their login page markup is the single most likely thing to break Hisingen without warning. **Actionable steps:** (1) reproduce the failure and capture the actual login-page HTML Polestar now returns (sanitized of any personal data) as a new test fixture; (2) update `extractResumePath`'s regex patterns in `PolestarAPI.swift` to match the new shape, following the existing multi-pattern-fallback approach rather than replacing it with a single brittle pattern; (3) add a regression test in `ResumePathTests.swift` pinned to the new HTML shape so this specific change can't silently regress again; (4) if the flow changed more fundamentally (e.g. a new MFA step), trace it against what the official web/app client now does before implementing.
-
-### Volvo changes authentication
-
-Much lower risk: this is a standard, documented OAuth2/PKCE flow against a stable identity provider. If it does break: check developer.volvocars.com for announced changes first (this is the one provider where an official changelog might actually exist), then compare the actual `/as/authorization.oauth2`/`/as/token.oauth2` request/response shape against `VolvoAPI.swift`'s assumptions.
-
-### An API response schema changes
-
-For a fixture-covered field: the relevant decode test starts failing, which is the intended early-warning signal. Capture a sanitized real response, update the fixture, and adjust the DTO. For an uncovered field (see [testing/strategy.md](../testing/strategy.md#known-gaps) for known gaps), the symptom is a silent decode failure; the optional-capability wrapper absorbs it into `unavailableFeatures` rather than crashing, so the first sign is usually a user reporting a field went missing, not a test failure. Treat any such report as a prompt to add fixture coverage for that field, not just a one-off fix.
-
-### A protobuf field changes (Polestar gRPC)
-
-Since there's no `.proto` schema (every field is positionally decoded and documented only by inline comments), a field-number reassignment or type change on Polestar's side would manifest as garbage values rather than a decode error (protobuf's wire format doesn't self-describe field meaning). **Actionable steps:** compare decoded values against what the field is expected to represent (e.g. a tyre pressure decoding to an implausible number); use `PolestarGRPC`'s generic `Protobuf.fields` parser to dump all fields/wire-types/raw values for a live response and diff against the existing `parse*` function's assumptions; update the field-number mapping and add a fixture-based regression test.
-
-### GraphQL removes or renames a field
-
-`PolestarError.graphQL` distinguishes `data == nil` (hard failure) from `data != nil` with non-empty `errors` (soft/partial failure, absorbed as a `dataWarnings` entry); a renamed/removed field typically surfaces as the latter first (a GraphQL error naming the specific field) before becoming a hard failure if the whole query becomes invalid. Update the query string and the corresponding DTO/`CodingKeys` together.
-
-### C3 becomes unavailable
-
-C3 discovery (`cnepmob.volvocars.com`) failing entirely would take down every C3-backed field at once (exterior, health/tyres, odometer fallback, OTA, schedules, location, weather fallback; see [api/polestar.md](../api/polestar.md#two-protocols-four-hosts)) while GraphQL-only fields (coarse battery/range) keep working. This asymmetry is itself a useful diagnostic: if *only* C3-sourced fields are failing while GraphQL fields are fine, suspect C3 discovery/connectivity specifically rather than a broader Polestar outage or an auth problem (which would take down both).
-
-### PCCS/Chronos changes behavior
-
-Affects charge target, amp limit, schedules, and remote command dispatch specifically (`api.pccs-prod.plstr.io:443`, a fixed host, no discovery step); a fixed host means there's no discovery-layer failure mode to rule out first; a PCCS problem is either a network/outage issue, a per-service entitlement gap for this client, or a genuine API change on Polestar's side.
-
-A refusal is not an expired session. If the app says "Sign In is required." while a charging read is failing, look in the vehicle's partition in `api-diagnostics.json` for rows with `grpcStatus` `16` and `grpcMessage` `Access denied.`, then compare them with the same cycle's GraphQL and C3 calls: if those succeeded with the identical bearer token, the token was fine and the gateway was refusing that one service. PCCS checks authorization before it resolves a method, so `Access denied` there means "this client is not on this service's allowlist" (per-account or per-market, as with `pccs.invocation.v1.InvocationService`), which the app classifies as `.permissionDenied` and parks in that capability's cooldown. A `16` with any other message stays a session problem and still prompts for sign-in; if *every* backend row in the cycle is refused, suspect the credential or the account rather than one service.
-
-### An API starts aggressively rate limiting
-
-Confirm the per-capability/per-endpoint backoff (see [architecture/capabilities.md](../architecture/capabilities.md)) is actually being hit and respected before assuming Hisingen itself is misbehaving; check for a coalescing regression (are duplicate requests actually being deduped? see [architecture/refresh-system.md#coalescing](../architecture/refresh-system.md#coalescing-how-duplicate-api-calls-are-avoided)) as the first hypothesis, since that would present identically to "the backend got stricter."
-
-### A new vehicle model behaves differently
-
-Add it to `VehicleModelFamily` and give it a conservative (`.backendDependent`-heavy) static profile in `VehicleCapabilityProfile.support(for:)` rather than guessing; let runtime probing establish what it actually supports, the same way Polestar 5/6 are currently handled. See [development/adding-a-feature.md](../development/adding-a-feature.md) step 2 and [domain/capability-matrix.md](../domain/capability-matrix.md) for the existing pattern. Do not add a new `switch model` branch anywhere outside `VehicleCapabilities.swift`'s static table.
-
-### GitHub release generation breaks
-
-Most likely cause given the pipeline's structure: a version/tag mismatch (`Info.plist` vs. tag) or a working-tree-not-clean failure at the very start of `make release`; both are deliberately fail-fast checks, not silent. If the failure is further along (signing/notarization), see "Notarization fails" above. If `softprops/action-gh-release` itself fails, check for a GitHub Actions/token-permission change (the job needs `contents: write`, set explicitly at the job level since the workflow-level default is `read`).
-
-## Tyre pressures show "Depends on vehicle service" (Polestar 2)
-
-Expected since 2026-08-22. The static profile no longer hard-blocks numeric pressures for
-Polestar 2; the capability is probed at runtime and the health parser also scans neighbouring
-fields for a pressure quadruple. Per-wheel **warning** status works on all models either way;
-see [domain/capability-matrix.md](../domain/capability-matrix.md).
-
-## Text is greyed out / shows placeholder bars
-
-Screenshot Privacy Mode is enabled (Settings → Appearance). VIN, plate, coordinates, and
-addresses render as placeholders while it's on.
-
-## Database maintenance reports a failure
-
-Open Settings → Privacy & Data. Maintenance now waits for SQLite to finish and shows the
-underlying error instead of optimistically claiming success. Export a diagnostic report,
-check that the app has write access to Application Support, and retry Vacuum & Checkpoint
-before pruning. Destructive erase actions require separate confirmation.
-
-## Imported settings do not include my account or vehicle
-
-This is intentional. Settings archives exclude credentials, sessions, VINs, nicknames, and
-history. Sign in separately on the new Mac, then import the archive for presentation,
-feature, tariff, update, and notification preferences. Full JSON history exports are
-read-only by design and cannot be imported as vehicle telemetry.
-
-## The floating charging panel isn't appearing
-
-It requires Settings → Appearance → Floating Charging Panel to be enabled *and* the vehicle to
-currently report charging. It never activates Hisingen or steals focus; drag it anywhere and the
-position is remembered.
-
-## "Address" in the parking card says Unavailable
-
-Reverse geocoding uses Apple's services and needs network access; private/remote locations may
-not resolve. GPS coordinates remain below as the precise fallback.
-
-## A fuel fill-up was logged by mistake
-
-History → Fuel Fill-Ups list: trash icon deletes the entry locally.
+A version that does not match its tag and an unclean working tree stop the process at the start. For later stages, use **Re-run failed jobs** so that finished artifacts are reused. See [Retrying failures](releases.md#retrying-failures).

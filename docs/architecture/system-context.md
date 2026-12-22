@@ -1,6 +1,6 @@
-# System Context
+# System context
 
-What Hisingen talks to, and why. Everything here is a direct connection from the user's Mac; there is no Hisingen-operated server in the middle of any of these.
+What Hisingen connects to, and why. Every connection goes directly from the user's Mac, and none passes through a Hisingen server. The diagram shows the vehicle providers and the default connections. The table below lists every system.
 
 ```mermaid
 C4Context
@@ -19,7 +19,7 @@ C4Context
     System_Ext(appleGeo, "Apple CoreLocation", "On-device/Apple-backed reverse geocoding (CLGeocoder)")
     System_Ext(openMeteo, "Open-Meteo", "Free weather API, no auth")
     System_Ext(githubApi, "GitHub Pages + Releases", "Signed Sparkle appcast and update archive")
-    System_Ext(githubPages, "GitHub Pages", "Static OAuth redirect bridge for Volvo (docs/oauth-callback.html)")
+    System_Ext(githubPages, "GitHub Pages", "Static OAuth redirect bridge for Volvo (site/oauth-callback.html)")
 
     System_Ext(keychain, "macOS Keychain", "Local credential storage")
     System_Ext(notifCenter, "Notification Center", "UNUserNotificationCenter")
@@ -41,29 +41,31 @@ C4Context
 
 ## External systems and why Hisingen talks to them
 
-| System | Host(s) | Purpose | Opt-in? |
+| System | Host(s) | Purpose | Optional? |
 |---|---|---|---|
 | Polestar ID | `polestarid.eu.polestar.com` | OIDC login and token refresh | No: required for Polestar |
 | Polestar GraphQL | `pc-api.polestar.com/eu-north-1/{mystar-v2,mystar-public,app-backend}` | Vehicle discovery, coarse telemetry, studio images | No: required for Polestar |
 | C3 backend | `cnepmob.volvocars.com` (discovery) + discovered gRPC host | Detailed telemetry, schedules, OTA, location, weather fallback | No: required for Polestar detail views |
 | PCCS / Chronos | `api.pccs-prod.plstr.io:443` | Target SOC, amp limit, remote command invocation | No: required for Polestar charging/remote features |
-| Volvo ID | `volvoid.eu.volvocars.com` | OAuth2 PKCE login and token refresh | No: required for Volvo |
+| Volvo sign-in | `auth.volvocars.com` for client IDs that start with `vid-`; `volvoid.eu.volvocars.com` for the original `dc-` IDs | OAuth2 PKCE login and token refresh | No: required for Volvo |
 | Volvo Connected Vehicle / Energy / Location API | `api.volvocars.com` | All Volvo telemetry and remote commands | No: required for Volvo |
-| Apple CoreLocation (`CLGeocoder`) | Apple-operated | Reverse-geocode vehicle coordinates into a street address | **Yes**: only when "Vehicle Location" is enabled |
-| Open-Meteo | `api.open-meteo.com` | Weather at the vehicle's parked location | **Yes**: only when "Vehicle Weather" is enabled |
-| NexBlue, Easee, Zaptec | `api.nexblue.com`, `api.easee.com`, `api.zaptec.com` | Direct home-charger status, commands and session import | **Yes**: only when that charger is paired directly |
-| Home Assistant | The address the reader enters, on the local network | Home-charger status, commands, plans and session import | **Yes**: only when Home Assistant is connected |
-| Tibber | `api.tibber.com` (HTTPS and `wss`) | 15-minute prices, consumption, production and live house power | **Yes**: only when a Tibber home is connected |
-| Perific (Enegic) | `api.enegic.com` | House-meter readings | **Yes**: only when a Perific meter is connected |
-| Elpriset just nu.se | `www.elprisetjustnu.se` | Swedish spot prices for the Charging Planner | **Yes**: only when Swedish spot prices are used |
-| Electricity Maps | `api.electricitymap.org` | Live grid carbon line for Swedish price zones | **Yes**: only when a token is saved |
-| GitHub Pages + Releases | `nicolaskheirallah.github.io/Hisingen/updates/appcast.xml` and GitHub release assets | Signed Sparkle feed and release notes (Pages) and the update archive (release asset) | **Yes**: only when "Update Checks" is enabled |
-| GitHub Pages | `nicolaskheirallah.github.io/Hisingen/oauth-callback.html` | Static bridge page: Volvo requires an `http(s)` redirect URI, so this page forwards the OAuth callback query string to Hisingen's `hisingen://` URL scheme. It never sees or stores anything; see [api/authentication.md](../api/authentication.md#volvo-oauth2-pkce-with-a-redirect-uri-bridge). | No: required for Volvo sign-in |
+| Apple CoreLocation (`CLGeocoder`) | Apple-operated | Reverse-geocode vehicle coordinates into a street address | Yes: on by default; stops when "Vehicle Location" is turned off |
+| Open-Meteo | `api.open-meteo.com`, `air-quality-api.open-meteo.com` | Weather, air quality and solar radiation at the vehicle's location | Yes: on by default; stops when "Vehicle Weather" is turned off |
+| NexBlue, Easee, Zaptec | `api.nexblue.com`, `api.easee.com`, `streams.easee.com` (`wss`), `api.zaptec.com` | Direct home-charger status, commands and session import | Yes: only when that charger is paired directly |
+| Home Assistant | The address the reader enters, on the local network | Home-charger status, commands, plans and session import | Yes: only when Home Assistant is connected |
+| Tibber | `api.tibber.com` (HTTPS and `wss`) | 15-minute prices, consumption, production and live house power | Yes: only when a Tibber home is connected |
+| Perific (Enegic) | `api.enegic.com` | House-meter readings | Yes: only when a Perific meter is connected |
+| Elpriset just nu.se | `www.elprisetjustnu.se` | Swedish spot prices for the Charging Planner | Yes: only when Swedish spot prices are used |
+| Electricity Maps | `api.electricitymap.org` | Current carbon intensity for the grid zone | Yes: only when a token is saved |
+| ENTSO-E Transparency Platform | `web-api.tp.entsoe.eu` | Day-ahead prices for European zones | Yes: only when a token is saved |
+| ntfy | `ntfy.sh`, or the server the reader enters | Phone alerts | Yes: only when chosen as the alert destination |
+| GitHub Pages + Releases | `nicolaskheirallah.github.io/Hisingen/updates/appcast.xml` and GitHub release assets | Signed Sparkle feed and release notes (Pages) and the update archive (release asset) | Yes: on by default; stops when "Update Checks" is turned off |
+| GitHub Pages | `nicolaskheirallah.github.io/Hisingen/oauth-callback.html` | Static bridge page: Volvo requires an `http(s)` redirect URI, so this page forwards the OAuth callback query string to Hisingen's `hisingen://` URL scheme. The page stores nothing; see [api/authentication.md](../api/authentication.md#why-an-https-callback-bridge-is-required). | No: required for Volvo sign-in |
 | macOS Keychain | Local | Credential/token storage | No |
-| Notification Center | Local | Charging/warning/security notifications | **Yes**: gated by the Notifications feature and OS permission |
+| Notification Center | Local | Charging/warning/security notifications | Yes: gated by the Notifications feature and OS permission |
 
-Not present: no Hisingen-operated backend, no analytics/telemetry endpoint, no crash reporter, no ad network, no gRPC/GraphQL proxy. Every non-Apple network call in the app is to Polestar, Volvo, Open-Meteo, GitHub, a home-charging vendor, Tibber, Perific, Elpriset just nu.se, Electricity Maps or the Home Assistant address the reader entered, and every one of those is enumerated above; see [security/privacy.md](../security/privacy.md) for what data crosses each connection.
+Hisingen has no backend, analytics endpoint, crash reporter or advertising network, and no proxy in front of the providers. See [privacy.md](../security/privacy.md) for the data that crosses each connection.
 
-## Two provider surfaces, one shared client
+## Provider differences
 
-Note that Polestar alone spans four hosts and three protocols (OIDC, GraphQL, hand-rolled gRPC) because Hisingen is reconstructing what the official Polestar mobile app does; there is no single documented Polestar API. Volvo is one documented REST API family behind one gateway. This asymmetry shows up throughout the codebase; see [api/overview.md](../api/overview.md#api-confidence) for the confidence rating on each.
+Polestar spans four hosts and three protocols: OIDC, GraphQL and gRPC. Polestar publishes no single API for what its own mobile app does, so Hisingen follows the behaviour of that app. Its documented Developer Portal is available as a read-only connection. Volvo has one documented REST API family behind one gateway. The [API overview](../api/overview.md#api-confidence) rates how well each interface is understood.

@@ -1,13 +1,13 @@
-# Chargers and Prices API
+# Chargers and prices
 
 The services Hisingen's home-charging subsystem calls. They are separate from the vehicle providers
-in [Polestar](polestar.md) and [Volvo](volvo.md). The reader-facing setup and the limits of each
+in [Polestar](polestar.md) and [Volvo](volvo.md). The setup for users and the limits of each
 service are in [Home charging](../home-charging.md). The code is in
 `Services/HomeCharging/` and `Services/Market/`, described in
 [Home charging architecture](../architecture/home-charging.md).
 
 All of these are HTTPS, and Tibber's live stream is `wss`. The one exception is a Home Assistant
-address the reader entered as `http`. See [Security overview](../security/overview.md#network-transport).
+address the user entered as `http`. See [Security overview](../security/overview.md#network-transport).
 
 ## Services
 
@@ -19,15 +19,17 @@ address the reader entered as `http`. See [Security overview](../security/overvi
 | Tibber | `api.tibber.com` | A personal access token | GraphQL: `priceInfoRange`, `priceInfo`, `consumption` and `production`. A websocket at `wss://api.tibber.com/v1-beta/gql/subscriptions` carries live house power when a Pulse is paired. |
 | Perific (Enegic) | `api.enegic.com` | `PUT /createtoken` with the account and password; a token that lasts a year, sent in `X-Authorization` | `GET /getaccountoverview`, `PUT /getlatestpackets`, `PUT /getphasedata` |
 | Elpriset just nu.se | `www.elprisetjustnu.se` | None | `GET /api/v1/prices/{YYYY}/{MM-DD}_{ZONE}.json`, one file per zone and day |
-| Electricity Maps | `api.electricitymap.org` | An `auth-token` header with the reader's key | `GET /v3/carbon-intensity/latest?zone=SE-{ZONE}` |
+| Electricity Maps | `api.electricitymap.org` | An `auth-token` header with the reader's key | `GET /v3/carbon-intensity/latest?zone={ZONE}`, for example `SE-SE3` or `NO-NO1` |
+| ENTSO-E Transparency Platform | `web-api.tp.entsoe.eu` | The reader's own security token | Day-ahead prices (document type A44) for one bidding zone. See [ENTSO-E](#entso-e-transparency-platform). |
+| Easee live updates | `streams.easee.com` | The Easee access token | A SignalR stream for the primary charger |
 | Home Assistant | The reader's own address | A long-lived token in an `Authorization: Bearer` header | The REST API, a websocket for live state, and the device registry template for discovery. See [Home charging](../home-charging.md#connect-through-home-assistant). |
 
 ## What is vendor-documented
 
 Easee, Zaptec, NexBlue and Tibber publish developer documentation, and the provider code follows
 it. The tests answer from a mock built from that documentation, and none of them touched a real
-account or charger. [Home charging](../home-charging.md#live-checks-for-easee-and-zaptec) lists the
-live checks a reader should run once.
+account or charger. [Home charging hardware checks](../testing/home-charging-checks.md) lists what
+still has to be confirmed on hardware.
 
 **Perific has no public API and no local interface.** Hisingen reads the same cloud the Perific app
 reads. The endpoints are not vendor-documented, the integration was checked against one live
@@ -60,7 +62,7 @@ A direct charger's failures map to `DirectChargerError`: `unauthorized`, `forbid
 `chargerOffline` and `malformedResponse`. The messages never carry an account, a password, a token
 or a request header.
 
-### ENTSO-E Transparency Platform
+## ENTSO-E Transparency Platform
 
 Outside Sweden, households without Tibber can configure a personal ENTSO-E token under
 Settings → Electricity → Other country. The optional planner source covers NO1–NO5,
@@ -73,3 +75,52 @@ prices before taxes and grid fees. To use these prices for automatic charging, e
 the planner and confirm auto-start in Plan Automations. Changing the bidding zone
 requires confirmation again. If prices are unavailable, the planner skips new windows.
 Stored electricity rates stay separate. The Keychain holds the token.
+
+## Home Assistant's NexBlue integration
+
+These facts come from the Home Assistant core source (`homeassistant/components/nexblue`, `dev`
+branch) and its documentation. The session and plan code depends on them.
+
+- The integration polls NexBlue's cloud about once a minute. It has no actions of its own, no
+  session identifier, no session list, and no session start or end time.
+- Each charger has a `charging_state` enum sensor (`idle`, `connected`, `charging`, `finished`,
+  `error`, `lb_waiting`, `delay_waiting`, `ev_waiting`), `power` in kW, `energy` in kWh for the
+  current session, `lifetime_energy`, `current_limit`, per-phase current and voltage, a
+  `Charging enabled` and a `Cable lock state` binary sensor, and one charging switch.
+- The switch reads on for `charging`, `lb_waiting` and `ev_waiting`, and changes as soon as a command
+  is accepted. Hisingen therefore confirms commands from `charging_state`.
+- `lb_waiting` is the load balancer holding the charger. `delay_waiting` is a delayed start on the
+  charger, such as a schedule or EcoPilot.
+
+Three design choices follow:
+
+- Hisingen rebuilds a session from the rise in the session-energy counter, bounded by a counter reset
+  or the cable coming out, and keys it by the start of the rise (`ha:<charger>:<start>`). The Hisingen
+  component keys its own captures as `capture:<charger>:<id>`.
+- Home Assistant's recorder keeps ten days of history by default, which limits reconstruction. The
+  component records each session as it ends, with energy per 15-minute interval.
+- A rise across a gap of more than 20 minutes is a total and is priced as an estimate.
+
+`tibber.get_prices` returns `prices` per home as `start_time` and `price` entries. The example in its
+documentation is spaced 15 minutes apart.
+
+The component names its plan sensor `sensor.hisingen_home_charging_plan_<charger>`, where `<charger>`
+is the charger id in lower case with each run of other characters replaced by one underscore. The
+app builds the same name from the same rule.
+
+## Tibber price and live data
+
+`priceInfoRange` ends at the current slot, so a request that reaches past now also reads
+`priceInfo { today tomorrow }`. Prices are requested newest first, page by page, for the span of the
+sessions being priced. Hourly `consumption` and `production` reach back about two months.
+
+Hisingen asks whether the home has a reader before it opens the live stream, which speaks
+`graphql-transport-ws`. A home without one would be refused with "no active pulse devices found in
+home". The token is sent once, in the handshake. A frame older than three minutes is shown as last known.
+
+## Perific data
+
+The monitor reports current and voltage per phase, so power is apparent power. Today's totals are the
+difference between a running total at local midnight and the current one. History has one point per
+minute, and Hisingen keeps the readings on the hour. Live values are read every 30 seconds. This was
+checked against a live account on 2026-11-18 (Perific One, firmware 4.5.15, packet version 3).

@@ -1,674 +1,109 @@
 # Authentication
 
-Hisingen supports authentication with both Polestar and Volvo, but the two providers use substantially different integration models.
+How Hisingen signs in to Polestar and Volvo, keeps the session, and ends it. Hisingen has no account system or authentication server. Credentials go directly to the provider they belong to.
 
-At a high level:
+[Keychain](../security/keychain.md) lists what is stored. [Chargers and prices](chargers-and-prices.md) covers sign-in for home chargers.
 
-- **Polestar** uses an undocumented authentication flow derived from the behaviour of Polestar's first-party services.
-- **Volvo** uses a documented OAuth 2.0 authorization flow through the Volvo Cars Developer Platform.
+## Protections shared by both providers
 
-Both integrations use PKCE and validate authorization state before accepting a callback.
+- **PKCE:** each sign-in creates a random verifier and sends only its SHA-256 challenge. The verifier stays in memory, so an intercepted authorization code cannot be exchanged. The code is in `Sources/Hisingen/Support/PKCE.swift`.
+- **State:** each request carries a new `state` value. A callback with a missing or different value is rejected before the token exchange.
+- **Redirects:** Hisingen accepts only the redirect that the active sign-in expects.
+- **Storage:** refresh tokens and other secrets that must survive a restart are in the Keychain. Access tokens stay in memory.
+- **Isolation:** credentials for one brand are never sent to the other, and signing out of one leaves the other alone.
 
-Long-lived credentials that need to survive an application restart are stored locally using the macOS Keychain. Hisingen does not operate an authentication server or account service of its own.
+## Polestar
 
-This document describes the authentication architecture used by each provider.
+Polestar's consumer sign-in is not a published third-party interface. A change to its sign-in page, redirects or permissions can require an update to Hisingen.
 
----
-
-## Security goals
-
-The authentication implementation is designed around a few basic requirements:
-
-1. Credentials should be sent only to the provider they belong to.
-2. Hisingen should not operate an intermediary credential or token service.
-3. Authorization callbacks must be tied to the flow that initiated them.
-4. Long-lived secrets should not be stored in plaintext application preferences.
-5. Short-lived credentials should remain in memory where practical.
-6. Polestar and Volvo credentials must remain isolated from each other.
-7. Authentication failure should fail closed and return the application to an unauthenticated state.
-
-See:
-
-- [Security Overview](../security/overview.md)
-- [Keychain](../security/keychain.md)
-- [Threat Model](../security/threat-model.md)
-
----
-
-# Polestar Authentication
-
-## Overview
-
-Polestar does not currently provide a documented third-party authentication and vehicle-API integration intended for applications such as Hisingen.
-
-Hisingen therefore authenticates using an OAuth/OIDC-style flow based on observed first-party behaviour.
-
-The implementation uses:
-
-- OpenID Connect discovery;
-- authorization-code exchange;
-- PKCE;
-- redirect validation;
-- OAuth state validation;
-- refresh-token-based session restoration.
-
-Because this is not a published third-party contract, Polestar can change the authentication flow without notice.
-
-Changes to:
-
-- the sign-in experience;
-- identity-provider behaviour;
-- authorization requirements;
-- redirect behaviour;
-- token issuance;
-- account permissions
-
-can require a Hisingen update.
-
----
-
-## Authentication flow
-
-Conceptually, Polestar authentication follows this sequence:
+### Authentication flow
 
 ```mermaid
 sequenceDiagram
     participant User
     participant App as Hisingen
-    participant ID as Polestar Identity Service
+    participant ID as Polestar ID
 
-    App->>App: Generate PKCE verifier/challenge and OAuth state
-    App->>ID: Begin authorization
-    User->>ID: Authenticate with Polestar account
-    ID-->>App: Authorization callback
-    App->>App: Validate callback and state
-    App->>ID: Exchange authorization code using PKCE verifier
-    ID-->>App: Access and refresh session material
-    App->>App: Keep short-lived access state in memory
-    App->>App: Persist required long-lived session material in Keychain
-````
-
-The exact provider-specific login mechanics are intentionally not documented publicly.
-
----
-
-## PKCE
-
-Hisingen uses Proof Key for Code Exchange (PKCE) when performing provider authorization.
-
-For each new authorization:
-
-1. Hisingen creates a cryptographically random verifier.
-2. A SHA-256-derived challenge is sent with the authorization request.
-3. The verifier remains local to the application.
-4. The verifier is supplied during the authorization-code exchange.
-
-An intercepted authorization code therefore cannot normally be exchanged without the verifier held by the Hisingen process that initiated the flow.
-
-The shared PKCE implementation lives in:
-
-```text
-Sources/Hisingen/Support/PKCE.swift
+    App->>App: Create PKCE verifier, challenge and state
+    App->>ID: Start authorization
+    User->>ID: Sign in
+    ID-->>App: Callback with an authorization code
+    App->>App: Check the redirect and state
+    App->>ID: Exchange the code with the verifier
+    ID-->>App: Access and refresh tokens
+    App->>App: Store the refresh token in the Keychain
 ```
 
----
+The user can sign in on Polestar's own page in an embedded browser, or enter an email address and password. Each browser attempt has a separate cookie store. After a successful password sign-in, Hisingen deletes the stored password.
 
-## OAuth state validation
+### Two grants
 
-Every authentication request includes a freshly generated `state` value.
+Polestar accepts different OAuth clients for reading data and for sending commands. Hisingen therefore holds a session grant and, if the user authorizes remote commands, a separate command grant. Before it enables commands, it checks that both belong to the same account. If it cannot confirm that, commands stay off. [Field mappings](field-mappings.md) shows which grant each command uses, and [Remote controls](../remote-controls.md#authorizing-remote-commands-polestar) describes the steps for the user.
 
-When the provider redirects back, Hisingen compares the returned value with the one associated with the pending authentication request.
+### Developer Portal
 
-A mismatched or missing state causes the callback to be rejected before token exchange.
+The [Developer Portal](polestar-developer-portal.md) connection uses client credentials that the owner creates. It is read-only and has no password.
 
-This protects the flow against callback confusion and common OAuth request-forgery scenarios.
+## Volvo
 
----
+Volvo sign-in uses the documented OAuth 2.0 authorization code flow in the user's normal browser.
 
-## Redirect validation
-
-Hisingen only accepts authentication redirects matching the destination expected for the active authorization flow.
-
-Unexpected redirects are not interpreted as successful authentication callbacks.
-
-The implementation also validates provider-controlled URLs before using them where appropriate.
-
-Authentication code should preserve this behaviour when modified.
-
----
-
-## Credential handling
-
-The user's Polestar credentials are used only for authentication against Polestar's identity services.
-
-Hisingen does not send them to:
-
-* Hisingen-operated infrastructure;
-* Volvo;
-* Open-Meteo;
-* GitHub;
-* Apple geocoding services.
-
-Long-lived authentication state required for session restoration is stored using the macOS Keychain.
-
-Short-lived access credentials are kept in process memory rather than persisted where practical.
-
-See [Keychain](../security/keychain.md).
-
----
-
-## Session restoration
-
-After Hisingen restarts, it attempts to restore an existing Polestar session from locally stored session material.
-
-Conceptually:
-
-```mermaid
-sequenceDiagram
-    participant App as Hisingen
-    participant KC as macOS Keychain
-    participant ID as Polestar Identity Service
-    participant API as Polestar Vehicle Services
-
-    App->>KC: Read stored session material
-    KC-->>App: Stored session
-    App->>ID: Refresh authentication
-    ID-->>App: New short-lived access state
-    App->>API: Discover vehicles
-    API-->>App: Vehicle list / state
-```
-
-If the stored session can no longer be refreshed, Hisingen clears invalid authentication state and requires the user to sign in again.
-
----
-
-## Authentication failures
-
-Polestar authentication can fail because of:
-
-* invalid credentials;
-* expired or revoked session material;
-* changed provider behaviour;
-* network failure;
-* malformed or unexpected provider responses;
-* rejected authorization callbacks;
-* changes to account permissions.
-
-Failures that require user authentication are surfaced as authentication-required state rather than being retried indefinitely.
-
-Transient network and provider errors are handled separately through the normal retry/backoff system.
-
-See [Errors and Rate Limits](errors-and-rate-limits.md).
-
----
-
-# Volvo Authentication
-
-## Overview
-
-Volvo uses a documented OAuth 2.0 authorization-code flow through the Volvo Cars Developer Platform.
-
-Unlike Polestar, Volvo requires the user to create their own Developer Portal application.
-
-Hisingen therefore requires Volvo users to provide the application credentials issued for their own registration.
-
-Depending on the enabled API products and requested functionality, these can include:
-
-* Client ID;
-* Client Secret;
-* VCC API Key.
-
-The user's Volvo Developer application remains separate from Hisingen itself.
-
----
-
-## Volvo authorization flow
-
-Volvo authentication uses:
-
-* OAuth 2.0 authorization code;
-* PKCE;
-* OAuth state validation;
-* browser-based user sign-in;
-* an HTTPS callback bridge;
-* refresh-token-based session restoration.
-
-Conceptually:
+### Volvo authorization flow
 
 ```mermaid
 sequenceDiagram
     participant User
     participant App as Hisingen
-    participant Browser
-    participant Volvo as Volvo Identity
-    participant Bridge as Static HTTPS Callback
-    participant KC as macOS Keychain
+    participant Volvo as Volvo ID
+    participant Bridge as Callback page
 
-    App->>App: Generate PKCE verifier/challenge and OAuth state
-    App->>Browser: Open authorization URL
-    Browser->>Volvo: Begin authorization
-    User->>Volvo: Sign in and authorize
-    Volvo-->>Bridge: HTTPS callback with authorization response
-    Bridge-->>App: Forward callback through hisingen://
-    App->>App: Validate state and callback
-    App->>Volvo: Exchange authorization code using PKCE
-    Volvo-->>App: Access and refresh session material
-    App->>KC: Persist required long-lived credentials
+    App->>App: Create PKCE verifier, challenge and state
+    App->>Volvo: Open the authorization page in the browser
+    User->>Volvo: Sign in and approve
+    Volvo-->>Bridge: HTTPS callback
+    Bridge-->>App: hisingen:// link with the same parameters
+    App->>App: Check that a sign-in is pending, and check state
+    App->>Volvo: Exchange the code with the verifier
+    Volvo-->>App: Access and refresh tokens
+    App->>App: Store the session in the Keychain
 ```
 
----
+A new sign-in ends any earlier one that is still waiting.
 
-## Why an HTTPS callback bridge is required
+### Why an HTTPS callback bridge is required
 
-Volvo's Developer Platform requires an HTTP(S) redirect URI for the OAuth application.
-
-Hisingen is a native macOS application and ultimately needs the callback returned to the local app.
-
-The registered callback is therefore:
+Volvo accepts only HTTP(S) redirect addresses, while a Mac app receives links through its own URL scheme. The registered address is therefore a static page:
 
 ```text
 https://nicolaskheirallah.github.io/Hisingen/oauth-callback.html
 ```
 
-That page is static.
+The page forwards the callback parameters to `hisingen://`. It does not exchange tokens or store anything. Its source is `site/oauth-callback.html`.
 
-Its only purpose is to return the OAuth callback to Hisingen through the application's registered:
+### Developer application
 
-```text
-hisingen://
-```
+Every Volvo request carries an API key as well as the user's access token. A release build includes Hisingen's own Volvo application, so most users only sign in. A user can enter the client ID, client secret and API key of their own [Volvo developer application](https://developer.volvocars.com/) in Settings instead. The secret and key are kept in the Keychain. The client ID is an identifier, not a secret, and is stored as a preference.
 
-URL scheme.
+### Scopes
 
-The bridge:
+The normal sign-in requests the Connected Vehicle and Energy read scopes. Locking, unlocking, honk and flash, engine start and location need scopes that Volvo approves for each application. Hisingen requests them only after the user turns on **Approved Volvo permissions** and signs in again. A 403 can therefore mean that the application lacks a product or permission, and not that something is wrong in Hisingen. See [Volvo](volvo.md).
 
-* does not contain a Hisingen account system;
-* does not exchange tokens;
-* does not store credentials;
-* does not process vehicle telemetry;
-* does not authenticate the user itself.
+## Sessions
 
-The application validates the OAuth state after the callback is returned.
+`SessionManager.restore` resumes a session at launch and after a network failure. It uses the stored refresh token first. A stored Polestar password is used only after the provider has rejected the token.
 
-The bridge implementation is available in the public repository so its behaviour can be inspected.
+Tokens are refreshed before they expire, and after a response says that one is no longer valid. Callers that need a refresh at the same time share one request. A result that arrives after a newer sign-in is discarded.
 
----
+When a provider rejects the refresh token, Hisingen marks the session as ended and asks the user to sign in. It does not retry a rejected credential. Network and server errors use the normal [backoff](../architecture/refresh-system.md#retry--backoff).
 
-## Callback handling
+## Sign-out
 
-A Volvo sign-in remains pending while the user's browser completes authorization.
+Sign-out removes the tokens, passwords and pending requests of that provider from memory and the Keychain, then asks the provider to revoke the session. The local removal does not depend on that request succeeding. Vehicle history is kept unless the user has chosen to erase it at sign-out.
 
-When macOS opens the Hisingen callback URL, the application routes the response back to the pending authorization operation.
+## Logging
 
-Hisingen then:
+Passwords, client secrets, API keys, tokens, authorization codes and PKCE verifiers must never be logged. Log the operation and the type of failure. This applies to test output, CI logs and diagnostic exports as well. See [Logging](../architecture/logging.md#privacy-rules).
 
-1. verifies that an authorization is actually pending;
-2. validates the OAuth state;
-3. checks for provider errors;
-4. extracts the authorization code;
-5. exchanges it using the corresponding PKCE verifier.
+## Changing authentication code
 
-A second authorization request should not silently overwrite an unrelated pending flow.
-
----
-
-## Volvo Developer credentials
-
-Volvo application credentials belong to the user's own Developer Portal registration.
-
-Hisingen does not ship a shared Volvo Developer identity intended to impersonate every installation.
-
-The relevant values are entered through Hisingen Settings.
-
-Sensitive values that must persist are stored in the macOS Keychain.
-
-The Client ID may be stored as non-secret application configuration because an OAuth Client ID is an identifier rather than a credential granting access on its own.
-
-See [Keychain](../security/keychain.md).
-
----
-
-## API key
-
-Volvo's API gateway uses the VCC API Key associated with the user's Developer application.
-
-This key is separate from the OAuth access token.
-
-Authenticated Volvo requests can therefore require both:
-
-* authorization associated with the user's account;
-* application-level API access associated with the Developer registration.
-
-The VCC API Key must be treated as sensitive configuration and must never be committed to the repository.
-
----
-
-## OAuth scopes
-
-Volvo API functionality is scope-based.
-
-Hisingen requests scopes required for the functionality it implements and that the user's Developer application is allowed to access.
-
-Some functionality can require:
-
-* additional API products;
-* additional OAuth scopes;
-* approval through Volvo's Developer Platform;
-* support from the vehicle itself.
-
-A missing feature or HTTP permission error should therefore not automatically be interpreted as a Hisingen implementation failure.
-
-See [Volvo Integration](volvo.md).
-
-The exact private configuration of a developer application's approved permissions should not be published in bug reports or examples.
-
----
-
-## Session restoration
-
-Volvo sessions are restored from locally persisted credentials where possible.
-
-Conceptually:
-
-```mermaid
-sequenceDiagram
-    participant App as Hisingen
-    participant KC as macOS Keychain
-    participant Volvo as Volvo Identity
-    participant API as Volvo Vehicle APIs
-
-    App->>KC: Read stored credentials/session
-    KC-->>App: Stored session
-    App->>Volvo: Refresh OAuth session
-    Volvo-->>App: New access state
-    App->>API: Discover vehicles
-    API-->>App: Vehicle list / state
-```
-
-If the refresh token is revoked, expired or otherwise rejected, Hisingen clears the invalid session and asks the user to authorize again.
-
----
-
-# Token Refresh
-
-Both provider implementations use refreshable authentication sessions.
-
-Refresh can occur:
-
-* when Hisingen launches;
-* before an access credential expires;
-* after an authenticated request indicates that the current access credential is no longer valid.
-
-Concurrent refresh requests should be coalesced so multiple callers do not independently perform the same refresh operation.
-
-A refresh failure requiring new credentials is surfaced to the application as an authentication-required condition.
-
----
-
-## Access credentials
-
-Short-lived access credentials should not be written to disk unless there is a clear need.
-
-Where practical, Hisingen retains them in memory only.
-
-Application relaunch should restore access through the provider-supported long-lived session mechanism rather than relying on an old cached access credential.
-
----
-
-# Keychain Storage
-
-Sensitive persisted authentication material is stored using the macOS Keychain.
-
-Hisingen currently uses:
-
-```text
-kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-```
-
-for persisted Keychain items.
-
-This means the data:
-
-* is tied to the current Mac;
-* is excluded from iCloud Keychain synchronization;
-* becomes accessible after the Mac has been unlocked once following startup;
-* can remain accessible while the screen is subsequently locked.
-
-The latter property allows a menu-bar application to continue background refreshes while the user is not actively using the Mac.
-
-This should not be described as Secure Enclave storage.
-
-See [Keychain](../security/keychain.md) for the current storage model.
-
----
-
-# Provider Isolation
-
-Polestar and Volvo authentication state is kept separate.
-
-Signing into one provider does not reuse the other provider's:
-
-* password;
-* OAuth application credentials;
-* refresh session;
-* access token;
-* API key.
-
-A provider implementation must never send credentials belonging to one brand to the other brand.
-
-This separation is part of the shared provider architecture described in [Provider Architecture](../architecture/providers.md).
-
----
-
-# Sign Out
-
-Signing out should remove both:
-
-1. active in-memory authentication state;
-2. persisted session material belonging to that provider.
-
-It should also invalidate provider-specific network session state that could otherwise preserve authentication cookies or stale authorization information.
-
-Signing out of one provider should not delete credentials belonging to the other provider.
-
----
-
-# Authentication Recovery
-
-Authentication failure is handled differently from an ordinary transient provider error.
-
-Conceptually:
-
-```mermaid
-sequenceDiagram
-    participant Refresh as RefreshCoordinator
-    participant Provider
-    participant App as Hisingen
-    participant User
-
-    Refresh->>Provider: Fetch authenticated vehicle state
-    Provider-->>Refresh: Authentication required
-    Refresh-->>App: Session no longer valid
-    App->>App: Stop treating session as authenticated
-    App-->>User: Request sign-in
-    User->>App: Authenticate / authorize again
-    App->>Provider: Establish new session
-    Provider-->>App: Authenticated
-```
-
-Hisingen should not continually retry a permanently invalid credential as though it were a temporary network error.
-
----
-
-# Error Handling
-
-Authentication-related failures are translated into Hisingen's shared provider error model.
-
-Common categories include:
-
-* invalid credentials;
-* expired session;
-* revoked authorization;
-* application not configured;
-* insufficient permissions;
-* rejected callback;
-* invalid provider response;
-* Keychain failure;
-* network failure;
-* provider/server failure.
-
-Only errors that are reasonably transient should be automatically retried.
-
-See [Errors and Rate Limits](errors-and-rate-limits.md).
-
----
-
-# Logging
-
-Authentication code must never intentionally log:
-
-* passwords;
-* Client Secrets;
-* API keys;
-* access tokens;
-* refresh tokens;
-* authorization codes;
-* PKCE verifiers;
-* full authentication responses.
-
-Error logs should describe the operation and failure category without including the secret value involved.
-
-This rule applies equally to:
-
-* application logs;
-* test output;
-* GitHub Actions;
-* issue reports;
-* diagnostic archives.
-
----
-
-# CI and Test Credentials
-
-The normal deterministic test suite does not require real provider credentials.
-
-Tests that require a live provider account are isolated from normal CI execution and must be explicitly enabled.
-
-Credentials used for live testing must be supplied through secure environment or secret storage rather than committed files.
-
-Live-provider fixtures must never be produced by committing a raw response first and sanitizing it later.
-
-Sanitization must occur **before the first Git commit**.
-
-See:
-
-* [Testing Strategy](../testing/strategy.md)
-* [Security Policy](../../SECURITY.md)
-
----
-
-# Repository Rules
-
-Never commit:
-
-* `.env` files containing live credentials;
-* passwords;
-* Client Secrets;
-* VCC API Keys;
-* access tokens;
-* refresh tokens;
-* authorization codes;
-* captured authenticated HTTP responses;
-* browser cookies;
-* unredacted authentication logs;
-* raw provider traffic containing account information.
-
-Use obviously fake placeholders in examples.
-
-Prefer values such as:
-
-```text
-example-client-id
-example-client-secret-not-real
-fixture-access-token-not-real
-fixture-refresh-token-not-real
-```
-
-over random strings that could be mistaken for real credentials.
-
----
-
-# Public Documentation Boundary
-
-Public authentication documentation should explain:
-
-* which authentication model each provider uses;
-* where trust boundaries exist;
-* how PKCE and state validation are used;
-* what classes of credentials are stored;
-* how sessions are restored;
-* how sign-out and failure recovery work;
-* which security guarantees users can rely on.
-
-Public documentation should not reproduce:
-
-* first-party OAuth client identifiers;
-* provider-internal allowlists;
-* raw authorization requests or responses from real accounts;
-* undocumented scope experiments;
-* captured sign-in HTML;
-* cookies;
-* backend-specific authentication bypass research;
-* probing transcripts;
-* detailed provider implementation material that is unnecessary to use or contribute to Hisingen.
-
-Such information is not required to understand Hisingen's architecture and creates unnecessary maintenance, security and provider-relationship risk.
-
----
-
-# Contributor Guidance
-
-When modifying authentication:
-
-1. Preserve PKCE.
-2. Preserve OAuth state validation.
-3. Validate callbacks before token exchange.
-4. Do not weaken provider-domain validation.
-5. Keep provider credentials isolated.
-6. Do not persist short-lived secrets unnecessarily.
-7. Keep long-lived secrets in Keychain.
-8. Never add credential values to logs.
-9. Ensure sign-out removes persisted session material.
-10. Ensure an invalid refresh session returns to unauthenticated state.
-11. Add tests for callback validation and failure handling.
-12. Never commit raw authentication captures.
-
-Authentication changes should generally be treated as security-sensitive changes even when they appear to be simple provider compatibility fixes.
-
----
-
-# Related Documentation
-
-* [API Overview](overview.md)
-* [Polestar Integration](polestar.md)
-* [Volvo Integration](volvo.md)
-* [Errors and Rate Limits](errors-and-rate-limits.md)
-* [Provider Architecture](../architecture/providers.md)
-* [Security Overview](../security/overview.md)
-* [Keychain](../security/keychain.md)
-* [Privacy](../security/privacy.md)
-* [Threat Model](../security/threat-model.md)
-* [Testing Strategy](../testing/strategy.md)
-* [Security Policy](../../SECURITY.md)
-
----
-
-# Disclaimer
-
-Authentication behaviour ultimately depends on Polestar and Volvo services that Hisingen does not control.
-
-The Volvo integration uses the documented Volvo Developer Platform but still depends on provider availability, application configuration and granted permissions.
-
-The Polestar integration relies on undocumented first-party behaviour and may require changes when Polestar modifies its authentication systems.
-
-Hisingen should fail conservatively when an authentication assumption is no longer valid rather than attempting to bypass provider security controls.
+Treat every change here as a security change. Keep the protections above, add tests for callback validation and for failure, and check that sign-out still removes everything. Tests use invented values such as `fixture-access-token-not-real`. Live tests are opt-in and read credentials from the environment. See [Testing strategy](../testing/strategy.md).

@@ -1,135 +1,93 @@
 # Charging
 
-## Fields and where they come from
+Where charging values come from, how a session is recorded, and what is estimated. For the user guide, see [Vehicle features](../vehicle-features.md) and [Home charging](../home-charging.md).
 
-| Field | Source | Measured or calculated |
+## Values and their sources
+
+| Value | Source | Kind |
 |---|---|---|
-| `batteryPercentage`, `rangeKm` | Polestar: GraphQL + gRPC battery (newer timestamp wins). Volvo: Energy API `state` endpoint. | Measured (vehicle-reported) |
-| `chargingState` | Both: mapped from a provider-specific string enum into the shared `ChargingState` | Measured |
-| `chargingPowerWatts`, `chargingCurrentAmps`, `chargingVoltageVolts` | Polestar: gRPC battery extras only (not in GraphQL). Volvo: Energy API `state` (`chargingPower` in kW, converted ×1000 to watts). | Measured |
-| `chargeTargetPercentage` | Polestar: PCCS `TargetSocService`, 15-min cache. Volvo: Energy API `state`. | Measured |
-| `estimatedChargingTimeToFullMinutes` | Both, from the same telemetry call as battery% | Measured (backend-calculated) |
-| `chargingType` (AC/DC), `chargerConnection` | Polestar: gRPC battery extras. Volvo: Energy API `state`. | Measured |
-| Charging-speed estimate (km/h or mph) | `Format.chargingRateFormatted` | **Calculated**: `chargingPowerWatts ÷ model's average Wh/km consumption constant` (Polestar: per-model nominal constant; generic fallback 180 Wh/km) |
-| Estimated completion time | `Format.completionTime` | **Calculated**: `vehicleReportedAt (or fetchedAt) + estimatedChargingTimeToFullMinutes`, suppressed if the state is stale |
-| Estimated completion cost | UI layer, from `Preferences.electricityPricePerKwh` | **Calculated**, user-configured rate, not a real cost from any API |
-| Current Range vs Model WLTP | `VehicleState.currentRangeVsModelWltpPercent(specification:)` | **Calculated** from live range/SOC and a static model-family (or VIN-specific override) reference; explicitly not battery SOH; see [domain/vehicle.md](vehicle.md) |
-| `ChargingSession` history entries | `ChargingSessionEngine` + SQLite `charging_sessions`/`charging_samples` | **Calculated** from an append-only local observation log, not a provider session log |
+| Battery level, electric range | Polestar: GraphQL and gRPC, newest timestamp wins. Volvo: Energy API. | Reported by the car |
+| Charging status, type and connection | Both providers | Reported by the car |
+| Power, current, voltage | Polestar: gRPC. Volvo: Energy API, converted from kW to W. | Reported by the car |
+| Charge target | Polestar: PCCS. Volvo: Energy API. | Reported by the car |
+| Time remaining | Both providers | Calculated by the provider |
+| Charging speed (km/h or mph) | Power divided by the model's reference consumption | Calculated |
+| Finish time | Reading time plus time remaining, hidden when the data is stale | Calculated |
+| Cost | Session energy and the user's electricity price | Calculated |
+| Session history | Hisingen's own observations, or a paired home charger | Calculated, or measured by the charger |
 
-There is no vehicle-reported "State of Health" or measured usable-capacity figure available from either provider's APIs, and Hisingen doesn't fabricate one: `VehicleState.batteryDegradationPercent` stays `nil` for exactly this reason and always will, until a validated measured field appears. Volvo's `batteryCapacityKWH` is treated as a vehicle specification, not a health measurement, though `BatteryHealthEstimator` does prefer it over the generic model-family table as a more accurate *reference* capacity when no user override exists.
+Neither provider reports a State of Health. See [Battery health](vehicle.md#battery-health).
 
-Separately, `BatteryHealthEstimator.estimate` (`Domain/BatteryHealthEstimator.swift`) *does* now combine charge-power integration, range-vs-WLTP, long-term consumption, and an age/mileage prior into a clearly-labeled **calculated** SoH estimate, persisted as milestones in `battery_health_history`. It is explicitly not presented as a BMS measurement anywhere it's shown; see [domain/vehicle.md](vehicle.md#battery-health--soh-calculated) for the full signal breakdown, weighting, and accuracy caveats.
+## Charging transitions
 
-## Charging state machine
-
-`ChargingTransitionDetector` (`Services/Notifications/ChargingTransitionDetector.swift`), a pure, stateless `struct` evaluated on every fetched `VehicleState` against a persisted `ChargingBaseline` (per VIN, see [architecture/persistence.md](../architecture/persistence.md)).
+`ChargingTransitionDetector` compares each `VehicleState` with the `ChargingBaseline` stored for the same VIN.
 
 ```mermaid
 stateDiagram-v2
     [*] --> Disconnected
-    Disconnected --> Charging: chargingState.isActivelyCharging (charging or smartCharging)
-    Charging --> Completed: isComplete (state==.complete, or SOC within 0.5% of target, or ≥99.5% with no target)
-    Charging --> Interrupted: 2 consecutive samples with charger disconnected/idle, not paused/scheduled
-    Charging --> Fault: chargingState==.fault or chargerConnection==.fault (immediate, no debounce)
-    Completed --> Charging: a new charging session starts
-    Interrupted --> Charging: a new charging session starts
-    Fault --> Charging: a new charging session starts
-    Charging --> Charging: still charging, no event
+    Disconnected --> Charging: actively charging
+    Charging --> Completed: complete, or target reached
+    Charging --> Interrupted: two readings idle or disconnected
+    Charging --> Fault: fault reported
+    Completed --> Charging: charging starts again
+    Interrupted --> Charging: charging starts again
+    Fault --> Charging: charging starts again
 ```
 
-Notes on the transitions:
+- **Started** fires once per session.
+- **Completed** needs an active session, and either a complete status or a battery level within 0.5 points of the target. Without a target, 99.5% counts as complete.
+- **Interrupted** needs two readings in a row, because one can be a brief loss of contact with the charger. Paused, scheduled and smart-charging states do not count.
+- **Fault** fires on the first reading.
 
-- **Fault** is immediate and edge-triggered, with no debounce, because it's an unambiguous, high-priority signal.
-- **Started** fires once per session (guarded by a `chargingSessionActive` flag on the baseline), not on every poll while charging.
-- **Completed** requires the session to have been active (prevents firing on app launch if the vehicle is already mid-charge from before Hisingen last ran).
-- **Interrupted requires two consecutive qualifying samples**, not one: a single idle/disconnected reading could be a momentary blip; two in a row is treated as a real interruption. `isInterruptionCandidate` explicitly excludes `.paused`/`.scheduled`/`.smartCharging` states from counting as interruptions (those are expected, not anomalies).
-- Samples older than **20 minutes** relative to the vehicle-reported timestamp are suppressed entirely (`maximumEventAge`); a stale poll after the app was closed for a while shouldn't retroactively fire a "charging started two hours ago" notification.
-- A **sample-freshness gate** runs before any transition logic: if the current fetch's `vehicleReportedAt` isn't newer than the baseline's, no events are evaluated at all; this prevents re-firing the same event from a duplicate/repeated poll of the same underlying sample.
-- Each emitted event is fingerprinted (`vin|eventType|timestamp`) and compared against the baseline's last fingerprint, as a second line of defense against duplicate emission.
-- Switching vehicles (VIN mismatch against the baseline) resets to a fresh baseline with no events, so no false transitions bleed across vehicles.
+A reading whose vehicle timestamp is not newer than the baseline is ignored. Events from readings older than 20 minutes are discarded, so opening the Mac later does not announce something that happened hours ago.
 
-## Anti-phantom-charging protection
+### Low battery
 
-The interruption debounce (2 consecutive samples) and the exclusion of `.paused`/`.scheduled`/`.smartCharging` from counting as an interruption are the app's phantom-charging safeguards: a momentary charger-communication blip or a normal scheduled pause doesn't read as "charging interrupted." There is no separate wattage-delta or regenerative-braking filter beyond this state-machine debounce; "anti-phantom charging" in Hisingen's marketing copy refers to this transition logic, not a distinct signal-processing step.
+This is separate from the transitions. It fires once at or below the threshold (5 to 50%, default 20%) when the car is not charging. It can fire again after the level rises more than 5 points above the threshold, or after charging starts.
 
-## Low battery: a separate hysteresis, not part of the state machine
+## Session history
 
-Independent of the charging transitions above: if battery% drops to or below `Preferences.lowBatteryThreshold` (5–50%, default 20%) while not charging, a `.lowBattery` event fires once (`lowBatteryNotified` latches true). It only re-arms once battery% rises above `threshold + 5` (a fixed 5-point hysteresis band) or charging resumes, preventing repeated notifications from battery% bouncing right at the threshold.
+`ChargingSessionLedger` records sessions when `store_charging_history` is on. It is off by default. A session is `active`, `paused`, `pending_completion`, `completed`, `interrupted` or `abandoned`.
 
-## Charging session history
+- Paused and scheduled states stay in the same session.
+- One idle or disconnected reading moves it to `pending_completion`, and a second one ends it. A fault ends it at once.
+- A session that ends at the target is completed. One that ends below it is interrupted.
+- A session left open for more than 48 hours is abandoned. Abandoned sessions are kept for diagnosis and not shown.
 
-`ChargingSessionEngine` owns the durable lifecycle: `active`, `paused`,
-`pending_completion`, `completed`, `interrupted`, or `abandoned`. Paused and scheduled states
-remain part of one physical charge. One idle/disconnected observation enters
-`pending_completion`; a second confirms the stop. Faults finalize immediately, and an open
-session older than 48 hours is abandoned before a new charge starts. Abandoned rows remain
-diagnostic data but never appear as completed history. A confirmed stop at the configured target
-is completed; a disconnect or stop below target is retained as an interrupted session.
+Log shows sessions with a measurable gain in battery level or energy.
 
-The final SoC is the greatest trustworthy terminal/sample value because provider stop snapshots
-can lag. Energy uses trapezoidal integration of positive power observations when no integrated
-gap exceeds 15 minutes and at least 70% of the session duration is covered. Coverage of at least
-90% is labeled high confidence; 70–90% is medium. Otherwise the engine falls back to
-`SoC change / 100 × usableCapacityKwh`, labeled medium or low according to sample support.
-This explains valid cases where rounded/delayed SoC moves only a few points while sufficiently
-complete power observations show materially more energy.
+### Energy
 
-Each version-2 summary retains its source, confidence, coverage, capacity reference, completion
-reason, target, and the flat or day/night tariff plus currency that applied when the session
-began. Sparse power timing may weight a day/night split, but the weighting is normalized to the
-authoritative session-energy total so missing observations cannot underprice a charge. Changing
-preferences later does not rewrite historical costs, and different currencies are not summed.
+Hisingen integrates the observed power over time when no gap is longer than 15 minutes and the readings cover at least 70% of the session. Coverage of 90% or more gives high confidence, and less gives medium. Otherwise it uses the change in battery level multiplied by the usable capacity, with medium or low confidence.
 
-A session imported from a paired home charger (NexBlue, Easee, Zaptec or Home Assistant) carries
-the energy the charger measured. The grid tariff is added to its cost, and an idle or overstay fee
-is a separate line that is never part of the energy cost. The fee appears only where the charger
-recorded the session running past the end of the charge. See
-[Grid tariff](../home-charging.md#grid-tariff) and
-[Idle and overstay fees](../home-charging.md#idle-and-overstay-fees).
+The two methods can differ. Battery level is rounded and can arrive late, so complete power readings may show more energy than the change in percent suggests.
 
-Only completed/interrupted sessions with a measurable SoC/energy gain are shown as history. An active row
-stays internal to the recorder instead of appearing as a growing-duration `0 kWh` charge.
-Persisted header boundaries and chart samples are reconciled when read, so the list, duration,
-SoC curve, energy, and cost all describe the same start/end points. This also repairs older
-zero-energy records when their retained samples prove a real gain. History is recorded only if
-`Preferences.storeChargingHistory` is enabled (default off); SQLite is the single history source
-used by the UI.
+The final battery level is the highest reliable value from the end reading and the samples, because the reading taken at the stop can lag behind.
 
-Historical curves follow the same evidence boundary as the summary calculator. SoC is rendered
-as a step series because providers report rounded percentages; power uses only samples that
-actually contain power. Lines and fills are split across gaps longer than 15 minutes, the missing
-interval is shaded, and the curve shows source, confidence, observed coverage, and gap count.
-This prevents a smooth spline from visually inventing battery movement, power, or continuity.
+A session from a paired home charger uses the energy that the charger measured. The grid tariff is added to its cost, and an idle or overstay fee is listed separately. See [Grid tariff](../home-charging.md#grid-tariff) and [Idle and overstay fees](../home-charging.md#idle-and-overstay-fees).
 
-## Charging sample buffer (for the sparkline)
+### What is stored with a session
 
-While charging, `VehicleState.mergingLastKnown` appends a `ChargingSample(timestamp:batteryPercentage:powerWatts:)` throttled to at most one sample per 20 seconds or 0.2% SOC change, capped at 50 samples, cleared entirely once charging stops.
+Each summary keeps its source, confidence, coverage, reference capacity, completion reason, target, and the tariff and currency that applied when it started. Changing a price later does not rewrite old costs. Costs in different currencies are not added together.
 
-## Saved charge locations (Polestar)
+A day and night tariff is split by the power readings, then scaled to the total energy of the session. Missing readings therefore do not lower the price.
 
-`ChargeLocationService` on PCCS supports full management, implemented 2026-08-22 with wire
-shapes cross-checked against kildahldev/unofficial-polestar-api:
-`CreateAtTheCarLocation`, `UpdateAlias`, `UpdateAmpLimit`, `UpdateMinimumSoc`,
-`UpdateOptimizedSetting`, `DeleteLocation`. Reads return full location objects including the
-optimised-charging mode (0 unavailable / 1 intelligent timer / 2 price-optimised). The
-Controls section only renders after a fetch returns locations; unverified platforms show
-nothing rather than controls that may not exist. Per-location charge timers and departure
-times are still read-only; their write RPCs are unverified (see `docs/research/api-investigation-backlog.md`).
+### Charts
 
-## Charging anomaly detection (failing-cable hint)
+Battery level is drawn in steps, because providers report rounded values. Power uses only samples that contain it. Lines break at gaps longer than 15 minutes and the gap is shaded, so the chart does not suggest readings that were never made.
 
-When a completed session's peak power is below **60 % of the median** of ≥3 prior sessions at
-the same *named* location (`HistoryInsights.sessionPeakAnomaly`), AppDelegate posts a one-shot
-"Unusually slow charging" notice (deduped per session id via UserDefaults). First visits and
-unnamed locations never trigger it. Detection runs against the persisted DB session because
-the domain `ChargingSession` doesn't carry location.
+## Live samples
+
+While the car charges, the current state holds up to 50 samples for the small chart. [Merging](../architecture/data-flow.md#merging) describes when one is added.
+
+## Saved charge locations
+
+Polestar's `ChargeLocationService` lets Hisingen create a location at the car, rename and delete it, and change its current limit, minimum charge and optimised-charging setting. The section appears only after the service returns locations. Timers and departure times that belong to a location are read-only.
+
+## Slow-session check
+
+When a session ends, Hisingen compares its peak power with earlier sessions at the same named place. If there are at least three and the new peak is below 60% of their median, it posts one "unusually slow charging" notification for that session. The cause can be a damaged cable or a charger with reduced output. Sessions without a place name are not checked.
 
 ## Fuel fill-ups (hybrid / combustion)
 
-`fuel_entries` stores manual fill-ups (volume, price/L, optional odometer) so lifetime
-cost-per-distance includes petrol for PHEV/ICE instead of being silently electric-only. See
-[persistence](../architecture/persistence.md#fuel-entries).
-
-## Notifications tied to charging
-
-See [domain/notifications.md](notifications.md): `.started`/`.completed`/`.fault`/`.interrupted`/`.lowBattery` each map to an independently-toggleable notification setting.
+`fuel_entries` stores the volume, price and optional odometer reading of fill-ups entered by hand, so that the cost per distance of a hybrid or combustion car includes fuel. See [`fuel_entries`](../architecture/persistence.md#fuel_entries).

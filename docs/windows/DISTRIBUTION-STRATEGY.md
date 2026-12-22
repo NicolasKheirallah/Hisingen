@@ -1,44 +1,26 @@
 # Windows distribution strategy
 
-Windows ships through **one strategy**: the **standalone unsigned x64 build** is the default and
-always-available artifact. **Signed MSIX with App Installer** is an additional, conditional
-strategy that is enabled only when production signing inputs are complete.
+Hisingen for Windows is released as a standalone x64 executable. A signed MSIX package with App Installer is added when the production signing inputs are configured. Both are built from the same source.
 
-This decision is deliberate so local builds, CI and unsigned releases all share one source and
-one testable channel. No client code distinguishes between the two at runtime beyond package
-identity.
+| Artifact | Published | Notes |
+| --- | --- | --- |
+| `Hisingen-win-x64.exe` | Always | Unsigned, unless `WINDOWS_RELEASE_SIGNING=required` |
+| x64 MSIX and `Hisingen-win-x64.appinstaller` | Only with `WINDOWS_RELEASE_SIGNING=required` | Not built in unsigned mode, so an incomplete signing run cannot publish an untrusted package |
+| ARM64 | No | CI builds it. Publication needs evidence from physical hardware. |
+| winget, Microsoft Store | No | Only planning templates exist |
 
-## Chosen strategy
+## What depends on the package
 
-1. **Always:** `Hisingen-win-x64-<version>.exe`, an unsigned (or Authenticode-signed in required
-   mode) standalone x64 PE. This is the asset `publish-distribution.ps1` uploads in every mode.
-2. **Conditionally, in `WINDOWS_RELEASE_SIGNING=required` mode only:** a signed x64 MSIX plus its
-   `Hisingen-win-x64.appinstaller` descriptor. The MSIX is not produced in unsigned mode, so a
-   failed or partial signing attempt cannot accidentally create an untrusted channel package.
+Protocol activation, launch at sign-in, activation from notifications and App Installer updates need package identity, so they work only in the MSIX version. The standalone version reports notifications as unavailable and works without these.
 
-## What this build is and is not
+## Not verified
 
-- Packaged identity is only available for the MSIX install. Protocol activation, Start-on-login
-  StartupTask, notification activation and App Installer update checks require the packaged identity.
-- The standalone build still reports notification registration as unavailable and stays usable
-  without those entry points.
-- ARM64 builds cross-compile in CI but are not release assets until hardware evidence exists.
-- winget and Microsoft Store submissions are planning templates only; no real submission is
-  represented anywhere in this branch.
+The repository has no production certificate, timestamp service, feed host or Partner Center identity. A real signature, an installation or update on a clean PC, the functions that need package identity, and ARM64 at runtime are therefore untested. Record that evidence in [Hardware validation](HARDWARE-VALIDATION.md).
 
-## Not signed or tested in this branch
+## Commands
 
-- No production certificate, trusted timestamp service, HTTPS feed host or Partner Center
-  identity was supplied for repository validation.
-- Therefore this branch does **not** claim a live Authenticode signature, an install or update
-  on a clean Windows machine, a protocol activation through the MSIX, a Start-task round trip,
-  notification activation from a packaged build, or an ARM64 runtime result.
-- Those remain operator evidence and are tracked in `HARDWARE-VALIDATION.md` and the release
-  runbook (`RELEASES.md`).
-
-## Entry points
-
-- Build: `make build` (x64), see `docs/operations/build.md`.
-- Validate: `Windows/scripts/validate-ci.ps1`.
-- Package (MSIX, when signed): `Windows/scripts/package-msix.ps1`.
-- Release detail: `docs/windows/RELEASES.md`.
+| Task | Script |
+| --- | --- |
+| Validate | `Windows/scripts/validate-ci.ps1` |
+| Build the MSIX | `Windows/scripts/package-msix.ps1` |
+| Publish | See the [Windows release runbook](RELEASES.md) |

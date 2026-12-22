@@ -1,69 +1,51 @@
-# State Management
+# State management
 
-## Where state actually lives
+Which component owns each kind of state, where it is stored and who may change it.
 
-| Kind of state | Owner | Storage | Scope |
+## Ownership
+
+| State | Owner | Storage | Scope |
 |---|---|---|---|
-| Application state (loading/error/authenticated flags) | `AppDelegate` | In-memory only | Process lifetime |
-| Refresh/polling state (timer, backoff, generation) | `RefreshCoordinator` | In-memory only | Process lifetime, reset on brand switch (a fresh `RefreshCoordinator` is constructed) |
-| Authentication tokens | `PolestarAPI` / `VolvoAPI` (actor-isolated) | Access token: in-memory only. Refresh token: Keychain. | Per brand |
-| Polestar account email | `Preferences` / `PreferencesStore` | Keychain | Per account |
-| Non-secret settings (VIN, nicknames, feature flags, theme, notification toggles, etc.) | `Preferences` | `UserDefaults` | Per brand where relevant (VIN, theme), global otherwise |
-| Vehicle telemetry cache | `VehicleStateStore` | SQLite authoritative snapshot; `UserDefaults` migration fallback | Per VIN |
-| Charging state-machine baseline | `VehicleStateStore` (same store as above) | `UserDefaults`, 7-day TTL | Per VIN |
-| Command receipts | `RefreshCoordinator` through `VehicleStateStore` | `UserDefaults`, separate from telemetry | Per VIN; all awaiting plus five recent terminal receipts, until individual dismissal or vehicle/session clear |
-| Capability observations | `VehicleState.probedCapabilities`, travels with the cached snapshot | `UserDefaults` (embedded in the cached `VehicleState`) | Per VIN, 6-hour staleness window on top of the store's 7-day TTL |
-| UI state (selected tab, settings-mode flag, scroll position) | `StatusItemController` / SwiftUI `@State` | In-memory only | Popover lifetime |
-| Reverse-geocode cache | `ReverseGeocoder` (actor) | In-memory only | Process lifetime |
-| Update state | `UpdateService` / Sparkle | Sparkle-managed `UserDefaults` (schedule, skip/download preference) | Global |
+| Displayed vehicle, error and session status | `VehicleSessionController` | Memory | Process |
+| Polling, backoff, generation counter | `RefreshCoordinator` | Memory | One coordinator per active brand |
+| Vehicle snapshots for the garage | `FleetStore` in memory, `VehicleStateStore` on disk | SQLite | Per VIN |
+| Charging baseline | `VehicleStateStore` | SQLite | Per VIN |
+| Command receipts | `RefreshCoordinator`, through `VehicleStateStore` | SQLite, separate from telemetry | Per VIN |
+| Observed capabilities | Part of `VehicleState` | SQLite, inside the snapshot | Per VIN, trusted for six hours |
+| Access tokens | The provider actor | Memory | Per brand |
+| Refresh tokens and other secrets | `KeychainStore` | Keychain | Per brand or service |
+| Settings | `PreferencesStore` | `UserDefaults` | Global, per brand or per VIN |
+| Panel content | `PanelModel` | Memory | Panel lifetime |
+| Selected tab, open sections | SwiftUI `@State` | Memory | View lifetime |
+| Resolved addresses | `ReverseGeocoder` | Memory | Process |
+| Update schedule and skipped version | Sparkle | `UserDefaults` | Global |
 
-## Who is allowed to mutate what
+[Persistence](persistence.md) describes the stored formats and how long they are kept.
 
-- **Tokens** are only ever written by the owning provider actor (`PolestarAPI`/`VolvoAPI`); no other type calls the Keychain token-save methods directly except `AppDelegate.resumeStoredSession()` (read-only) and the sign-out path.
-- **`Preferences`** is a `@MainActor enum` with static computed properties: anything on the main actor can read or write any preference. There's no per-feature access control; this is a deliberate simplicity choice appropriate for a single-user local app, not an oversight.
-- **`VehicleStateStore`** is written to by exactly two callers: `RefreshCoordinator.apply(_:latency:)` (after every successful fetch) and `Notifier.vehicleStateDidUpdate(_:)` (after every charging-baseline evaluation, even when the resulting notification is suppressed). The `@MainActor` store delegates fresh-snapshot persistence to `VehicleHistoryRecorder.record(_:)`. Its bounded serial writer keeps one pending snapshot per VIN, coalescing bursts while preserving each VIN's comparison-before-save workflow off the main actor.
-- **`RefreshCoordinator`'s own state** (timer, generation, failure count) is private and mutated only from within its own `@MainActor` methods.
-- **UI state** is owned by whichever SwiftUI view declares it (`@State`) or by `StatusItemController` (plain `var` properties); it's never shared outside the popover/menu-bar chain.
+## Who may change what
 
-## Shared mutable state worth calling out
+- **Tokens:** only the provider actor that owns them writes them. Sign-out removes them.
+- **Settings:** any code on the main actor can read and write `PreferencesStore`. There is no access control per feature.
+- **Snapshots:** `RefreshCoordinator` saves one after each successful fetch, and `GarageScanner` saves those of cars that are not on screen. `VehicleHistoryRecorder` writes them in order for each VIN, off the main thread.
+- **Charging baseline:** `Notifier` saves it after each evaluation, even if it posts nothing.
+- **Displayed state:** `VehicleSessionController.latest` changes only in response to a `RefreshCoordinatorEvent`.
 
-- `VehicleSessionController.latest: VehicleState?` is the source of truth for "what does the UI currently show." It consumes `RefreshCoordinatorEvent.state`, including coordinator-owned optimistic command projections and receipts. This deliberate instant-feedback state can briefly differ from a backend poll. See [domain/vehicle.md](../domain/vehicle.md#remote-command-optimistic-updates).
-- `VehicleStateStore` persists command receipts in a separate per-VIN collection. On relaunch the refresh coordinator restores every retained receipt without treating it as telemetry or reissuing a command.
-- `FleetStore` is the hot in-memory per-VIN view of the garage. It is populated from `VehicleStateStore` on demand and from typed session events, while SQLite remains the cold authoritative snapshot store.
-- `InMemorySecretCache` (inside `Keychain.swift`) is process-global and shared
-  across every `KeychainStore` instance. Its keys combine service and account,
-  preserving isolation between production and test stores.
+## Displayed state and stored state
 
-## Diagram: state ownership by scope
+After a command, `latest` can hold an expected result that the car has not confirmed. It exists only for display. It is not stored, does not enter history and does not trigger notifications. See [Command confirmation](refresh-system.md#command-confirmation).
+
+Receipts are stored separately from telemetry for the same reason. After a relaunch Hisingen restores them and continues to check for the result, but does not send the command again.
+
+`InMemorySecretCache` in `Keychain.swift` is shared by all `KeychainStore` instances. Its keys contain both service and account, so test stores and production stores do not mix.
 
 ```mermaid
-flowchart TB
-    subgraph Process["Process lifetime, in-memory only"]
-        AD["AppDelegate.latest / lastError / sessionValid"]
-        RC["RefreshCoordinator: task, generation, backoff"]
-        TOK["Provider actors: access token, expiry"]
-        GEO["ReverseGeocoder cache"]
-    end
-    subgraph Disk["UserDefaults, survives restart"]
-        PREF["Preferences: VIN, nicknames, features, theme, toggles"]
-        VSS["VehicleStateStore: ChargingBaseline + CommandReceipts per VIN"]
-    end
-    subgraph Database["SQLite, survives restart"]
-        DB["Vehicle snapshots and history per VIN"]
-    end
-    subgraph Keychain["Keychain, survives restart, OS-protected"]
-        KC["Refresh tokens, Polestar password, Volvo client secret + API key"]
-    end
-    subgraph UI["Popover lifetime"]
-        SC["StatusItemController.cachedSnapshots (hot mirror of VSS)"]
-        SUI["SwiftUI @State: selected tab, settings mode"]
-    end
-
-    TOK -->|refresh token persisted| KC
-    RC -->|save telemetry| DB
-    RC -->|persist receipt lifecycles| VSS
-    DB -->|snapshot on launch/switch| SC
-    VSS -->|restore receipts on launch| RC
-    AD -->|render| SC
-    SC -->|PopoverViewModel snapshot| SUI
+flowchart LR
+    P["Provider actor"] -->|VehicleState| RC["RefreshCoordinator"]
+    RC -->|snapshot, receipts| DB[("SQLite")]
+    RC -->|event| VS["VehicleSessionController.latest"]
+    VS --> SC["StatusItemController"]
+    SC -->|PanelModel| UI["SwiftUI views"]
+    P -->|refresh token| KC[("Keychain")]
+    PS[("PreferencesStore")] --> RC
+    PS --> UI
 ```

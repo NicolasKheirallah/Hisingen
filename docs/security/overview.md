@@ -11,13 +11,14 @@ flowchart LR
         RC["RefreshCoordinator / AppDelegate"]
         Prov["PolestarAPI / VolvoAPI (actors)"]
         KC["Keychain"]
-        Prefs["UserDefaults (Preferences, VehicleStateStore)"]
+        Prefs["UserDefaults (preferences)"]
+        DB["SQLite (vehicle state and history)"]
     end
     subgraph Vendor["Vendor cloud (semi-trusted: Hisingen depends on it but doesn't control it)"]
         PID["Polestar ID / GraphQL / C3 / PCCS"]
         VID["Volvo ID / Connected Vehicle API"]
     end
-    subgraph ThirdParty["Opt-in third parties (untrusted beyond the specific data sent)"]
+    subgraph ThirdParty["Third parties, each with an off switch (untrusted beyond the specific data sent)"]
         Geo["Apple CoreLocation"]
         Meteo["Open-Meteo"]
         GH["Signed Hisingen update feed + GitHub Releases"]
@@ -27,14 +28,15 @@ flowchart LR
     RC <--> Prov
     Prov <--> KC
     RC <--> Prefs
+    RC <--> DB
     Prov <-->|bearer tokens, TLS| PID
     Prov <-->|bearer tokens, TLS| VID
-    Prov -.->|coordinates, opt-in| Geo
-    Prov -.->|coordinates, opt-in| Meteo
-    UI -.->|signed appcast and archive, opt-in| GH
+    Prov -.->|coordinates, on by default| Geo
+    Prov -.->|rounded coordinates, on by default| Meteo
+    UI -.->|signed appcast and archive, on by default| GH
 ```
 
-The boundary that matters most in practice: **credentials and tokens never cross from one provider to the other**, and **nothing about a user's vehicle, account, or credentials is ever sent anywhere except the vendor that owns that account**: no relay, no analytics pipeline, no crash reporter with vehicle data attached.
+**Credentials and tokens never cross from one provider to the other, and account credentials go only to the vendor that owns the account.** Vehicle coordinates also reach Apple and Open-Meteo while the features under [External services](#external-services) are on. There is no relay, no analytics pipeline and no crash reporter with vehicle data attached.
 
 ## Credentials
 
@@ -44,9 +46,10 @@ The boundary that matters most in practice: **credentials and tokens never cross
 - **Polestar password**: entered once, sent directly to Polestar ID during login, then persisted to Keychain (so a relaunch can re-authenticate without prompting). Never logged, never sent anywhere except Polestar's own login endpoint.
 - **Polestar refresh token**: renews the session at launch. The current access token and its expiry are also in the Keychain, so the app and the command line share one session.
 - **Volvo Client ID / Client Secret / VCC API Key**: the user's own Developer Portal application credentials, entered in Settings, persisted to Keychain (secret + API key) or `UserDefaults` (Client ID, not secret).
+- **Volvo refresh token**: same role as Polestar's.
+- **Charger, meter and price services**: tokens, and the Zaptec account and password. See [keychain.md](keychain.md).
 
 Build-injected Polestar Data Portal credentials are distributed with the application and can be recovered by someone who receives the binary. Build-time injection prevents accidental source publication; it does not make a client secret confidential after distribution. Custom credential pairs remain in Keychain and never mix with a bundled secret when incomplete or unreadable. The public vehicle-image key is separate from account and Data Portal credentials.
-- **Volvo refresh token**: same role as Polestar's.
 
 See [keychain.md](keychain.md) for exactly how and where these are stored.
 
@@ -70,25 +73,25 @@ host.
 ## Redirects and callbacks
 
 - **Polestar's login redirect** is intercepted by a custom `URLSessionTaskDelegate` that only captures a redirect matching the exact expected scheme/host/path (`https://www.polestar.com/sign-in-callback`); anything else is followed normally, not treated as a callback.
-- **Volvo's OAuth callback** round-trips through a static GitHub Pages bridge page (required because Volvo's Developer Portal only accepts `http(s)` redirect URIs) before landing on Hisingen's `hisingen://` custom URL scheme. See [api/authentication.md](../api/authentication.md#volvo-oauth2-pkce-with-a-redirect-uri-bridge) for the exact mechanics and [threat-model.md](threat-model.md) for what this bridge page can and can't be used for.
+- **Volvo's OAuth callback** round-trips through a static GitHub Pages bridge page (required because Volvo's Developer Portal only accepts `http(s)` redirect URIs) before landing on Hisingen's `hisingen://` custom URL scheme. See [api/authentication.md](../api/authentication.md#why-an-https-callback-bridge-is-required) for the exact mechanics and [threat-model.md](threat-model.md) for what this bridge page can and can't be used for.
 - **`state` parameter validation** is enforced on both providers' callbacks before any token exchange is attempted.
 
 ## Logs
 
-Hisingen uses `os.log` (`Logger`) sparingly, mostly for launch-at-login failures and similar operational events. No credential, token, or full vehicle-state payload is logged anywhere in the reviewed source. This isn't formally enforced (there's no lint rule preventing a future `logger.debug("\(token)")`), so it's a convention to preserve when touching authentication code, not a guarantee backed by tooling.
+Hisingen uses `os.log` (`Logger`) sparingly, mostly for launch-at-login failures and similar operational events. No credential, token, or full vehicle-state payload is logged anywhere in the reviewed source. No lint rule enforces this, so reviewers must check it when authentication code changes.
 
 ## Caches
 
-`VehicleStateStore` deliberately strips PII (registration number, owner name, odometer/service details, fluid warnings, weather, image data) before writing a `VehicleState` to `UserDefaults`; see [architecture/persistence.md](../architecture/persistence.md#cache-design-vehiclestatestore) and [privacy.md](privacy.md). Precise saved-charge-location coordinates and location aliases are discarded before they ever reach the domain model at all, not just before caching.
+`VehicleStateStore` stores a reduced copy of each vehicle's last known state in SQLite. The copy leaves out the location, saved charge locations, registration number, owner's name and image data. It keeps other readings, including the VIN, odometer and lock state. See [privacy.md](privacy.md#vehicle-snapshot) and [persistence.md](../architecture/persistence.md#vehiclestatestore-and-vehiclehistoryrecorder).
 
 ## External services
 
-Every third-party (non-Polestar-non-Volvo) network call is opt-in and enumerated in [system-context.md](../architecture/system-context.md): reverse geocoding (Apple), weather (Open-Meteo), and signed update delivery (GitHub Pages/Releases). None receive credentials or account identifiers; the location-based ones receive coordinates only when the corresponding feature is explicitly enabled.
+Three third-party connections are on by default in the macOS app: reverse geocoding (Apple, under Vehicle Location), weather (Open-Meteo, under Vehicle Weather) and signed update delivery (GitHub Pages and Releases, under Update Checks). Each stops when its feature is turned off in Settings. None receives vehicle account credentials or identifiers. Open-Meteo gets coordinates rounded to two decimals. Turning off Vehicle Location alone does not stop weather requests, because Vehicle Weather can fetch the position itself. [system-context.md](../architecture/system-context.md) lists every other service, including the charger, price and meter services you connect.
 
 ## Application signing and release integrity
 
-Production releases are Developer ID signed, hardened-runtime enabled, notarized by Apple, stapled, and authenticated by Sparkle's Ed25519 signed appcast/archive chain. Local `make app` builds intentionally have no production updater key and are explicitly **not** trusted the same way; see [updater-architecture.md](../updater-architecture.md).
+Production releases are Developer ID signed, hardened-runtime enabled, notarized by Apple, stapled, and authenticated by Sparkle's Ed25519 signed appcast/archive chain. Local `make app` builds have no production updater key and do not carry the same assurance; see [updater-architecture.md](../updater-architecture.md).
 
 ## Remote control posture
 
-Remote-command dispatch is compiled into every build ([ADR-0009](../adr/0009-remote-commands-compiled-into-all-builds.md) removed the `HISINGEN_EXPERIMENTAL_REMOTE` flag that previously excluded it). The guard is now runtime rather than compile-time: no remote capability is enabled by default, each is an explicit Settings opt-in, and every non-routine command requires local device-owner authentication (Touch ID or Mac password) in addition to an explicit confirmation dialog. See [threat-model.md](threat-model.md#remote-control-surface).
+Remote-command dispatch is compiled into every build ([ADR-0009](../adr/0009-remote-commands-compiled-into-all-builds.md)) and guarded at run time. No remote control is on by default. The user turns on each one in Settings, and every non-routine command requires local device-owner authentication (Touch ID or Mac password) in addition to an explicit confirmation dialog. See [threat-model.md](threat-model.md#remote-control-surface).

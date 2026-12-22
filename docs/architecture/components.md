@@ -1,167 +1,81 @@
-# Component Map
+# Components
 
-The architecturally significant pieces, one per section. Each states what it owns, how it's isolated, and how it fails. File-level detail (every SwiftUI view, every DTO) is deliberately left out; read the source for that.
+What each main component owns, how it is isolated and how it fails. Views and DTOs are left to the source. Paths are relative to `Sources/Hisingen/`.
 
-## AppDelegate (`App/AppDelegate.swift`)
+## App shell
 
-**Purpose:** app shell: the only `NSApplicationDelegate`, owns the single instances of everything else.
+`AppDelegate` (`App/AppDelegate.swift`, `@MainActor`) is the application delegate. It creates the services, connects their callbacks, runs the launch migrations and passes state to `StatusItemController`. It also creates the automation controllers for schedules, conditions, locations and calendar events.
 
-**Responsibilities:** installs the menu bar, migrates the legacy plaintext password, constructs `StatusItemController`/`RefreshCoordinator`/`Notifier`/`UpdateService`/`RemoteActionAuthorizer`, wires every callback between them, resumes a stored session at launch, handles brand switching (`switchActiveBrand`), dispatches remote commands, handles the `hisingen://` URL callback.
+Two controllers hold the workflows that would otherwise sit in the shell:
 
-**Main types:** `AppDelegate`.
+| Component | Owns |
+|---|---|
+| `VehicleSessionController` (`Services/Refresh/`) | The active brand and VIN, the displayed `VehicleState`, session validity, brand switching and sign-out |
+| `CommandCoordinator` | One remote command from request to receipt: capability gate, authorization, dispatch, audit and optimistic display |
 
-**Dependencies:** `PolestarAPI`, `VolvoAPI`, `RefreshCoordinator`, `StatusItemController`, `Notifier`, `UpdateService`, `RemoteActionAuthorizer`, `VolvoSignInPresenter`, `Preferences`, `Keychain`.
+A provider error that needs a new sign-in marks the session invalid and, when notifications are on, posts one alert.
 
-**State it owns:** `latest: VehicleState?`, `lastError`, `sessionValid`, `lastDiagnostics`, `remoteCommandInProgress`, and which `VehicleProviding` (`activeProvider`) is currently active.
+## Refresh
 
-**Isolation:** `@MainActor` class.
+`RefreshCoordinator` (`Services/Refresh/`, `@MainActor`) owns the polling and streaming lifecycle for one provider. It keeps timer, manual, wake and network refreshes from racing, and turns provider errors into diagnostics. It classifies each failure with `VehicleServiceError.isTransient` and `.requiresAuthentication`, then retries with backoff or emits `onEvent(.failed(...))`. See [Refresh system](refresh-system.md).
 
-**Inputs:** OS lifecycle callbacks, `RefreshCoordinator` callbacks, UI closures from `StatusItemController`.
+`GarageScanner` refreshes signed-in vehicles that are not on screen.
 
-**Outputs:** calls `statusController.render(...)` to push state into the UI; issues remote commands to `activeProvider`.
+Tests: `RefreshCoordinatorTests`, `StreamPolicyTests`, `RefreshCoordinatorStreamTests`.
 
-**Failure modes:** a provider throwing `requiresAuthentication` flips `sessionValid = false` and (if the Notifications feature is on) triggers an auth-required local notification. Remote command failures surface as an `NSAlert`, never crash the app.
+## Providers
 
-## RefreshCoordinator (`Services/Refresh/RefreshCoordinator.swift`)
+`VehicleProviding` is the read and session seam, and extends the smaller `RemoteCommandExecuting`. See [Providers](providers.md).
 
-Owns the entire polling lifecycle for one `VehicleProviding` instance. See [refresh-system.md](refresh-system.md) for the full write-up; summary here:
+**`PolestarAPI`** (actor) handles OIDC sign-in and GraphQL, and uses `PolestarGRPC` (actor) for what GraphQL does not cover. It keeps the access token in memory and stores only the refresh token. Concurrent callers share one token refresh and one C3 host discovery. `PolestarAuthorizationFlow` keeps each sign-in attempt's verifier, state and start time together. A failed optional read affects that field and leaves the rest of the refresh intact. See [Polestar API](../api/polestar.md).
 
-**Purpose:** prevent timer, manual, wake, and network-recovery refreshes from racing each other or hammering the backend, and turn provider errors into UI-facing diagnostics.
+**`PolestarDataPortalAPI`** reads the documented Polestar Developer Portal. See [Polestar Developer Portal](../api/polestar-developer-portal.md).
 
-**Main types:** `RefreshCoordinator`, `RefreshCoordinatorEvent`, `RefreshPolicy`, `DiagnosticsSnapshot`, `Trigger`.
+**`VolvoAPI`** (actor) handles OAuth2 with PKCE and Volvo's REST APIs, with the same shared token refresh. See [Volvo API](../api/volvo.md).
 
-**State it owns:** in-flight `Task`, a `generation` counter, `failureCount`, `rateLimitedUntil`, `sleeping`, `networkAvailable`, the `NWPathMonitor`, and the last known `VehicleState`/`[CarSummary]`.
+**`HTTPExchange`** is the buffered HTTP boundary both brands use. It limits response size, requires an HTTP response, maps transport errors and records a redacted diagnostic entry. It never replays a request. Streaming gRPC keeps its own byte stream, because buffering would change cancellation and delivery.
 
-**Isolation:** `@MainActor` class. Its `NWPathMonitor` callback runs on a private `DispatchQueue` and hops back via `Task { @MainActor in ... }` before touching any state.
+Tests: `GraphQLDecodingTests`, `VehicleCapabilityParsingTests`, `RequestConstructionTests`, `RemoteCommandTests`, `VolvoDecodingTests`, `VolvoModelIdentificationTests`, and the opt-in live suites in `Tests/HisingenTests/Integration/`.
 
-**Failure modes:** every failure is classified via `VehicleServiceError.isTransient`/`.requiresAuthentication` and either retried with backoff or surfaced through `onEvent(.failed(...))`.
+## Domain model
 
-**Relevant tests:** `Tests/HisingenTests/Unit/RefreshCoordinatorTests.swift`, `ChargingTransitionDetectorTests.swift` (shares the backoff-formula tests).
+`Domain/` builds as `HisingenDomain`, on top of `HisingenSupport`. It holds `VehicleState`, `VehicleCapabilityProfile`, `RemoteCommand`, `AppFeature` and `VehicleModelFamily`, as well as the calculations behind Log (`HistoryInsights`, `Statistics`) and the capability gate. Most of it is `Sendable` value types without stored state. It cannot import services, provider DTOs or UI. See [Vehicle domain](../domain/vehicle.md).
 
-## PolestarAPI (`Services/API/PolestarAPI.swift`) + PolestarGRPC*
+## Notifications
 
-**Purpose:** the `VehicleProviding` conformance for Polestar. Owns OIDC login, GraphQL calls, and dispatches to a hand-rolled gRPC client for everything GraphQL doesn't cover.
+`Notifier` (`@MainActor`) compares consecutive snapshots and posts local notifications. `ChargingTransitionDetector` is a pure function from the stored baseline and the new state to a list of events and a new baseline, which prevents a repeat after a restart. Notifications are off when Hisingen does not run from an app bundle, so tests never post them. See [Notifications](../domain/notifications.md).
 
-**Main types:** `actor PolestarAPI`, `PolestarAuthorizationFlow`, `actor PolestarGRPC`, `PolestarGRPCCapabilities` (extension), `PolestarGRPCRemote` (extension), `PolestarError`.
+## Persistence
 
-**State it owns:** access/refresh token and expiry (in-memory only: only the refresh token is persisted), two independent PKCE flow states, `cars`, per-VIN capability cache and backoff tables, the discovered C3 gRPC host, an ephemeral `URLSession` (recreated on `resetSession()`). `PolestarAuthorizationFlow` keeps each verifier, state, start time, progress flag, and invalidation generation atomic.
+| Component | Role |
+|---|---|
+| `KeychainStore` | Every credential, with an in-memory cache in front |
+| `PreferencesStore` | Typed access to `UserDefaults` for settings that are not secret |
+| `VehicleDatabase` and its ledgers | SQLite schema, migrations, queries, retention and backup |
+| `VehicleStateStore`, `VehicleHistoryRecorder` | The latest snapshot per VIN, and the ordered recording of history |
+| `CarImageCache`, `VehicleArtworkStore` | Vehicle images, and their decoded versions |
+| `LocalDataEraser` | Every deletion sequence |
 
-**Isolation:** `actor`. Token refresh and C3 host discovery both use the "single stored `Task`, everyone awaits it" pattern to prevent duplicate concurrent requests.
+See [Persistence](persistence.md) and [Keychain](../security/keychain.md).
 
-**Failure modes:** see [api/polestar.md](../api/polestar.md#error-handling) and [architecture/capabilities.md](capabilities.md); a failed optional-capability fetch degrades that one field, not the whole refresh.
+## Sign-in and authorization
 
-**Relevant tests:** `GraphQLDecodingTests`, `VehicleCapabilityParsingTests`, `RequestConstructionTests`, `ResumePathTests`, `RemoteCommandTests`, plus `Integration/LivePolestarIntegrationTests.swift` (credential-gated, opt-in).
+`SessionManager` restores stored credentials for refresh, connection tests and garage scans. `SignInCoordinator` runs interactive sign-in. `VolvoSignInPresenter` opens the system browser and resumes when the `hisingen://` callback arrives. Polestar's web sign-in uses an embedded browser with its own cookie store. See [Authentication](../api/authentication.md).
 
-## HTTPExchange (`Services/API/HTTPExchange.swift`)
+`RemoteActionAuthorizer` (`@MainActor`) decides whether a command needs a confirmation alert, Touch ID or the Mac password. The rules are in [Remote controls](../remote-controls.md#confirmation).
 
-**Purpose:** the buffered HTTP boundary shared by both providers. One non-replaying operation
-enforces response-size limits, requires an HTTP response, maps transport errors into the provider
-error vocabulary, and records a redacted diagnostic result. Streaming gRPC keeps its dedicated
-byte-stream path because buffering would change cancellation and delivery semantics.
+## Home charging
 
-## VolvoAPI (`Services/API/VolvoAPI.swift`)
+`HomeChargingModel` (`Services/HomeCharging/`, `@MainActor`) is the model behind the home charger card, its settings and the charger part of Log. It owns pairings, polling, command confirmation, session import, Tibber and the house meter. It has no reference to `RefreshCoordinator`. `HomeChargingStore` keeps pairings and plans in `UserDefaults` and logins in the Keychain. See [Home charging architecture](home-charging.md).
 
-**Purpose:** the `VehicleProviding` conformance for Volvo. Owns OAuth2 PKCE login against Volvo ID and all REST calls to Volvo's Connected Vehicle / Energy / Location APIs.
+## Location, search and updates
 
-**Main types:** `actor VolvoAPI`, `VolvoError`, DTOs in `VolvoModels.swift`.
+- `ReverseGeocoder` (actor) turns coordinates into an address with Apple's geocoder and caches results in memory.
+- `SpotlightIndexer` publishes a summary of the active vehicle to Spotlight, without the VIN, and removes it at sign-out.
+- `UpdateService` (`@MainActor`) wraps Sparkle, which parses the appcast, verifies the archive and installs it. See [Updater architecture](../updater-architecture.md).
 
-**State it owns:** access/refresh token and expiry, `cars`, per-VIN vehicle-details/capability caches, per-endpoint backoff table, `remoteCommandsInFlight`.
+## UI
 
-**Isolation:** `actor`. Same single-stored-`Task` refresh-coalescing pattern as `PolestarAPI`.
+`StatusItemController` owns the status item, the panel, global shortcuts and the context menu. `HisingenContentView` is the SwiftUI root, and hosts the tabs and `SettingsView`. `ChargingMiniPanelController` shows an optional floating panel while a car charges.
 
-**Failure modes:** see [api/volvo.md](../api/volvo.md#error-handling).
-
-**Relevant tests:** `VolvoDecodingTests`, `VolvoModelIdentificationTests`, `VolvoKeychainIsolationTests`, plus `Integration/LiveVolvoIntegrationTests.swift` (credential-gated, opt-in).
-
-## VehicleProviding (`Services/API/VehicleProviding.swift`)
-
-**Purpose:** the read/session seam. It extends the smaller `RemoteCommandExecuting` seam so refresh consumers need not depend on every provider operation. `ProviderCommandCatalog` is the single provider-implementation map used by both UI gating and dispatch. See [providers.md](providers.md).
-
-## Domain model (`Domain/*.swift`)
-
-`Domain/` builds as the SwiftPM target `HisingenDomain`, on top of `HisingenSupport` (`Support/`). Neither can import `Services/`, the provider DTOs or UI; see [ADR 0014](../adr/0014-compiler-enforced-module-layers.md) and the module layers in [repository-layout.md](../development/repository-layout.md#module-layers).
-
-**Purpose:** the shared vocabulary: `VehicleState`, `VehicleCapabilityProfile`/`VehicleProbedCapabilities`, `RemoteCommand`, `AppFeature`, `VehicleModelFamily`.
-
-**Main types:** see [domain/vehicle.md](../domain/vehicle.md) for the full model.
-
-**State it owns:** none: these are value types (`struct`/`enum`), all `Sendable`, `Codable`. `VehicleState.mergingLastKnown(from:features:)` is the one non-trivial piece of behavior living here; see [data-flow.md](data-flow.md).
-
-## Notifier + ChargingTransitionDetector (`Services/Notifications/*.swift`)
-
-**Purpose:** turn consecutive `VehicleState` snapshots into local notifications, without spamming the same event twice.
-
-**Main types:** `Notifier` (`@MainActor`, `UNUserNotificationCenterDelegate`), `ChargingTransitionDetector` (stateless `struct`), `ChargingBaseline` (persisted state).
-
-**State it owns:** `Notifier` owns `previousStateByVIN`, notification-permission status, and an "auth notice already posted" flag. `ChargingTransitionDetector` owns nothing: it's a pure function from `(previous baseline, current state) → (events, new baseline)`.
-
-**Isolation:** `Notifier` is `@MainActor`. `ChargingTransitionDetector` needs no isolation: it's a value type.
-
-**Failure modes:** disabled entirely when not running as a real `.app` bundle (`swift test`/CLI), so the test suite never posts real notifications.
-
-**Relevant tests:** `ChargingTransitionDetectorTests`, `RegressionFixTests` (rain/evening-unlocked conditions).
-
-See [domain/notifications.md](../domain/notifications.md).
-
-## Persistence trio (`Services/Persistence/*.swift`)
-
-**Keychain.swift**: `KeychainStore` (value type) + `InMemorySecretCache` (the one manual-lock singleton in the codebase). Stores Polestar's email/password/refresh-token and Volvo's client-secret/API-key/refresh-token in purpose-specific Keychain accounts.
-
-**Preferences.swift**: `@MainActor enum Preferences`, a typed façade over `UserDefaults` for every non-secret setting (VIN, nicknames, feature selection, notification toggles, theme, etc.).
-
-**VehicleStateStore.swift**: snapshot-cache entry point. It delegates each fresh snapshot to `VehicleHistoryRecorder`, whose `record(_:)` operation owns the complete activity, telemetry, charging, air-quality, connectivity, climate, and battery-health persistence workflow. SQLite remains authoritative and schema-compatible; the `UserDefaults` snapshot is migration-only.
-
-See [persistence.md](persistence.md) and [security/keychain.md](../security/keychain.md).
-
-## RemoteActionAuthorizer + VolvoSignInPresenter (`Services/Security/*.swift`)
-
-**RemoteActionAuthorizer**: `@MainActor` class. Shows an `NSAlert` confirmation for every remote command, and additionally requires `LAContext.evaluatePolicy(.deviceOwnerAuthentication)` (Touch ID or Mac password) for `.securitySensitive`/`.destructive`-risk commands.
-
-**VolvoSignInPresenter**: `@MainActor` class. Drives Volvo's OAuth flow through the system browser (`NSWorkspace.shared.open`, not `ASWebAuthenticationSession`) and resumes a suspended continuation when the `hisingen://` callback URL arrives.
-
-See [api/authentication.md](../api/authentication.md).
-
-## ReverseGeocoder (`Services/Location/ReverseGeocoder.swift`)
-
-**Purpose:** turn vehicle coordinates into a street address using Apple's `CLGeocoder`, with an in-memory-only cache.
-
-**Isolation:** true Swift `actor`: the one component in the codebase with no `@MainActor`/manual-lock caveat.
-
-## UpdateService (`Services/Updates/UpdateService.swift`)
-
-**Purpose:** expose Sparkle's signed, native macOS updater to the menu-bar application without reimplementing appcast parsing, archive verification, installation, or relaunching.
-
-**Isolation:** `@MainActor` class. Sparkle owns its update-session serialization; `UpdateService` only maps state into the menu UI and writes secret-free unified logs. See [updater-architecture.md](../updater-architecture.md).
-
-## UI (`UI/*.swift`)
-
-**Purpose:** render `VehicleState`/`VehicleCapabilityProfile` and turn user actions into closures back up to `AppDelegate`.
-
-**Main types:** `StatusItemController` (AppKit: `NSStatusItem`, `NSPopover`, global hotkeys, context menu), `HisingenContentView` (SwiftUI root), `VehicleTabView`, `ControlsTabView`, `SettingsView`, `AccountCredentialsForm`, `WelcomeSignInView`, `HisingenTheme` (design system).
-
-**Isolation:** everything is declared `@MainActor`; there is no cross-actor hop between AppKit and SwiftUI in this app. `StatusItemController` constructs one `PopoverRootView` per panel session and pushes later state through `PopoverViewModel`, avoiding `NSHostingController.rootView` replacement on telemetry refreshes.
-
-See [runtime.md](runtime.md#ui-bridging) for the exact bridging mechanism.
-
-## Added 2026-08-22
-
-- **`Services/Integration/SpotlightIndexer`**: publishes the active vehicle snapshot to the
-  local CoreSpotlight index (no VIN in the index; wiped on sign-out).
-- **`UI/ChargingMiniPanel`** (`ChargingMiniPanelController`): borderless non-activating
-  NSPanel shown while charging; position autosaved; driven from `AppDelegate`'s state handler.
-- **`Domain/HistoryInsights`**: pure computations behind the History dashboard: charge curves
-  (incl. voltage/current), 10–80 % timing, idle tail, loss/tariff estimates, seasonal split,
-  monthly mileage, battery slope/projection, command statistics, data coverage, filter-life
-  and cost-per-km estimates, service projection, anomaly detection.
-- **`Domain/Statistics`**: additional aggregate helpers used by History cards.
-- **Persistence additions**: `connectivity_history`, `cabin_climate_history`,
-  `fuel_entries`, `telemetry_logs.avg_consumption_unit`; full JSON backup export.
-
-## HomeChargingModel (`Services/HomeCharging/HomeChargingModel.swift`)
-
-The `@MainActor` model behind the home charger card, Settings, Electricity and the charger part of
-History. `AppDelegate.homeCharging` creates it lazily. It owns pairings, a 60-second poll (10
-seconds while a command waits), command confirmation, session import, Tibber and the house meter.
-It has no reference to `RefreshCoordinator` and runs its own loop. State lives in
-`HomeChargingStore`: `UserDefaults` for pairings, plans, the grid tariff and the Tibber choice, and
-the Keychain for logins. See [home-charging.md](home-charging.md).
+Views take a `PanelModel` and return user actions through closures. All UI is `@MainActor`. See [the UI bridge](runtime.md#ui-bridge).

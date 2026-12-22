@@ -2,6 +2,8 @@
 releases/
 .swiftpm/
 docs/*
+!docs/automation.md
+!docs/card-reference.md
 !docs/help.md
 !docs/install.md
 !docs/product-tour.md
@@ -25,6 +27,9 @@ docs/api/*
 docs/architecture/*
 !docs/architecture/polestar-trailers-2026-10-31.md
 !docs/architecture/home-charging.md
+!docs/testing/
+docs/testing/*
+!docs/testing/home-charging-checks.md
 !docs/windows/
 *.app
 *.dmg

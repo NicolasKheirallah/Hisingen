@@ -1,104 +1,85 @@
-# Vehicle Domain Model
+# Vehicle domain model
 
-`Sources/Hisingen/Domain/`: brand-agnostic types both providers produce and everything else consumes. All value types (`struct`/`enum`), `Codable`, `Sendable`.
+The types that both providers produce and the rest of the app reads. They are in `Sources/Hisingen/Domain/`, and most are `Codable`, `Sendable` value types.
 
-## `VehicleState`: the central model
+## `VehicleState`
 
-`VehicleDomainTypes.swift` / `VehicleState.swift`. The top-level snapshot clusters energy and
-charging, identity and factory specification, maintenance and health, and freshness. Separate
-domain snapshots cover exterior state, software, climate, trip computer, connectivity, air
-quality, weather, location, fuel, and runtime-probed capabilities. Legacy flat snapshots still
-decode and re-encode into the clustered format.
+`VehicleState` is one snapshot of a car. It groups energy and charging, identity, maintenance and freshness, and has separate values for exterior, software, climate, trips, connectivity, air quality, weather, location, fuel and observed capabilities. The decoder also accepts the flat format that older versions stored.
 
-Every optional field is genuinely `Optional`: a missing value is `nil`, never a fabricated `0` or empty string. See [architecture/data-flow.md](../architecture/data-flow.md#data-merging).
+A value the provider did not return is `nil`. It is never replaced with zero or an empty string.
 
-Key computed properties:
-- `isCharging`: `chargingState.isActivelyCharging` (`.charging` or `.smartCharging`).
-- `isComplete`: `chargingState == .complete`, or battery% within 0.5 of target, or ≥99.5% with no target set.
-- `isStale(at:)` / `dataTimestamp` / `freshnessDescription`; see [freshness in data-flow.md](../architecture/data-flow.md#freshness).
-- `capabilityProfile: VehicleCapabilityProfile`: built on demand from `modelName`, `vin`, and `probedCapabilities`.
-- `currentRangeVsModelWltpPercent(specification:)`: a range comparison against static model-family reference data, or a VIN-specific `VehicleSpecificationOverride` when one exists (see below), computed for any model with a non-zero reference entry in `VehicleModelFamily`'s tables (`hasModelReferenceSpecs`); Polestar and the Volvo BEVs that have verified numbers.
-- `stateSummary: VehicleStateSummary`: the single most-important-thing-to-show string, prioritized: alarm triggered > low battery (≤15%, not charging) > openings needing attention > unlocked > charging fault > service warning > fluid warning > health warning > tyre warning > actionable software failure > unavailable > engine running/secured > neutral "no active warnings reported".
-- `cacheableCopy`: the version persisted to `VehicleStateStore`. Built by passing only a specific subset of fields (VIN, current battery/charging/range, availability, model name/year, powertrain/fuel, capability observations, and timestamps) into the initializer; completed charging history lives only in SQLite, while every other omitted field, including PII *and* location/exterior/lock status, is dropped by omission rather than an explicit strip list. See [architecture/persistence.md](../architecture/persistence.md).
-- `mergingLastKnown(from:features:)`; see [architecture/data-flow.md#data-merging](../architecture/data-flow.md#data-merging).
+| Member | Meaning |
+|---|---|
+| `isCharging` | The state is charging or smart charging |
+| `isComplete` | The provider says complete, or the level is within 0.5 points of the target, or at 99.5% without a target |
+| `isStale(at:)`, `dataTimestamp` | See [Freshness](../architecture/data-flow.md#freshness) |
+| `stateSummary` | The most important message about the car, with an alarm first and a low battery second |
+| `capabilityProfile` | Built from the model, the VIN and observed capabilities |
+| `cacheableCopy` | The reduced version that is stored. See [Persistence](../architecture/persistence.md#vehiclestatecacheablecopy). |
+| `mergingLastKnown(from:features:)` | See [Merging](../architecture/data-flow.md#merging) |
 
-## Identity: `VehicleModelFamily`
+## Model identification
 
-An enum with a case per known model (`.polestar1`...`.polestar6`, `.volvoXC40`, `.volvoEX40`, `.volvoC40`, `.volvoEC40`, `.volvoXC60`...`.volvoES90`) plus `.volvoUnknown(String?)` and `.unknown(String?)`; both preserve the original model-name string rather than discarding it, so a future/unrecognized model still displays something meaningful instead of "Unknown model."
+`VehicleModelFamily` has a case for each known model, and two for unknown ones that keep the original name so the app can still show it. It is chosen from the VIN prefix where that identifies the model, and otherwise from the model name.
 
-`init(modelName:vin:)` tries, in order: a VIN-prefix heuristic for Polestar (`YSM` WMI + the 4th character identifies P2 through P6), VIN-prefix detection for Volvo (`YV1`, `YV4`, `LVY`), then normalized substring matching on the model name for both brands (`ex40` → `.volvoEX40`, `xc40` → `.volvoXC40`, `c40` → `.volvoC40`, `ec40` → `.volvoEC40`, `ex30` → `.volvoEX30`, `ex90` → `.volvoEX90`).
+The family supplies reference values such as capacity, WLTP range and connector. These describe the model, not the individual car. Combustion and hybrid Volvo models have no reference range in this table.
 
-### Model Capability Adaptation Matrix
+`PowertrainType` is battery electric, plug-in hybrid, mild hybrid, combustion or unknown. It decides whether range and fuel fields appear.
 
-| Vehicle Platform / Model | Remote Start/Stop | Target Temp Stepper | Seat / Wheel Heating | Locks & Security | Honk & Flash | Remote Charging Write |
-|---|---|---|---|---|---|---|
-| **Volvo XC40 / EX40 / C40 / EC40** | ✅ Supported | ❌ Hidden (Preset) | ❌ Hidden (Preset) | ✅ Supported | ✅ Supported | ❌ Hidden (Read-Only) |
-| **Volvo XC60 / XC90 / S60 / V60 / V90** | ✅ Supported | ❌ Hidden (Preset) | ❌ Hidden (Preset) | ✅ Supported | ✅ Supported | ❌ Hidden (Read-Only) |
-| **Volvo EX30 / EX90 / ES90** (SPA2/SEA) | ✅ Supported | ✅ Supported | ✅ Supported | ✅ Supported | ✅ Supported | ⏳ Backend Dependent |
-| **Polestar 2** (CMA) | ✅ Supported | ❌ Hidden (Preset) | ❌ Hidden (Preset) | ✅ Supported | ❌ Restricted | ❌ Restricted |
-| **Polestar 3 / Polestar 4** (SPA2/SEA) | ✅ Supported | ✅ Supported | ✅ Supported | ✅ Supported | ❌ Restricted | ❌ Restricted |
+## Features and capabilities
 
-In `ControlsTabView.swift`, cards adapt dynamically using `profile.hasSelectableClimateTemperature`, `profile.hasSelectableSeatHeating`, and `profile.permits(...)` so that unsupported controls (such as manual temperature inputs or seat toggles on XC40/EX40/C40) are completely hidden, showing clean active status banners instead.
+An `AppFeature` is something the user can turn on or off. The provider checks it before each optional request, so turning a feature off also stops the request. `FeatureSelection.default` contains the read features that are on for a new installation. No remote command is in it.
 
-## `PowertrainType`
+A `VehicleCapability` is something a car can or cannot do. See [Capabilities](../architecture/capabilities.md) and the [capability matrix](capability-matrix.md).
 
-`.bev`, `.phev`, `.ice`, `.mildHybrid`, `.unknown`: drives which range/fuel fields the UI shows (`hasElectricRange`/`hasFuelRange`).
+## Remote commands
 
-## `AppFeature`
+Each `RemoteCommand` case (`Domain/RemoteCommand.swift`) defines:
 
-28 cases: one per independently-toggleable read-only capability group (`vehicleIdentity`, `chargingDetails`, `exteriorStatus`, `climateStatus`, `vehicleLocation`, ...) plus 8 `remote*` cases for command groups. `FeatureSelection` is the `Set<AppFeature>` wrapper stored in `Preferences`; its `.default` enables a conservative starter set (core telemetry, identity, image, charging, availability, health, exterior, tyres/warnings, software, climate, trip meters, battery diagnostics, location, multi-vehicle, notifications, update checks, and three low-risk remote features (climate, locks, honk/flash)). Every optional GraphQL/REST/gRPC fetch in both providers is gated by whether its `AppFeature` is enabled, so disabling a feature genuinely stops the network call, not just the UI card.
+- `feature`: the setting that allows it.
+- `requiredCapability`: what the car must support.
+- `risk`: which confirmation it needs.
+- `adapted(to:)`: the same command without parameters that the car does not accept. A Polestar 2 climate start, for example, is sent without a temperature.
 
-## `RemoteCommand`
+| Risk | Commands |
+|---|---|
+| `securitySensitive` | Unlock, unlock the trunk, open the tailgate, open windows, start the engine, honk, honk and flash |
+| `destructive` | Install software now, delete a climate timer, delete a saved charge location |
+| `routine` | All others |
 
-21 cases (`Domain/RemoteCommand.swift`) covering climate, pre-cleaning, locks, windows, honk/flash, charging (target/amp-limit/override), schedules, and OTA. Each case maps to:
-- `feature: AppFeature`, which toggle gates it.
-- `requiredCapability: VehicleCapability`, which capability `VehicleCapabilityProfile.permits(_:)` must allow.
-- `risk: RemoteCommandRisk`: `.routine` (confirmation dialog only), `.securitySensitive` (`unlock`, `unlockTrunk`, `openWindows`, requires Touch ID/Mac password), `.destructive` (`installOTANow`, `deleteClimateTimer`, same authentication requirement).
-- `adapted(to:)`: silently strips parameters the vehicle's capability profile says aren't selectable (e.g. a Polestar 2's vehicle-managed climate temperature gets reset to "unspecified" rather than sent).
-
-Remote command dispatch is compiled into every build for both brands ([ADR-0009](../adr/0009-remote-commands-compiled-into-all-builds.md)); for Polestar only the OTA scheduler commands are reachable from the UI, and Volvo's are only partially implemented; see [api/polestar.md](../api/polestar.md#remote-commands) and [api/volvo.md](../api/volvo.md#remote-commands).
+[Remote controls](../remote-controls.md#confirmation) describes what the user sees for each. Command code is in every build ([ADR 0009](../adr/0009-remote-commands-compiled-into-all-builds.md)). See [Polestar](../api/polestar.md#remote-controls) and [Volvo](../api/volvo.md#remote-commands) for the provider side.
 
 ### Remote command optimistic updates
 
-`CommandCoordinator` derives a display-only optimistic snapshot after the provider accepts,
-delivers, or completes a command. It hands that snapshot and a new command receipt to
-`RefreshCoordinator` in one call. The refresh coordinator is the only owner of every receipt's
-`awaiting`, `acknowledged`, `confirmed`, and `timedOut` lifecycle. Receipts have stable IDs,
-provider/VIN targets, audit correlation IDs, independent
-deadlines, and individual dismissal. Fresh matching telemetry replaces assumptions;
-the provider acknowledgement alone is never presented as telemetry confirmation. Providers that
-cannot expose a matching reading terminate as acknowledged instead of polling until timeout. Optimistic
-values are never written to the snapshot store.
+After a provider accepts a command, `CommandCoordinator` creates a display-only state with the expected result and gives it to `RefreshCoordinator` together with a receipt. The refresh coordinator owns the receipt until it is `acknowledged`, `confirmed` or `timedOut`.
 
-## Current Range vs Model WLTP
+Only fresh telemetry that matches the command confirms it. If the provider has no reading that could, the receipt ends as acknowledged. Expected values are never written to storage. See [Command confirmation](../architecture/refresh-system.md#command-confirmation).
 
-`VehicleState.currentRangeVsModelWltpPercent(specification:)`: compares the currently reported range at the currently reported SOC with a WLTP reference at the same SOC: a VIN-specific `VehicleSpecificationOverride.wltpRangeKm` entered in Settings when one exists, otherwise `VehicleModelFamily.nominalWltpRangeKm` for any model where `hasModelReferenceSpecs` is true. It is shown as a direct percentage without a health score or qualitative rating. It is not measured battery State of Health; weather, tyres, speed, terrain, HVAC, vehicle variant and recent driving can all change it. Requires `batteryPercentage >= 20`; below that the vehicle's own range readout is too noisy to be a useful denominator.
+## Battery health
 
-`VehicleModelFamily.hasModelReferenceSpecs` is model-driven, not brand-driven: it's true wherever `nominalWltpRangeKm` and `nominalUsableCapacityKwh` are both non-zero. That covers every Polestar model plus the Volvo BEVs with verified numbers in the same table (XC40, EX40, C40, EC40, EX30, EX90, ES90); it's false for Volvo ICE/PHEV/unrecognized models, which have no BEV reference data to compare against.
+Every value is an estimate made by Hisingen. Neither provider reports battery health, and the app says so wherever it shows the number. `BatteryHealthEstimator` has two methods:
 
-## Battery Health & SoH (Calculated)
+| Method | Calculation | Requirements |
+|---|---|---|
+| Range at full charge | Reported range divided by the WLTP range | The battery level is 100%, and a reference range and capacity are known |
+| Charging session | Session energy, less assumed losses, divided by the change in battery level and compared with the reference capacity | A completed session of at least 30 percentage points, with integrated power and medium or high confidence |
 
-`BatteryHealthEstimator.estimate(state:chargingSessions:specification:previous:now:)` (`Domain/BatteryHealthEstimator.swift`), a weighted blend of up to four independent signals, each individually bounded and only included when its inputs are available:
+The charging method assumes that 89% of the energy reaches the battery, or 95% above 22 kW. It rejects results outside 50 to 110%. Neither method shows more than 100%.
 
-- **Charge-power integration** (base weight 0.55, the strongest signal): trapezoidal-integrates observed `ChargingSample.powerWatts` over time across recent sessions, applies a charging-type-specific loss factor (AC ≈0.88, DC ≈0.97, unknown ≈0.90; AC still passes through the onboard charger; DC mostly bypasses it), divides by the SOC gained, and takes the median across qualifying sessions. The signal's actual weight scales down from that 0.55 ceiling when fewer sessions qualify or when they disagree with each other (`sessionConfidence` × `agreementConfidence`), so one noisy session doesn't carry the same trust as five consistent ones.
-- **Range versus model/VIN reference** (weight 0.20): compares reported range at the reported SOC against a temperature-corrected expected range. The temperature correction only applies when `VehicleWeather.timestamp` is within a few hours of the range reading it's meant to explain, so a stale weather-vs-range pairing falls back to the temperature-unknown default instead of misapplying it.
-- **Long-term consumption** (weight 0.10): compares `BatteryDiagnostics.averageConsumption` against the model's reference Wh/km. Volvo's value is confirmed kWh/100km (the API tags its own unit); Polestar's is an unlabeled raw gRPC double with no independently verified unit, so a 5–60 kWh/100km plausibility band exists specifically to degrade a possible unit mismatch to "signal skipped" rather than silently corrupting the blend.
-- **Age/mileage prior** (weight 0.15 baseline): a conservative fleet-style fallback, explicitly not vehicle telemetry. Its weight is a true Bayesian-style prior: it carries more (up to 0.35) when it's the only signal available and steps aside toward 0.15 as real telemetry-backed signals accumulate.
+The median of recent values from a method limits the effect of one odd reading. When both methods have a value, Hisingen combines them by median. If they differ by more than 5 points it shows no combined value.
 
-Reference capacity prefers, in order: a user-entered VIN-specific `VehicleSpecificationOverride`, then the provider's own reported pack spec (`VehicleState.reportedBatteryCapacityKwh`, exact for that VIN on Volvo), then the generic per-model-family table (which can't distinguish Standard Range/Long Range trims).
+The reference capacity is the figure the user entered for the car, then the one the provider reports, then the model table. A range the user entered also takes precedence over the model table. A plug-in hybrid uses only its own electric range and never the figure for the electric model with the same name.
 
-**Temporal smoothing**: each fresh calculation is blended toward the most recent `battery_health_history` row (`BatteryHealthPriorEstimate`) rather than standing entirely on its own; a battery can't meaningfully change SoH between two polls minutes apart, so refresh-to-refresh noise shouldn't visibly move the number. How much a new reading is trusted over the prior scales with confidence (high 0.6 / medium 0.4 / low 0.25 blend weight toward the new value). A prior older than 14 days is treated as a cold start rather than an anchor, since real degradation could plausibly have happened in that window. Both `VehicleStateStore.save` (the persisted path) and `InfoTabView`'s battery health card read the same last-stored row, so the displayed number matches what gets written to history.
+Range depends on temperature, driving, tyres and terrain, so the full-charge method follows those as well as battery ageing.
 
-Every SoH surface labels this as a calculated estimate, never a BMS measurement; see `BatteryHealthEstimate.methodologySummary` and [domain/charging.md](charging.md).
+## Where to look
 
-## Where types live
-
-| Concept | File |
+| Type | File |
 |---|---|
-| `VehicleState`, `ChargingSession`, `ChargingSample` | `VehicleState.swift` |
-| `CarSummary`, `ChargingState`, `ChargerConnection`, `ChargingType`, `VehicleAvailability` | `VehicleDomainTypes.swift` |
-| `VehicleSchedule`, `VehicleOpening`, `OpeningState`, `ExteriorSnapshot`, `TyrePosition`, `TyrePressure`, `VehicleWarning`, `VehicleHealthDetails`, `SoftwareUpdateState`, `VehicleSoftwareInfo`, `ClimateActivity`, `VehicleClimateStatus`, `ConnectivityState`, `VehicleConnectivity`, `AirCleaningState`, `VehicleAirQuality`, `ChargerPowerState`, `BatteryDiagnostics`, `VehicleLocation`, `VehicleWeather` | `VehicleDomainTypes.swift` |
-| `VehicleModelFamily`, `VehicleCapability`, `VehicleCapabilitySupport`, `FeatureAvailability`, `VehicleFeatureStatus`, `VehicleProbedCapabilities`, `VehicleCapabilityProfile` | `VehicleCapabilities.swift` |
+| `VehicleState` | `VehicleState.swift` and its extensions |
+| Readings by area | `EnergyAndChargingSnapshot.swift`, `Vehicle*Readings.swift`, `VehicleCabinAndConnectivity.swift` |
+| `VehicleModelFamily`, `VehicleCapabilityProfile` | `VehicleCapabilities.swift` |
 | `VehicleBrand`, `PowertrainType` | `VehicleBrand.swift` |
 | `AppFeature`, `FeatureSelection` | `AppFeature.swift` |
-| `RemoteCommand`, `HeatingLevel`, `RemoteCommandRisk`, `RemoteCommandOutcome`, `RemoteCommandResult`, `RemoteCommandError` | `RemoteCommand.swift` |
+| `RemoteCommand`, `CommandReceipt` | `RemoteCommand.swift`, `CommandReceipt.swift` |
+| `CapabilityGate`, `ProviderCommandCatalog` | Files of the same name |

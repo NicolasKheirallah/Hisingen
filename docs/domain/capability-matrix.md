@@ -1,59 +1,59 @@
-# Capability Matrix
+# Capability matrix
 
-The static per-model fallback table from `VehicleCapabilityProfile.support(for:)`, plus what's actually verified vs. assumed. This is the fallback used when no live runtime probe exists yet; see [architecture/capabilities.md](../architecture/capabilities.md) for how a live probe overrides it. States: **Verified** (confirmed correct across multiple real vehicles/reports), **Expected** (the static default, plausible but not exhaustively confirmed), **Runtime detected** (only ever known via a live probe, no static default), **Best effort** (`.backendDependent`, deliberately "ask, don't assume"), **Unsupported** (static negative, `.unavailable`), **Unknown** (no claim made either way).
+What Hisingen assumes about a model before the car or its provider has answered. The source is `VehicleCapabilityProfile.support(for:)` in `Sources/Hisingen/Domain/VehicleCapabilities.swift`. A recent answer for a specific car overrides this table. See [Capabilities](../architecture/capabilities.md) for the order of precedence, and [Vehicle features](../vehicle-features.md) for the user-facing summary.
+
+| Value | Meaning | In code |
+|---|---|---|
+| Yes | Expected to work | `.supported` |
+| Car | The car controls it, so there is nothing to select | `.vehicleManaged` |
+| No | Not available, and the control is hidden | `.unavailable` |
+| Ask | Unknown until the provider answers | `.backendDependent` |
+
+These are defaults, not test results. "Yes" does not claim that a feature has been tried on every car of that model.
 
 ## Polestar
 
-| Capability | Polestar 1 | Polestar 2 | Polestar 3 | Polestar 4 | Polestar 5 / 6 |
-|---|---|---|---|---|---|
-| Climate start/stop | Best effort | Expected (supported) | Expected (supported) | Expected (supported) | Best effort |
-| Climate temperature selection | Best effort | **Unsupported** (vehicle-managed) | Expected (supported) | Expected (supported) | Best effort |
-| Seat / steering-wheel heating selection | Best effort | **Unsupported** (vehicle-managed) | Expected (supported) | Expected (supported) | Best effort |
-| Climate timers | Best effort | Expected (supported) | Expected (supported) | Expected (supported) | Best effort |
-| Pre-cleaning | Best effort | Expected (supported) | Best effort | **Unsupported** | Best effort |
-| Charge target | Best effort | Expected (supported) | Expected (supported) | Expected (supported) | Best effort |
-| Charging current limit | Best effort | Expected (supported) | Best effort | **Unsupported** | Best effort |
-| Charging schedule / override | Best effort | Expected (supported) | Expected (supported) | Expected (supported) | Best effort |
-| Locks / trunk / windows / honk-flash | Best effort | Expected (supported) | Expected (supported) | Expected (supported) | Best effort |
-| Exterior status (doors/windows/lock) | Best effort | Expected (supported) | Expected (supported) | Expected (supported) | Best effort |
-| Direct tyre-pressure values | Best effort | **Best effort** (backend-dependent; see note) | Expected (supported) | Expected (supported) | Best effort |
-| Saved charge locations (CRUD) | n/a | **Expected** (implemented; live verification per model outstanding) | **Expected** | **Best effort** (unverified on SEA platform) | n/a |
-| Service / vehicle warnings | Best effort | **Verified** (live decoded) | Expected (supported) | Expected (supported) | Best effort |
-| Trip meters | Best effort | **Verified** (live decoded) | Expected (supported) | Expected (supported) | Best effort |
-| Connectivity diagnostics | Best effort | **Verified** (live decoded) | Best effort | **Unsupported** | Best effort |
-| Software status | Best effort | **Verified** (live decoded) | Expected (supported) | Best effort | Best effort |
-| Software install control | Best effort | **Verified** (state-gated) | Best effort | **Unsupported** | Best effort |
-| Software install/cancel (OTA writes) | Best effort | **Verified** (state-gated) | Best effort | **Unsupported** | Best effort |
-| Remote commands (climate/locks/windows/honk/charging/timers) | Best effort | **Verified** (all live verified) | Best effort | Best effort | Best effort |
+| Capability | Polestar 2 | Polestar 3 | Polestar 4 | Polestar 1, 5, 6 |
+|---|---|---|---|---|
+| Climate start and stop, climate timers | Yes | Yes | Yes | Ask |
+| Climate temperature, seat heating, steering-wheel heating | Car | Yes | Yes | Ask |
+| Cabin pre-cleaning | Yes | Ask | No | Ask |
+| Charge target, charging schedule, schedule override | Yes | Yes | Yes | Ask |
+| Charging current limit | Yes | Ask | No | Ask |
+| Saved charge locations | Yes | Ask | Ask | Ask |
+| Locks, trunk, windows, honk and flash | Yes | Yes | Yes | Ask |
+| Exterior status, service warnings, trip meters | Yes | Yes | Yes | Ask |
+| Tyre pressure as a number | Ask | Yes | Yes | Ask |
+| Connectivity diagnostics | Yes | Ask | No | Ask |
+| Software status | Yes | Yes | Ask | Ask |
+| Software installation | Ask | Ask | No | Ask |
+| Reduced-guard lock, engine start | No | No | No | No |
 
-**Polestar 2 tyre pressures (corrected 2026-08-22):** an earlier revision marked kPa
-values as *Verified*; the reference MY23 capture returns warning level only, so the static
-prior is now `.backendDependent`. The health parser additionally scans neighbouring protobuf
-fields for a coherent four-value pressure quadruple before giving up, so firmware variants
-that report at other positions upgrade automatically. Warning-level status (OK/low/very
-low/high) is decoded on all models regardless.
+Reduced-guard lock and engine start are "No" for every Polestar because Hisingen has no Polestar command for them, even if the car advertises them.
 
-Polestar 1, 5 and 6 rely on runtime capability reports. Hisingen also keeps the model name
-and probes capabilities when it encounters a model it doesn't recognise. [Recognised models](../vehicle-features.md#vehicle-support)
+For honk and flash, each Polestar also reports its own mode, and the command gate checks it for every command.
+
+Some Polestar 2 cars return a tyre warning level without a pressure. Hisingen shows the warning level on every model and shows a pressure only when the car reports one.
 
 ## Volvo
 
-All Volvo models (XC40, XC60, XC90, S60, S90, V60, V90, C40, EX30, EX90, ES90) share one static profile; Hisingen does not currently differentiate Volvo capability defaults by model, only by live probe result:
+| Capability | All recognised Volvo models |
+|---|---|
+| Locks, honk and flash, climate start and stop | Yes |
+| Exterior status, service warnings | Yes |
+| Climate temperature, seat heating, steering-wheel heating | No |
+| Windows, trunk, cabin pre-cleaning | No |
+| Charge target, charging current limit, schedule override, charging schedule, climate timers, saved charge locations | No |
+| Software status and installation | No |
+| Tyre pressure as a number | No |
+| Everything else | Ask |
 
-| Capability | Static default | Notes |
-|---|---|---|
-| Locks | Expected (supported) | |
-| Honk & flash | Expected (supported) | |
-| Exterior status | Expected (supported) | |
-| Climate start/stop | Expected (supported) | |
-| Service warnings | Expected (supported) | |
-| Software install control | **Unsupported** | No Volvo OTA endpoint is used; see the comment in `VehicleCapabilityProfile.support(for:)` (`Sources/Hisingen/Domain/VehicleCapabilities.swift`) |
-| Direct tyre-pressure values | **Unsupported** | Volvo's `tyres` endpoint is indirect TPMS (inferred from wheel-speed-sensor imbalance, not a per-wheel pressure sensor) and returns a warning enum only; there is no numeric kPa/PSI field on any Volvo model, so this is a static negative rather than `.backendDependent`. Tyre *warning* status itself (OK/low/very low/high) is still fully supported and displayed; only the numeric-value capability is unavailable. |
-| Charge target | Runtime detected | Only ever `.supported`/`.unavailable` once the Energy Capabilities endpoint has been probed; `.backendDependent` before that |
-| Charging current limit | Runtime detected | Same as above |
-| Everything else (windows, trunk, seat/steering heating, climate temperature, schedules, trip meters, connectivity, climate timers) | Best effort | `.backendDependent`, no static claim either way |
-| Remote command execution | Provider command list for the selected VIN | Hisingen implements lock, reduced-guard lock, unlock, climate start/stop, horn, lights and engine start/stop. Permissions also apply. See [Remote controls](../remote-controls.md). |
+Volvo's public APIs have no endpoint for the items marked "No". Its tyre endpoint returns a warning level derived from wheel speed, so there is no pressure to show.
 
-## What this table doesn't claim
+Volvo is the only provider that reports the energy capabilities of each car. Hisingen treats these as "Ask" for every model and brand until a response arrives: battery level, electric range, charger connection, charging status, charging type, charger power status, charging power and time to target.
 
-Nothing here asserts that a given model *works end-to-end* in Hisingen; it asserts what the static fallback table says about that model's capability set when no live observation exists yet. A specific vehicle's actual behavior always wins once observed (a live probe overriding a "Best effort" default to "Verified-equivalent" for that VIN, cached for up to 6 hours; see [architecture/capabilities.md](../architecture/capabilities.md)). Do not extend this table with new "Verified" claims without a live report backing them; add "Expected" or "Best effort" instead and let runtime probing do the confirming.
+Commands also need a permission on the Volvo application and an entry in the car's own command list. See [Remote controls](../remote-controls.md).
+
+## Changing the table
+
+Add "Yes" only with a report from a car of that model. When the evidence is incomplete, use `.backendDependent` and let the provider's answer decide.

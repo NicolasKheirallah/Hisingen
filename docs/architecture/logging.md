@@ -1,4 +1,4 @@
-# Logging & Diagnostics
+# Logging and diagnostics
 
 How Hisingen logs, what is kept where per vehicle, and how the diagnostic bundle export
 works.
@@ -107,7 +107,7 @@ The `shared` instance persists redacted entries to
 a few seconds of records are lost on a forced quit). The file is
 `{ "version": 2, "partitions": { "<key>": [entries] } }`.
 
-The previous single-array format decodes into the `legacy` partition. Those rows carry no
+The older format, a single array, decodes into the `legacy` partition. Those rows carry no
 vehicle, so they are not assigned to a car by guesswork; the 24-hour window retires them.
 Directly initialized instances (tests) are memory-only and accept a temporary archive URL.
 
@@ -127,7 +127,7 @@ its session appears as `Vehicle 4F2A`, its opaque key prefix.
 
 ### Erase integration
 
-`LocalDataEraser` erases the matching log partition on `.everything` (the deliberate
+`LocalDataEraser` erases the matching log partition on `.everything` (the
 "Erase local data" action, and "erase history on sign out" when enabled). A plain sign-out
 keeps the log: it is the evidence for why the session ended, it is already redacted, and
 the 24-hour window retires it. `eraseVehicleLogsSynchronously(vin:)` bridges the actor onto
@@ -136,7 +136,7 @@ the synchronous erase path with a bounded wait; the fleet-wide form is
 
 ## Command audit trail
 
-Remote commands are recorded to SQLite (`remote_commands_log`, pruned after a year)
+Remote commands are recorded to SQLite (`remote_commands_log`, pruned after 180 days)
 with outcome, duration, and error text. This is the durable record; the diagnostic log is
 the narrative around it.
 
