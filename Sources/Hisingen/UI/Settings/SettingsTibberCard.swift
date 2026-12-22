@@ -113,7 +113,7 @@ struct SettingsTibberCard: View {
             Text(L10n.text("Tibber's price includes energy, taxes and its markup but not the grid fee. Set the grid tariff under Electricity. A paired charger can use its own tariff."))
                 .hisType(.caption).foregroundStyle(HisingenTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
             PanelRule()
-            TibberEnergySection(model: energy)
+            TibberEnergySection(model: energy, currency: home.currency ?? "")
             HStack(spacing: 8) {
                 Button(isReplacingToken ? L10n.text("Cancel") : L10n.text("Reconnect Tibber")) {
                     isReplacingToken.toggle()
@@ -194,8 +194,9 @@ struct SettingsTibberCard: View {
 /// plus how the published prices sit across Tibber's five levels. Everything it shows came off a
 /// meter or the price feed, so a part the feed has not answered stays out instead of reading as
 /// zero.
-private struct TibberEnergySection: View {
+struct TibberEnergySection: View {
     @ObservedObject var model: TibberEnergyModel
+    let currency: String
 
     @ScaledMetric(relativeTo: .body) private var chartHeight: CGFloat = 112
     @ScaledMetric(relativeTo: .body) private var levelChartHeight: CGFloat = 80
@@ -209,14 +210,20 @@ private struct TibberEnergySection: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let content = model.content {
-                if content.days.count >= 2 {
-                    energyChart(L10n.text("By Day"), unit: .day, content: content)
-                }
-                if content.months.count >= 2 {
-                    energyChart(L10n.text("By Month"), unit: .month, content: content)
-                }
-                if !content.levelHours.isEmpty {
-                    levelChart(content.levelHours)
+                if content.days.count >= 2 || content.months.count >= 2 || !content.levelHours.isEmpty {
+                    ChartSwitcher(.houseEnergy) {
+                        if content.days.count >= 2 {
+                            energyChart(L10n.text("By Day"), unit: .day, content: content)
+                        }
+                        if content.months.count >= 2 {
+                            energyChart(L10n.text("By Month"), unit: .month, content: content)
+                        }
+                        if !content.levelHours.isEmpty {
+                            levelChart(content.levelHours)
+                        }
+                    } alternative: { _ in
+                        HouseEnergyOverview(content: content, currency: currency, chartHeight: chartHeight)
+                    }
                 }
                 if let cost = content.cost {
                     KVRow(L10n.text("House Cost"), Format.currency(cost.amount, symbol: cost.currency, decimals: 0),

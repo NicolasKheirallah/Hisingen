@@ -119,6 +119,10 @@ extension PreferencesStore {
         get { d.string(forKey: "now_first_reading").flatMap(NowFirstReading.init(rawValue:)) ?? .battery }
         set { d.set(newValue.rawValue, forKey: "now_first_reading") }
     }
+    var chargeLevelChartStyle: ChargeLevelChartStyle {
+        get { ChargeLevelChartStyle(rawValue: d.string(forKey: "charge_level_chart") ?? "") ?? .automatic }
+        set { d.set(newValue.rawValue, forKey: "charge_level_chart") }
+    }
     var vehicleLabelFormat: VehicleLabelFormat { get { VehicleLabelFormat(rawValue: d.string(forKey: "vehicle_label_format") ?? "") ?? .modelAndYear } set { d.set(newValue.rawValue, forKey: "vehicle_label_format") } }
     func resetMeasurementUnits() {
         for key in ["distance_unit", "temperature_unit", "pressure_unit", "fuel_volume_unit",

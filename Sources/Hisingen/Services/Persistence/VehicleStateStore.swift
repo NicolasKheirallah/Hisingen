@@ -159,7 +159,7 @@ final class VehicleStateStore {
     /// The baseline for `vin`, or nothing when it has aged out. The read stays pure: expiry is
     /// checked while answering, and the rows are swept by `activate()`.
     func baseline(for vin: String) -> ChargingBaseline? {
-        guard let baseline = database.baselines.loadBaseline(for: vin) else { return nil }
+        guard let baseline = database.currentBaseline(for: vin) else { return nil }
         guard let timestamp = baseline.sampledAt ?? baseline.vehicleReportedAt,
               Date().timeIntervalSince(timestamp) <= VehicleDatabase.cacheRetention else { return nil }
         return baseline
@@ -185,19 +185,19 @@ final class VehicleStateStore {
     }
 
     func save(_ baseline: ChargingBaseline) {
-        database.baselines.saveBaseline(baseline)
+        database.saveBaselineInBackground(baseline)
     }
 
     func commandReceipts(for vin: String) -> [StoredCommandReceipt] {
-        database.commandReceipts.loadCommandReceipts(for: vin)?.records ?? []
+        database.currentCommandReceipts(for: vin)?.records ?? []
     }
 
     func saveCommandReceipts(_ records: [StoredCommandReceipt], for vin: String) {
-        database.commandReceipts.saveCommandReceipts(StoredCommandReceipts(records: records), for: vin)
+        database.saveCommandReceiptsInBackground(StoredCommandReceipts(records: records), for: vin)
     }
 
     func clearCommandReceipts(for vin: String) {
-        database.commandReceipts.deleteCommandReceipts(for: vin)
+        saveCommandReceipts([], for: vin)
     }
 
     /// Forgets a vehicle's cached snapshot and charging baseline. Durable SQLite history

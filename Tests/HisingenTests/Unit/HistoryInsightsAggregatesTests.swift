@@ -380,6 +380,10 @@ struct HistoryInsightsAggregatesTests {
         #expect(abs((HistoryInsights.averageSpeedKmh(fast) ?? 0) - 60) <= 0.01)
         let tooShort = trip("b", daysAfterStart: 0, distanceKm: 1, durationMinutes: 0.1)
         #expect(HistoryInsights.averageSpeedKmh(tooShort) == nil)
+        let spansParking = trip("c", daysAfterStart: 0, distanceKm: 217, durationMinutes: 54 * 60)
+        #expect(HistoryInsights.averageSpeedKmh(spansParking) == nil)
+        let slowTraffic = trip("d", daysAfterStart: 0, distanceKm: 4, durationMinutes: 30)
+        #expect(abs((HistoryInsights.averageSpeedKmh(slowTraffic) ?? 0) - 8) <= 0.01)
     }
 
     @Test

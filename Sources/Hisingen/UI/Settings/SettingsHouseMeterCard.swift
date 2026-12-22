@@ -74,7 +74,14 @@ struct SettingsHouseMeterCard: View {
                 }
             }
         }
-        .onAppear { if account.isEmpty { account = meter.savedUsername() ?? "" } }
+        .task { await fillSavedAccount() }
+    }
+
+    /// Fills in the saved account unless the reader started typing while it was read.
+    private func fillSavedAccount() async {
+        guard account.isEmpty, let saved = await meter.savedUsername(),
+              !Task.isCancelled, account.isEmpty else { return }
+        account = saved
     }
 
     // MARK: Connected
@@ -115,7 +122,7 @@ struct SettingsHouseMeterCard: View {
             }
             .buttonStyle(.hisSecondary(HisingenTheme.semanticCritical))
         }
-        .onAppear { if account.isEmpty { account = meter.savedUsername() ?? "" } }
+        .task { await fillSavedAccount() }
     }
 
     private var statusText: String {

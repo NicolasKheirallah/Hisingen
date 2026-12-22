@@ -1684,7 +1684,7 @@
     <value>{0} h {1} min</value>
   </data>
   <data name="NowPlannerChargeHours" xml:space="preserve">
-    <value>{0} h</value>
+    <value>{0} 小时</value>
   </data>
   <data name="NowPlannerChargeMinutes" xml:space="preserve">
     <value>{0} 分钟</value>
@@ -6763,7 +6763,7 @@
     <value>View as text</value>
   </data>
   <data name="LogCheapestBand" xml:space="preserve">
-    <value>Cheapest hours</value>
+    <value>最便宜的时段</value>
   </data>
   <data name="LogComparisonLabel.Text" xml:space="preserve">
     <value>{0} · {1} {2}</value>

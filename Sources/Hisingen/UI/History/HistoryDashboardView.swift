@@ -65,6 +65,9 @@ struct HistoryDashboardView: View {
     /// Bumped when the vehicle reports fresh data – reloads only the period-scoped queries
     /// (new trips/sessions/telemetry rows); the lifetime series barely move minute to minute.
     @State var dataToken = 0
+    /// The reading the last period load started from, and when it started.
+    @State var lastDataLoad: (reading: Date, startedAt: Date)?
+    @State private var reportMemory = PeriodReportMemory()
 
     @State var didInitialLoad = false
 
@@ -562,7 +565,8 @@ struct HistoryDashboardView: View {
         case "distance": distanceChartCard
         case "monthly-mileage": monthlyMileageReportCard
         case "reports":
-            PeriodReportCard(history: history, state: state, fleet: fleet)
+            PeriodReportCard(history: history, state: state, fleet: fleet,
+                             revision: "\(refreshToken)_\(dataToken)", memory: reportMemory)
                 .defaultAppStorage(preferences.d)
         case "trips": tripListCard
         case "charging-sessions": chargingSessionsCard
@@ -709,6 +713,7 @@ struct HistoryDashboardView: View {
                              Format.fuelVolume(liters: entry.liters, unit: preferences.fuelVolumeUnit)))
         }
         .task(id: periodLoadKey) { await loadDashboardData() }
+        .task(id: spotCostKey) { await backfillSpotCosts() }
         .task(id: tripPresentationKey) { await loadTripPresentation() }
         .task(id: sessionPresentationKey) { await loadSessionPresentation() }
         .task(id: sessionCurveLoadKey) { await loadSessionCurves() }
@@ -721,7 +726,7 @@ struct HistoryDashboardView: View {
             }
             refreshSearchLabels()
         }
-        .onChange(of: state.dataTimestamp) { _, _ in bumpDataToken() }
+        .task(id: state.dataTimestamp) { await reloadForNewReading() }
         .onChange(of: selectedSessionID) { _, newValue in
             preferences.setSelectedHistorySession(newValue, for: state.identity.vin)
         }

@@ -67,17 +67,22 @@ extension VehicleHistoryLedger {
     }
 
     /// Oldest first, so a series can be walked in time order.
-    func metrics(for vin: String, metric: VehicleMetric, since: Date? = nil, limit: Int = 20_000) -> [VehicleMetricRecord] {
-        let sinceClause = since == nil ? "" : " AND timestamp >= ?"
+    func metrics(for vin: String, metric: VehicleMetric, since: Date? = nil, until: Date? = nil,
+                 limit: Int = 20_000) -> [VehicleMetricRecord] {
+        let dateClause = (since == nil ? "" : " AND timestamp >= ?") + (until == nil ? "" : " AND timestamp <= ?")
         let query = """
         SELECT id, vin, timestamp, metric, value, text, ref FROM vehicle_metric_log
-        WHERE vin = ? AND metric = ?\(sinceClause) ORDER BY timestamp ASC, id ASC LIMIT ?;
+        WHERE vin = ? AND metric = ?\(dateClause) ORDER BY timestamp ASC, id ASC LIMIT ?;
         """
         return (try? sql.readQuery(sql: query) { stmt in
             try stmt.bindText(vin, at: 1)
             try stmt.bindText(metric.rawValue, at: 2)
-            if let since { try stmt.bindDate(since, at: 3) }
-            try stmt.bindInt64(Int64(max(1, limit)), at: since == nil ? 3 : 4)
+            var index: Int32 = 3
+            for date in [since, until].compactMap({ $0 }) {
+                try stmt.bindDate(date, at: index)
+                index += 1
+            }
+            try stmt.bindInt64(Int64(max(1, limit)), at: index)
         } process: { stmt in
             try HistoryRowDecoder.rows(stmt, decode: Self.metricRow)
         }) ?? []

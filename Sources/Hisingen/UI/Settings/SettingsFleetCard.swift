@@ -261,11 +261,10 @@ struct SettingsFleetThumbnailView: View {
             }
         }
         .task(id: vin) {
-            guard imageCache.hasImage(for: vin) else { return }
             let store = VehicleArtworkStore.shared
             let budget = 128
             let source = VehicleArtworkStore.source(vin: vin, angle: 0)
-            if let data = imageCache.image(for: vin) {
+            if let data = await imageCache.displayImage(for: vin), !Task.isCancelled {
                 // Decode finishes outside any transaction; wrapping the assignment
                 // here is what lets the placeholder→artwork crossfade play.
                 if let cached = store.cached(source: source, data: data, pixelBudget: budget) {

@@ -62,11 +62,32 @@ extension HistoryDashboardView {
         "\(selectedSession?.id ?? "")_\(overlayPreviousSession)_\(periodDataKey)"
     }
 
+    /// Repeats the missing-price scan only when a different set of sessions is loaded.
+    var spotCostKey: String { "\(state.identity.vin)_\(didInitialLoad)_\(chargingSessions.count)" }
+
     /// Full reload (manual refresh, fuel edits).
     func bumpRefresh() { refreshToken &+= 1 }
 
     /// Period-scoped reload only (fresh telemetry arrived).
     func bumpDataToken() { dataToken &+= 1 }
+
+    /// The shortest time between two reloads that new readings cause. A charging car on the live
+    /// stream can report every few seconds, and each reload reruns every query of the period.
+    static let readingReloadInterval: TimeInterval = 30
+
+    static func readingReloadDelay(lastLoad: Date, now: Date) -> TimeInterval {
+        min(readingReloadInterval, max(0, readingReloadInterval - now.timeIntervalSince(lastLoad)))
+    }
+
+    /// Restarted by each new reading. The wait counts from the last load, so a steady stream of
+    /// readings cannot postpone the reload.
+    func reloadForNewReading() async {
+        guard let load = lastDataLoad, load.reading != state.dataTimestamp else { return }
+        do { try await Task.sleep(for: .seconds(Self.readingReloadDelay(lastLoad: load.startedAt, now: Date()))) }
+        catch { return }
+        guard lastDataLoad?.reading != state.dataTimestamp else { return }
+        bumpDataToken()
+    }
 
     /// Row cap for the period-scoped queries. "All" is generous but still bounded so a
     /// long-lived database can't stall the tab; the other periods rarely approach it. Trips
@@ -78,6 +99,7 @@ extension HistoryDashboardView {
 
     func loadDashboardData() async {
         isLoading = true
+        lastDataLoad = (state.dataTimestamp, Date())
 
         let lifetimeKey = lifetimeLoadKey
         let query = HistoryWorkspace.DashboardQuery(
@@ -109,12 +131,13 @@ extension HistoryDashboardView {
         lifetime = loaded.lifetime
         presentation = loaded.presentation
         if loadedLifetimeKey != lifetimeKey { loadedLifetimeKey = lifetimeKey }
-        expandedTripIDs = []
+        // Reloads arrive on their own while the car reports, so an open trip stays open.
+        expandedTripIDs.formIntersection(loaded.dashboard.reportTrips.map(\.id))
         refreshSearchLabels()
         let hidden = preferences.hiddenTripIDs(for: query.vin).subtracting(restoredTripIDs)
         hiddenTripRows = loaded.dashboard.reportTrips.filter { hidden.contains($0.id) }
         sessionNotes = loaded.dashboard.sessionNotes
-        tripDetails = history.tripDetails(vin: query.vin)
+        tripDetails = loaded.dashboard.tripDetails
         // `selectedSession` resolves to nil on its own when the remembered id isn't in the
         // current range, so the curve card just hides; the saved preference is kept so the
         // curve reappears if the range later includes that session again.

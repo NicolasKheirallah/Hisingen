@@ -34,14 +34,23 @@ private final class URLSessionTibberSocketConnection: TibberSocketConnection, @u
     }
 
     func send(_ text: String) async throws {
-        try await task.send(.string(text))
+        try await closingOnCancel { try await self.task.send(.string(text)) }
     }
 
     func receive() async throws -> String {
-        switch try await task.receive() {
+        let message = try await closingOnCancel { try await self.task.receive() }
+        switch message {
         case .string(let text): return text
         case .data(let data): return String(decoding: data, as: UTF8.self)
         @unknown default: throw DirectChargerError.malformedResponse
+        }
+    }
+
+    /// `URLSessionWebSocketTask` ignores task cancellation, so without this a handshake deadline
+    /// waits for as long as the server stays silent.
+    private func closingOnCancel<T: Sendable>(_ work: @Sendable () async throws -> T) async throws -> T {
+        try await withTaskCancellationHandler(operation: work) { [task] in
+            task.cancel(with: .goingAway, reason: nil)
         }
     }
 
@@ -103,12 +112,14 @@ actor TibberLiveSocket {
                      handshakeTimeout: Duration = .seconds(20)) async throws -> TibberLiveSocket {
         let connection = connector.connect(to: url)
         do {
-            try await connection.send(Self.encode(["type": "connection_init", "payload": ["token": token]]))
+            let hello = try Self.encode(["type": "connection_init", "payload": ["token": token]])
             // The protocol acknowledges a connection before anything may be subscribed to it.
             // A keepalive ping first is answered and skipped. The wait is deadline-bounded:
-            // a server that accepts and never acks must not stall the caller's loop forever.
+            // a server that accepts and never acks must not stall the caller's loop forever. The
+            // first send waits for the connection itself, so it runs under the same deadline.
             try await withThrowingTaskGroup(of: Void.self) { group in
                 group.addTask {
+                    try await connection.send(hello)
                     while true {
                         let text = try await connection.receive()
                         guard let object = Self.decode(text), let type = object["type"] as? String else { continue }

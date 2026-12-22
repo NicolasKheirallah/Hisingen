@@ -16,6 +16,11 @@ struct PeriodReportCard: View {
     let history: HistoryWorkspace
     let state: VehicleState
     var fleet = FleetSnapshot()
+    /// Changes when the history behind the report does. The loaded report stays on screen until
+    /// its replacement is ready.
+    var revision = ""
+    /// Owned by the dashboard: the Log's lazy stack may discard this card while it is off screen.
+    @State var memory = PeriodReportMemory()
 
     @Environment(\.preferencesStore) private var preferences
 
@@ -23,11 +28,6 @@ struct PeriodReportCard: View {
     @State private var cadence: ReportCadence = .monthly
     /// 0 is the window the reader is living in, 1 the one before it.
     @State private var periodsBack = 0
-    @State private var report: PeriodReportInput?
-    @State private var isLoading = true
-    @State private var loadGeneration = 0
-    @State private var maintenance: [MaintenanceEntry] = []
-    @State private var ownership: VehicleOwnership?
     @State private var showMaintenanceSheet = false
     @State private var showComparison = false
     @State private var showOwnershipSheet = false
@@ -273,7 +273,7 @@ struct PeriodReportCard: View {
                     .buttonStyle(.pressable)
                     .hisType(.micro)
             }
-            let entries = maintenance.filter { selectedPeriod.contains($0.date) }
+            let entries = memory.maintenance(for: state.identity.vin).filter { selectedPeriod.contains($0.date) }
             if entries.isEmpty {
                 Text(L10n.text("No maintenance entries in this period."))
                     .hisType(.micro).foregroundStyle(.secondary)
@@ -290,8 +290,7 @@ struct PeriodReportCard: View {
                                 .hisType(.caption, weight: .medium).monospacedDigit()
                         }
                         MaintenanceDeleteButton(history: history, entry: entry, activeVIN: state.identity.vin) {
-                            reloadMaintenance()
-                            loadGeneration &+= 1
+                            memory.invalidate()
                         }
                     }
                 }
@@ -411,8 +410,7 @@ struct PeriodReportCard: View {
         }
         entryTitle = ""; entryCost = ""; entryOdometer = ""; entryNotes = ""
         showMaintenanceSheet = false
-        reloadMaintenance()
-        loadGeneration &+= 1
+        memory.invalidate()
         announce(L10n.text("Maintenance entry saved"))
     }
 
@@ -464,9 +462,8 @@ struct PeriodReportCard: View {
             announce(L10n.text("The ownership figures could not be saved."))
             return
         }
-        self.ownership = ownership
         showOwnershipSheet = false
-        loadGeneration &+= 1
+        memory.invalidate()
         announce(L10n.text("Ownership figures saved"))
     }
 
@@ -488,20 +485,28 @@ struct PeriodReportCard: View {
         return period
     }
 
-    private var loadKey: String {
-        "\(cadence.rawValue)|\(periodsBack)|\(loadGeneration)|\(state.identity.vin)"
+    /// What the report describes. A report for another window is never shown under this one.
+    private var windowKey: String {
+        "\(cadence.rawValue)|\(selectedPeriod.start.timeIntervalSince1970)|\(redacted)|\(state.identity.vin)"
     }
 
+    private var loadKey: String { "\(windowKey)|\(revision)|\(memory.generation)" }
+
+    private var report: PeriodReportInput? { memory.report(for: windowKey) }
+    private var isLoading: Bool { !memory.hasReport(for: windowKey) }
+
     private func load() async {
-        isLoading = true
-        report = nil
-        reloadMaintenance()
-        ownership = history.ownership(for: state.identity.vin)
-        if let ownership {
-            purchasePrice = Format.number(ownership.assumption.purchasePrice, decimals: 0)
-            purchaseDate = ownership.assumption.purchaseDate
-            annualDecline = Format.number(ownership.assumption.annualDeclinePercent, decimals: 0)
+        let vin = state.identity.vin
+        let window = windowKey
+        let key = loadKey
+        guard !memory.isCurrent(key) else {
+            seedOwnershipFields()
+            return
         }
+        let log = await history.ownershipLog(for: vin)
+        guard !Task.isCancelled else { return }
+        memory.store(log, for: vin)
+        seedOwnershipFields()
         let period = selectedPeriod
         let name = preferences.formattedVehicleTitle(
             vin: state.identity.vin,
@@ -509,16 +514,49 @@ struct PeriodReportCard: View {
             modelYear: state.identity.modelYear,
             registrationNo: state.identity.registrationNo)
         let loaded = await history.periodReport(
-            vin: state.identity.vin, vehicleName: name, period: period,
+            vin: vin, vehicleName: name, period: period,
             redacted: preferences.privacyRedactionEnabled)
         guard !Task.isCancelled else { return }
-        report = loaded.isEmpty && !loaded.incompleteHistory && loaded.depreciation == nil ? nil : loaded
-        isLoading = false
+        memory.store(
+            loaded.isEmpty && !loaded.incompleteHistory && loaded.depreciation == nil ? nil : loaded,
+            window: window, key: key)
     }
 
-    private func reloadMaintenance() {
-        maintenance = history.maintenanceEntries(for: state.identity.vin)
+    /// A background reload must not replace figures the reader is typing.
+    private func seedOwnershipFields() {
+        guard !showOwnershipSheet,
+              let assumption = memory.ownership(for: state.identity.vin)?.assumption else { return }
+        purchasePrice = Format.number(assumption.purchasePrice, decimals: 0)
+        purchaseDate = assumption.purchaseDate
+        annualDecline = Format.number(assumption.annualDeclinePercent, decimals: 0)
     }
+}
+
+/// The last loaded period report, kept while the Log is open so scrolling the card away and back
+/// neither re-reads the history nor collapses the card to a spinner.
+@MainActor
+@Observable
+final class PeriodReportMemory {
+    private var loaded: (window: String, key: String, report: PeriodReportInput?)?
+    private var log: (vin: String, value: HistoryWorkspace.OwnershipLog)?
+    /// Part of the card's load key, so an edit reloads the report while the old one stays visible.
+    private(set) var generation = 0
+
+    func hasReport(for window: String) -> Bool { loaded?.window == window }
+    func report(for window: String) -> PeriodReportInput? { hasReport(for: window) ? loaded?.report : nil }
+    func isCurrent(_ key: String) -> Bool { loaded?.key == key }
+    func maintenance(for vin: String) -> [MaintenanceEntry] { log?.vin == vin ? log?.value.maintenance ?? [] : [] }
+    func ownership(for vin: String) -> VehicleOwnership? { log?.vin == vin ? log?.value.ownership : nil }
+
+    func store(_ report: PeriodReportInput?, window: String, key: String) {
+        loaded = (window, key, report)
+    }
+
+    func store(_ log: HistoryWorkspace.OwnershipLog, for vin: String) {
+        self.log = (vin, log)
+    }
+
+    func invalidate() { generation &+= 1 }
 }
 
 @MainActor

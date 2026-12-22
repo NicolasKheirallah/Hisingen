@@ -195,6 +195,67 @@ struct APIDiagnosticPartitionTests {
         #expect(contents.contains("\"version\":2") || contents.contains("\"version\" : 2"))
     }
 
+    @Test("Later rows are appended beside the archive and leave with an erase")
+    func laterRowsAreAppendedBesideTheArchive() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("hisingen-log-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("log.json")
+        let journal = directory.appendingPathComponent("log.journal")
+        let writer = APIDiagnosticLogStore(persistsToDisk: true, archiveURL: url)
+        await writer.record(provider: .polestar, request: nil, operation: "a",
+                            scope: .vehicle(vinA), startedAt: Date())
+        await writer.flushPendingWrites()
+        let archive = try Data(contentsOf: url)
+        for operation in ["b", "c"] {
+            await writer.record(provider: .polestar, request: nil, operation: operation,
+                                scope: .vehicle(vinA), startedAt: Date())
+            await writer.flushPendingWrites()
+        }
+        #expect(try Data(contentsOf: url) == archive, "a new row must not rewrite the archive")
+        #expect(try FileManager.default.attributesOfItem(atPath: journal.path)[.posixPermissions] as? Int == 0o600)
+
+        // The last line of a journal can be cut short by a crash.
+        let handle = try FileHandle(forWritingTo: journal)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data(#"{"partition":"acc"#.utf8))
+        try handle.close()
+        let reader = APIDiagnosticLogStore(persistsToDisk: true, archiveURL: url)
+        #expect(await reader.snapshot(for: .vehicle(vinA)).map(\.operation) == ["a", "b", "c"])
+
+        // An erase as the first use of a store still reaches the rows on disk.
+        APIDiagnosticLogStore(persistsToDisk: true, archiveURL: url).eraseVehicleLogsSynchronously(vin: vinA)
+        #expect(!FileManager.default.fileExists(atPath: journal.path))
+        #expect(await APIDiagnosticLogStore(persistsToDisk: true, archiveURL: url).isEmpty())
+    }
+
+    @Test("An erase removes expired rows and a failed write is retried")
+    func eraseRemovesExpiredRowsAndAFailedWriteIsRetried() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("hisingen-log-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("log.json")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode([entry("expired call", at: Date().addingTimeInterval(-3 * 86_400))]).write(to: url)
+        let store = APIDiagnosticLogStore(persistsToDisk: true, archiveURL: url)
+        store.eraseVehicleLogsSynchronously(vin: vinA)
+        #expect(!(try String(contentsOf: url, encoding: .utf8)).contains("expired call"))
+
+        // A directory in the way makes the write fail.
+        try FileManager.default.removeItem(at: url)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        try Data().write(to: url.appendingPathComponent("occupied"))
+        let writer = APIDiagnosticLogStore(persistsToDisk: true, archiveURL: url)
+        await writer.record(provider: .polestar, request: nil, operation: "kept",
+                            scope: .account, startedAt: Date())
+        await writer.flushPendingWrites()
+        try FileManager.default.removeItem(at: url)
+        await writer.flushPendingWrites()
+        #expect(try String(contentsOf: url, encoding: .utf8).contains("kept"))
+    }
+
     @Test("The single-log archive is migrated without guessing a vehicle")
     func legacyArchiveIsMigratedWithoutGuessingAVehicle() async throws {
         let url = FileManager.default.temporaryDirectory

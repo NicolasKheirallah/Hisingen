@@ -103,9 +103,12 @@ every retained body.
 ### Persistence and migration
 
 The `shared` instance persists redacted entries to
-`Application Support/Hisingen/api-diagnostics.json` with debounced atomic writes (at most
-a few seconds of records are lost on a forced quit). The file is
-`{ "version": 2, "partitions": { "<key>": [entries] } }`.
+`Application Support/Hisingen/api-diagnostics.json` and to
+`api-diagnostics.journal` beside it. The archive is
+`{ "version": 2, "partitions": { "<key>": [entries] } }`, written atomically. New records are
+appended to the journal, one JSON object per line, a few seconds after they arrive; a forced
+quit loses at most those seconds. The journal is folded into the archive on the first write
+after launch, once an hour while requests are recorded, when it reaches 8 MB, and on every erase.
 
 The older format, a single array, decodes into the `legacy` partition. Those rows carry no
 vehicle, so they are not assigned to a car by guesswork; the 24-hour window retires them.

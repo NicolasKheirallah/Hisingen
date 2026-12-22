@@ -153,6 +153,14 @@ actor APIDiagnosticLogStore {
     private var totalPayloadBytes = 0
     private var loadedFromDisk = false
     private var saveScheduled = false
+    /// Rows recorded since the last write to disk.
+    private var unsavedRows: [JournalRow] = []
+    private var journalBytes = 0
+    /// When this process last rewrote the archive. `nil` makes the first write a full one, which
+    /// folds in the journal an earlier launch left behind.
+    private var lastArchiveRewrite: Date?
+    /// The last rewrite failed, for example on a full disk, so the file is missing rows.
+    private var archiveIsIncomplete = false
 
     /// `totalPayloadBudget` predates the per-partition limits; it now caps the whole archive.
     init(persistsToDisk: Bool = false, totalPayloadBudget: Int? = nil,
@@ -228,6 +236,7 @@ actor APIDiagnosticLogStore {
             scopePartition: scope.logPartition
         )
         append(entry, to: scope.partitionKey)
+        if persistsToDisk { unsavedRows.append(JournalRow(partition: scope.partitionKey.rawValue, entry: entry)) }
         trim(scope.partitionKey)
         enforcePartitionLimit()
         enforceTotalEntryLimit()
@@ -276,7 +285,7 @@ actor APIDiagnosticLogStore {
         entriesByPartition.removeAll(keepingCapacity: true)
         payloadBytesByPartition.removeAll(keepingCapacity: true)
         totalPayloadBytes = 0
-        if persistsToDisk { flushToDisk() }
+        if persistsToDisk { rewriteArchive() }
     }
 
     /// Discards one partition. The fleet-wide form is `clearAll()` so it is never the meaning
@@ -293,8 +302,7 @@ actor APIDiagnosticLogStore {
     /// semaphore in `applicationWillTerminate` so debounced-but-unsaved records are
     /// not lost on quit.
     func flushPendingWrites() {
-        guard persistsToDisk else { return }
-        flushToDisk()
+        saveUnsavedRows()
     }
 
     /// Synchronous erase for the sign-out and "erase local data" paths. They own a synchronous
@@ -330,15 +338,16 @@ actor APIDiagnosticLogStore {
     }
 
     private func clear(keys: [APILogPartitionKey]) {
-        var changed = false
+        // An erase can be the first use of the store, and the rows on disk must go too.
+        ensureLoaded()
         for key in keys {
             guard let entries = entriesByPartition.removeValue(forKey: key) else { continue }
             let payload = entries.reduce(0) { $0 + Self.payloadCost($1) }
             totalPayloadBytes = max(0, totalPayloadBytes - payload)
             payloadBytesByPartition[key] = nil
-            changed = true
         }
-        if changed, persistsToDisk { flushToDisk() }
+        // Rows that expired while the app was closed are gone from memory but still in the file.
+        if persistsToDisk { rewriteArchive() }
     }
 
     // MARK: - Retention
@@ -504,6 +513,20 @@ actor APIDiagnosticLogStore {
         let partitions: [String: [APILogEntry]]
     }
 
+    /// One line of the journal beside the archive. New rows are appended there, because rewriting
+    /// the whole archive for every burst of requests cost up to its full size in disk writes.
+    private struct JournalRow: Codable {
+        let partition: String
+        let entry: APILogEntry
+    }
+
+    /// The journal is folded into the archive at this size, or once the archive is an hour old so
+    /// that expired rows leave the disk while the app runs.
+    private static let maximumJournalBytes = 8 * 1024 * 1024
+    private static let archiveRewriteInterval: TimeInterval = 3_600
+
+    private var journalURL: URL? { archiveURL?.deletingPathExtension().appendingPathExtension("journal") }
+
     private var archiveURL: URL? { archiveURLOverride ?? Self.defaultArchiveURL }
 
     private static var defaultArchiveURL: URL? {
@@ -517,6 +540,27 @@ actor APIDiagnosticLogStore {
     private func ensureLoaded() {
         guard persistsToDisk, !loadedFromDisk else { return }
         loadedFromDisk = true
+        loadArchive()
+        loadJournal()
+        guard !entriesByPartition.isEmpty else { return }
+        recomputePayloadTotals()
+        for key in Array(entriesByPartition.keys) { trim(key) }
+        enforcePartitionLimit()
+        enforceTotalEntryLimit()
+        enforceTotalPayloadBudget()
+    }
+
+    private func loadJournal() {
+        guard let url = journalURL, let data = try? Data(contentsOf: url) else { return }
+        let decoder = JSONDecoder.iso
+        for line in data.split(separator: UInt8(ascii: "\n")) {
+            // A crash can leave the last line incomplete.
+            guard let row = try? decoder.decode(JournalRow.self, from: line) else { continue }
+            entriesByPartition[APILogPartitionKey(rawValue: row.partition), default: []].append(row.entry)
+        }
+    }
+
+    private func loadArchive() {
         guard let url = archiveURL,
               let data = try? Data(contentsOf: url) else { return }
         if let stored = try? JSONDecoder.iso.decode(StoredArchive.self, from: data),
@@ -530,14 +574,7 @@ actor APIDiagnosticLogStore {
             // traffic in another car's log, so the rows keep their own partition until the
             // 24-hour window retires them.
             entriesByPartition[.legacy] = legacy
-        } else {
-            return
         }
-        recomputePayloadTotals()
-        for key in Array(entriesByPartition.keys) { trim(key) }
-        enforcePartitionLimit()
-        enforceTotalEntryLimit()
-        enforceTotalPayloadBudget()
     }
 
     private func recomputePayloadTotals() {
@@ -557,13 +594,56 @@ actor APIDiagnosticLogStore {
         saveScheduled = true
         Task { [weak self] in
             try? await Task.sleep(for: Self.persistDebounce)
-            await self?.flushToDisk()
+            await self?.saveUnsavedRows()
         }
     }
 
-    private func flushToDisk() {
+    private func saveUnsavedRows() {
         saveScheduled = false
+        guard persistsToDisk, !unsavedRows.isEmpty || archiveIsIncomplete else { return }
+        if let lastArchiveRewrite, journalBytes < Self.maximumJournalBytes,
+           abs(lastArchiveRewrite.timeIntervalSinceNow) < Self.archiveRewriteInterval,
+           appendToJournal(unsavedRows) {
+            unsavedRows = []
+        } else {
+            rewriteArchive()
+        }
+    }
+
+    private func appendToJournal(_ rows: [JournalRow]) -> Bool {
+        guard let url = journalURL else { return false }
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        var lines = Data()
+        for row in rows {
+            guard let line = try? encoder.encode(row) else { continue }
+            lines.append(line)
+            lines.append(UInt8(ascii: "\n"))
+        }
+        if !FileManager.default.fileExists(atPath: url.path) {
+            guard FileManager.default.createFile(atPath: url.path, contents: nil,
+                                                 attributes: [.posixPermissions: 0o600]) else { return false }
+        }
+        guard let handle = try? FileHandle(forWritingTo: url) else { return false }
+        defer { try? handle.close() }
+        do {
+            try handle.seekToEnd()
+            try handle.write(contentsOf: lines)
+        } catch { return false }
+        journalBytes += lines.count
+        return true
+    }
+
+    /// Writes every retained row as one archive and drops the journal. The journal goes first: a
+    /// crash in between then loses recent rows, where the other order would load them twice or
+    /// bring back rows an erase had removed.
+    private func rewriteArchive() {
         guard persistsToDisk, let url = archiveURL else { return }
+        if let journalURL { try? FileManager.default.removeItem(at: journalURL) }
+        journalBytes = 0
+        unsavedRows = []
+        lastArchiveRewrite = nil
+        archiveIsIncomplete = true
         let directory = url.deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: directory,
                                                  withIntermediateDirectories: true)
@@ -578,7 +658,9 @@ actor APIDiagnosticLogStore {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         guard let data = try? encoder.encode(archive) else { return }
-        try? data.write(to: url, options: .atomic)
+        guard (try? data.write(to: url, options: .atomic)) != nil else { return }
+        lastArchiveRewrite = Date()
+        archiveIsIncomplete = false
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 

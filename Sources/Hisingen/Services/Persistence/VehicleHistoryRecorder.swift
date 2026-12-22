@@ -358,7 +358,8 @@ final class VehicleHistoryRecorder {
         }
         database.history.recordCabinClimate(
             vin: vin, interiorCelsius: state.climateStatus?.interiorTemperatureCelsius,
-            requestedCelsius: state.climateStatus?.requestedTemperatureCelsius, timestamp: timestamp
+            requestedCelsius: state.climateStatus?.requestedTemperatureCelsius,
+            climateRunning: state.isClimateActive, timestamp: timestamp
         )
         if let version = state.softwareInfo?.installedVersion ?? state.softwareInfo?.version {
             database.history.recordSoftwareVersion(vin: vin, version: version, timestamp: timestamp)

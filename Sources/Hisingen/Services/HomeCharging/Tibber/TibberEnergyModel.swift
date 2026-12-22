@@ -21,6 +21,8 @@ final class TibberEnergyModel: ObservableObject {
         var productionMonths: [TibberClient.TibberProductionPeriod]
         /// Hours at each price level across the prices published for today and tomorrow.
         var levelHours: [TibberPriceLevel: Double]
+        /// The prices those hours were counted from.
+        var prices: [HomePricePoint] = []
 
         /// The rows a chart of `unit` draws.
         func rows(for unit: Calendar.Component) -> [TibberClient.TibberConsumptionPeriod] {
@@ -81,7 +83,7 @@ final class TibberEnergyModel: ObservableObject {
                 try await client.energy(homeID: home.id, daysFrom: daysFrom, monthsFrom: monthsFrom, to: to)
             guard !Task.isCancelled, store.tibberHome?.id == home.id else { return }
             content = Content(days: dayRows, productionDays: productionDayRows, months: monthRows,
-                              productionMonths: productionMonthRows, levelHours: TibberPriceLevelTally.hours(pricePoints))
+                              productionMonths: productionMonthRows, levelHours: TibberPriceLevelTally.hours(pricePoints), prices: pricePoints)
             lastLoaded = (home.id, current)
             problem = nil
         } catch is CancellationError {

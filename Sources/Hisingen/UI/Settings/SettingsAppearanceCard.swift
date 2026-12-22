@@ -62,9 +62,24 @@ struct SettingsAppearanceCard: View {
         )
     }
 
-    private var availableRenderAngles: [CarRenderAngle] {
-        CarRenderAngle.allCases.filter {
-            imageCache.hasImage(for: settingsVehicleVIN, angle: $0.rawValue)
+    /// Read once per vehicle and refresh, never from `body`: the lookup reaches the image database.
+    @State private var availableRenderAngles: [CarRenderAngle] = []
+
+    private var showsVehicleGroup: Bool { group == nil || group == .vehicle }
+
+    private var renderAnglesKey: String {
+        "\(settingsVehicleVIN)|\(state?.freshness.fetchedAt.timeIntervalSince1970 ?? 0)"
+    }
+
+    private func loadRenderAngles() async {
+        guard showsVehicleGroup else { return }
+        let stored = await imageCache.exteriorAngles(for: settingsVehicleVIN)
+        guard !Task.isCancelled else { return }
+        availableRenderAngles = CarRenderAngle.allCases.filter { stored.contains($0.rawValue) }
+        if let firstAvailable = availableRenderAngles.first,
+           !availableRenderAngles.contains(preferences.carRenderAngle) {
+            carRenderAngle = firstAvailable
+            preferences.carRenderAngle = firstAvailable
         }
     }
 
@@ -141,9 +156,9 @@ struct SettingsAppearanceCard: View {
                     themeCategorySection
                     themeGridSection
                 }
-                if group == nil || group == .vehicle {
-                    let availableAngles = availableRenderAngles
-                    vehicleImageSection(availableAngles: availableAngles, supportsMultipleAngles: availableAngles.count > 1)
+                if showsVehicleGroup {
+                    vehicleImageSection(availableAngles: availableRenderAngles,
+                                        supportsMultipleAngles: availableRenderAngles.count > 1)
                     nowReadingsSection.settingsMatch(L10n.text("First reading"))
                     vehicleLabels
                 }
@@ -158,6 +173,8 @@ struct SettingsAppearanceCard: View {
                     textSizeSection.settingsMatch(L10n.text("Text Size"))
                     Divider().opacity(HisingenTheme.dividerOpacity)
                     contentDensitySection.settingsMatch(L10n.text("Content Density"))
+                    Divider().opacity(HisingenTheme.dividerOpacity)
+                    chargeLevelChartRow.settingsMatch(L10n.text("Charge level chart"))
                 }
             }
         }
@@ -193,17 +210,12 @@ struct SettingsAppearanceCard: View {
                 onCancel: { editingTheme = nil }
             )
         }
+        .task(id: renderAnglesKey) { await loadRenderAngles() }
         .onAppear {
             customThemes = CustomThemeStore.all()
             appTheme = preferences.brandTheme(for: preferences.activeBrand)
             appearanceMode = preferences.appearanceMode
             carRenderAngle = preferences.carRenderAngle
-            if group == nil || group == .vehicle,
-               let firstAvailable = availableRenderAngles.first,
-               !availableRenderAngles.contains(preferences.carRenderAngle) {
-                carRenderAngle = firstAvailable
-                preferences.carRenderAngle = firstAvailable
-            }
             panelSize = preferences.panelSize
             contentDensity = preferences.contentDensity
             textSize = preferences.textSize
@@ -329,6 +341,30 @@ struct SettingsAppearanceCard: View {
                 .accessibilityLabel(L10n.text("Floating Charging Panel"))
         }
         .padding(.vertical, 2)
+    }
+
+    private var chargeLevelChartRow: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(L10n.text("Charge level chart"))
+                    .hisType(.body, weight: .medium)
+                Text(preferences.chargeLevelChartStyle.subtitle)
+                    .hisType(.caption)
+                    .hisCaptionLeading()
+                    .fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Picker("", selection: binder(\.chargeLevelChartStyle, .presentation)) {
+                ForEach(ChargeLevelChartStyle.allCases, id: \.self) { style in
+                    Text(style.title).tag(style)
+                }
+            }
+            .labelsHidden()
+            .accessibilityLabel(L10n.text("Charge level chart"))
+            .controlSize(.small)
+            .frame(maxWidth: 160)
+        }
     }
 
     private var panelCloseRow: some View {
@@ -535,7 +571,7 @@ struct SettingsAppearanceCard: View {
             // Live Studio Render Preview (Async Decoded & Cached)
             SettingsStudioRenderPreview(
                 vin: settingsVehicleVIN,
-                angle: supportsMultipleAngles ? carRenderAngle.rawValue : (availableAngles.first?.rawValue ?? 0),
+                angle: supportsMultipleAngles ? carRenderAngle.rawValue : (availableAngles.first ?? carRenderAngle).rawValue,
                 imageCache: imageCache
             )
 
@@ -987,7 +1023,7 @@ struct SettingsStudioRenderPreview: View {
             let store = VehicleArtworkStore.shared
             let budget = 600
             let source = VehicleArtworkStore.source(vin: vin, angle: angle)
-            if let data = imageCache.image(for: vin, angle: angle) ?? imageCache.image(for: vin) {
+            if let data = await imageCache.displayImage(for: vin, angle: angle), !Task.isCancelled {
                 if let cached = store.cached(source: source, data: data, pixelBudget: budget) {
                     assignArtwork(cached)
                 } else {

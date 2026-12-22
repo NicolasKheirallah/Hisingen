@@ -136,8 +136,7 @@ final class HistoryWorkspace {
             }
             let end = (session.endedAt ?? Date()).addingTimeInterval(120)
             let chargerPower = database.history
-                .metrics(for: session.vin, metric: .chargerPower, since: session.startedAt.addingTimeInterval(-120))
-                .filter { $0.timestamp <= end }
+                .metrics(for: session.vin, metric: .chargerPower, since: session.startedAt.addingTimeInterval(-120), until: end)
             return SessionCurves(samples: samples, current: current, previous: previousCurve, chargerPower: chargerPower)
         }
     }
@@ -207,10 +206,6 @@ final class HistoryWorkspace {
     @discardableResult
     func deleteLoggedTrip(id: String, vin: String) -> Bool {
         database.history.deleteLoggedTrip(id: id, vin: vin)
-    }
-
-    func tripDetails(vin: String) -> [String: TripDetails] {
-        database.history.tripDetails(for: vin)
     }
 
     @discardableResult
@@ -396,6 +391,19 @@ extension HistoryWorkspace {
         database.saveOwnership(ownership)
     }
 
+    struct OwnershipLog: Equatable, Sendable {
+        var maintenance: [MaintenanceEntry] = []
+        var ownership: VehicleOwnership?
+    }
+
+    /// Both of the reader's own records for the report card, read off the main thread.
+    func ownershipLog(for vin: String) async -> OwnershipLog {
+        let database = database
+        return await detached {
+            OwnershipLog(maintenance: database.maintenanceEntries(for: vin), ownership: database.ownership(for: vin))
+        }
+    }
+
     // MARK: Period report
 
     /// Builds one window's report from local data only. Trips and charging sessions come from the
@@ -414,14 +422,13 @@ extension HistoryWorkspace {
         let market = preferences.marketCountry
         let currencySymbol = preferences.currencySymbol
         let distanceUnit = preferences.distanceUnit
-        let spotAverage = policy.isAutomatic
-            ? ReportPricing.averageSpot(
-                database.electricityPrices.prices(zone: preferences.electricityPriceZone),
-                over: period)
-            : nil
+        let zone = preferences.electricityPriceZone
         let database = database
 
         return await detached {
+            let spotAverage = policy.isAutomatic
+                ? ReportPricing.averageSpot(database.electricityPrices.prices(zone: zone), over: period)
+                : nil
             // Include adjacent samples so a drive crossing midnight belongs to the day it ends.
             let records = database.history.recentTelemetry(
                 for: vin, limit: 100_001, since: period.start.addingTimeInterval(-86_400),

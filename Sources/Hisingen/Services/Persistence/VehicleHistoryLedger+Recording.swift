@@ -336,17 +336,28 @@ extension VehicleHistoryLedger {
         }
     }
 
+    /// `climateRunning` keeps a row every few minutes until the cabin settles, so the time it took
+    /// can be measured.
     @discardableResult
     func recordCabinClimate(vin: String, interiorCelsius: Double?, requestedCelsius: Double?,
-                            timestamp: Date = Date()) -> Bool {
+                            climateRunning: Bool = false, timestamp: Date = Date()) -> Bool {
         guard interiorCelsius != nil || requestedCelsius != nil else { return false }
-        let sql = "SELECT timestamp FROM cabin_climate_history WHERE vin = ? ORDER BY timestamp DESC LIMIT 1;"
+        func isSettling(_ interior: Double?, _ requested: Double?) -> Bool {
+            guard let interior, let requested else { return false }
+            return abs(interior - requested) > 1
+        }
+        let sql = "SELECT timestamp, interior_c, requested_c FROM cabin_climate_history WHERE vin = ? ORDER BY timestamp DESC LIMIT 1;"
         var last: Date?
+        var wasSettling = false
         try? self.sql.query(sql: sql) { stmt in try stmt.bindText(vin, at: 1) } process: { stmt in
-            if try stmt.stepOrThrow() { last = stmt.columnDate(at: 0) }
+            if try stmt.stepOrThrow() {
+                last = stmt.columnDate(at: 0)
+                wasSettling = isSettling(stmt.columnDouble(at: 1), stmt.columnDouble(at: 2))
+            }
         }
         // One row per hour is plenty for a temperature trend.
-        if let last, timestamp.timeIntervalSince(last) < 60 * 60 { return false }
+        let dense = climateRunning && (wasSettling || isSettling(interiorCelsius, requestedCelsius))
+        if let last, timestamp.timeIntervalSince(last) < (dense ? 4 * 60 : 60 * 60) { return false }
         return executeInsert(
             "INSERT INTO cabin_climate_history (vin, timestamp, interior_c, requested_c) VALUES (?,?,?,?);"
         ) { stmt in

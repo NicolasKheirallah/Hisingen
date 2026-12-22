@@ -548,7 +548,7 @@ struct HouseMeterModelTests {
         let meters = try await harness.model.connect(credentials: credentials)
         #expect(meters.map(\.id) == [meterID])
         #expect(harness.model.hasSavedCredentials)
-        #expect(harness.model.savedUsername() == "owner@example.se")
+        #expect(await harness.model.savedUsername() == "owner@example.se")
         // Only the token is kept, and only in the Keychain.
         let saved = try #require(try harness.scoped.keychain.readChargerCredentials(vendor: HouseMeterStore.vendor))
         #expect(!saved.contains("p+ss word&1"))

@@ -65,7 +65,7 @@ struct EaseeScheduleRow: View {
 }
 
 @MainActor
-private struct EaseeScheduleSheet: View {
+struct EaseeScheduleSheet: View {
     @ObservedObject var model: HomeChargingModel
     let current: EaseeNightSchedule?
     @Environment(\.dismiss) private var dismiss

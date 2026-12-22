@@ -24,47 +24,51 @@ extension HistoryDashboardView {
             let runs = Self.runIndex(plotted)
             VStack(alignment: .leading, spacing: 8) {
                 Text(L10n.text("Battery Level")).hisType(.subhead, weight: .medium).foregroundStyle(HisingenTheme.ink)
-                HistoryScrubChart(items: plotted, date: { $0.timestamp },
-                                  callout: { "\(Format.dateTimeFormatter.string(from: $0.timestamp)) · \(Format.percent($0.value ?? 0))" }) {
-                    ForEach(Self.pluggedStretches(plotted), id: \.0) { stretch in
-                        RectangleMark(xStart: .value(L10n.text("Time"), stretch.0), xEnd: .value(L10n.text("Time"), stretch.1),
-                                      yStart: .value(L10n.text("Charge level"), 0.0), yEnd: .value(L10n.text("Charge level"), 100.0))
-                            .foregroundStyle(HisingenTheme.inkMuted.opacity(0.14))
+                ChartSwitcher(.batteryLevel) {
+                    HistoryScrubChart(items: plotted, date: { $0.timestamp },
+                                      callout: { "\(Format.dateTimeFormatter.string(from: $0.timestamp)) · \(Format.percent($0.value ?? 0))" }) {
+                        ForEach(Self.pluggedStretches(plotted), id: \.0) { stretch in
+                            RectangleMark(xStart: .value(L10n.text("Time"), stretch.0), xEnd: .value(L10n.text("Time"), stretch.1),
+                                          yStart: .value(L10n.text("Charge level"), 0.0), yEnd: .value(L10n.text("Charge level"), 100.0))
+                                .foregroundStyle(HisingenTheme.inkMuted.opacity(0.14))
+                        }
+                        ForEach(plotted) { record in
+                            LineMark(x: .value(L10n.text("Time"), record.timestamp),
+                                     y: .value(L10n.text("Charge level"), record.value ?? 0),
+                                     series: .value(L10n.text("Segment"), runs[record.id] ?? 0))
+                                .foregroundStyle(HistoryChartColor.chargeLevel)
+                                .lineStyle(StrokeStyle(lineWidth: 1.4))
+                                .interpolationMethod(.stepEnd)
+                        }
+                        ForEach(updates) { update in
+                            RuleMark(x: .value(L10n.text("Time"), update.date))
+                                .foregroundStyle(HisingenTheme.inkMuted)
+                                .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                                .annotation(position: .top, alignment: .leading, spacing: 1) {
+                                    Text(update.version).hisType(.micro).foregroundStyle(HisingenTheme.inkMuted)
+                                }
+                        }
                     }
-                    ForEach(plotted) { record in
-                        LineMark(x: .value(L10n.text("Time"), record.timestamp),
-                                 y: .value(L10n.text("Charge level"), record.value ?? 0),
-                                 series: .value(L10n.text("Segment"), runs[record.id] ?? 0))
-                            .foregroundStyle(HistoryChartColor.chargeLevel)
-                            .lineStyle(StrokeStyle(lineWidth: 1.4))
-                            .interpolationMethod(.stepEnd)
+                    .chartYScale(domain: 0...100)
+                    .historyTimeAxis(domain: first...max(last, first.addingTimeInterval(60)))
+                    .historyYAxis("%", values: .stride(by: 25.0))
+                    .frame(height: chartHeight)
+                    .accessibilityLabel(L10n.text("Battery Level"))
+                    .accessibilityValue(chartAccessibilityValue(points: plotted.compactMap(\.value)))
+                    .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
+                        title: L10n.text("Battery Level"), yLabel: "%",
+                        points: plotted.compactMap { record in record.value.map { (record.timestamp, $0) } },
+                        valueFormat: { String(format: "%.0f", locale: L10n.displayLocale, $0) }))
+                    .hisAnimation(Motion.progress, value: periodDataKey)
+                    HStack(spacing: 10) {
+                        HistoryChartLegendItem(color: HisingenTheme.inkMuted.opacity(0.35), label: L10n.text("Plugged in"), band: true)
+                        if !updates.isEmpty {
+                            HistoryChartLegendItem(color: HisingenTheme.inkMuted, label: L10n.text("Software"), dashed: true)
+                        }
+                        Spacer()
                     }
-                    ForEach(updates) { update in
-                        RuleMark(x: .value(L10n.text("Time"), update.date))
-                            .foregroundStyle(HisingenTheme.inkMuted)
-                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                            .annotation(position: .top, alignment: .leading, spacing: 1) {
-                                Text(update.version).hisType(.micro).foregroundStyle(HisingenTheme.inkMuted)
-                            }
-                    }
-                }
-                .chartYScale(domain: 0...100)
-                .historyTimeAxis(domain: first...max(last, first.addingTimeInterval(60)))
-                .historyYAxis("%", values: .stride(by: 25.0))
-                .frame(height: chartHeight)
-                .accessibilityLabel(L10n.text("Battery Level"))
-                .accessibilityValue(chartAccessibilityValue(points: plotted.compactMap(\.value)))
-                .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
-                    title: L10n.text("Battery Level"), yLabel: "%",
-                    points: plotted.compactMap { record in record.value.map { (record.timestamp, $0) } },
-                    valueFormat: { String(format: "%.0f", locale: L10n.displayLocale, $0) }))
-                .hisAnimation(Motion.progress, value: periodDataKey)
-                HStack(spacing: 10) {
-                    HistoryChartLegendItem(color: HisingenTheme.inkMuted.opacity(0.35), label: L10n.text("Plugged in"), band: true)
-                    if !updates.isEmpty {
-                        HistoryChartLegendItem(color: HisingenTheme.inkMuted, label: L10n.text("Software"), dashed: true)
-                    }
-                    Spacer()
+                } alternative: { view in
+                    batteryLevelAlternative(view, levels: levels)
                 }
                 if let perDay = drain.percentPerDay {
                     curveStat(L10n.text("Lost While Parked"), Format.percent(perDay, decimals: 1) + "/" + L10n.text("day"))
@@ -110,25 +114,29 @@ extension HistoryDashboardView {
         if days.count >= 2 {
             VStack(alignment: .leading, spacing: 6) {
                 Text(L10n.text("Recording Coverage")).hisType(.subhead, weight: .medium).foregroundStyle(HisingenTheme.ink)
-                Chart(days) { day in
-                    BarMark(x: .value(L10n.text("Date"), day.day, unit: .day),
-                            y: .value(L10n.text("Hour"), day.hours))
-                        .foregroundStyle(HisingenTheme.chartInfo)
+                ChartSwitcher(.coverage) {
+                    Chart(days) { day in
+                        BarMark(x: .value(L10n.text("Date"), day.day, unit: .day),
+                                y: .value(L10n.text("Hour"), day.hours))
+                            .foregroundStyle(HisingenTheme.chartInfo)
+                    }
+                    .chartYScale(domain: 0...24)
+                    .historyTimeAxis(spanning: days.map(\.day))
+                    .historyYAxis("h", values: .stride(by: 12.0))
+                    .frame(height: chartHeight * 0.5)
+                    .accessibilityLabel(L10n.text("Recording Coverage"))
+                    .accessibilityValue(chartAccessibilityValue(points: days.map { Double($0.hours) }))
+                    .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
+                        title: L10n.text("Recording Coverage"), yLabel: "h",
+                        points: days.map { ($0.day, Double($0.hours)) },
+                        valueFormat: { String(format: "%.0f", locale: L10n.displayLocale, $0) }))
+                    Text(L10n.text("Hours per day with a reading. A short day means Hisingen was not running, not that the car did nothing."))
+                        .hisType(.micro).foregroundStyle(.secondary)
+                        .hisCaptionLeading()
+                        .fixedSize(horizontal: false, vertical: true)
+                } alternative: { _ in
+                    recordedHoursView
                 }
-                .chartYScale(domain: 0...24)
-                .historyTimeAxis(spanning: days.map(\.day))
-                .historyYAxis("h", values: .stride(by: 12.0))
-                .frame(height: chartHeight * 0.5)
-                .accessibilityLabel(L10n.text("Recording Coverage"))
-                .accessibilityValue(chartAccessibilityValue(points: days.map { Double($0.hours) }))
-                .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
-                    title: L10n.text("Recording Coverage"), yLabel: "h",
-                    points: days.map { ($0.day, Double($0.hours)) },
-                    valueFormat: { String(format: "%.0f", locale: L10n.displayLocale, $0) }))
-                Text(L10n.text("Hours per day with a reading. A short day means Hisingen was not running, not that the car did nothing."))
-                    .hisType(.micro).foregroundStyle(.secondary)
-                    .hisCaptionLeading()
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -160,31 +168,35 @@ extension HistoryDashboardView {
             ]
             VStack(alignment: .leading, spacing: 6) {
                 Text(L10n.text("Energy Use by Month")).hisType(.subhead, weight: .medium).foregroundStyle(HisingenTheme.ink)
-                Chart {
-                    ForEach(months) { month in
-                        ForEach(parts, id: \.kind) { part in
-                            BarMark(x: .value(L10n.text("Month"), month.month, unit: .month),
-                                    y: .value(L10n.text("Energy"), part.value(month) / 1_000))
-                                .foregroundStyle(by: .value(L10n.text("Series"), part.kind))
+                ChartSwitcher(.energyUse) {
+                    Chart {
+                        ForEach(months) { month in
+                            ForEach(parts, id: \.kind) { part in
+                                BarMark(x: .value(L10n.text("Month"), month.month, unit: .month),
+                                        y: .value(L10n.text("Energy"), part.value(month) / 1_000))
+                                    .foregroundStyle(by: .value(L10n.text("Series"), part.kind))
+                            }
                         }
                     }
-                }
-                .chartForegroundStyleScale(domain: parts.map(\.kind), range: parts.map(\.color))
-                .chartLegend(.hidden)
-                .historyTimeAxis(spanning: months.map(\.month), monthly: true)
-                .historyYAxis("kWh")
-                .frame(height: chartHeight * 0.8)
-                .accessibilityLabel(L10n.text("Energy Use by Month"))
-                .accessibilityValue(chartAccessibilityValue(points: months.map { $0.total / 1_000 }))
-                .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
-                    title: L10n.text("Energy Use by Month"), yLabel: "kWh",
-                    points: months.map { ($0.month, $0.total / 1_000) },
-                    valueFormat: { String(format: "%.0f", locale: L10n.displayLocale, $0) }))
-                HStack(spacing: 10) {
-                    ForEach(parts, id: \.kind) { part in
-                        HistoryChartLegendItem(color: part.color, label: part.kind, band: true)
+                    .chartForegroundStyleScale(domain: parts.map(\.kind), range: parts.map(\.color))
+                    .chartLegend(.hidden)
+                    .historyTimeAxis(spanning: months.map(\.month), monthly: true)
+                    .historyYAxis("kWh")
+                    .frame(height: chartHeight * 0.8)
+                    .accessibilityLabel(L10n.text("Energy Use by Month"))
+                    .accessibilityValue(chartAccessibilityValue(points: months.map { $0.total / 1_000 }))
+                    .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
+                        title: L10n.text("Energy Use by Month"), yLabel: "kWh",
+                        points: months.map { ($0.month, $0.total / 1_000) },
+                        valueFormat: { String(format: "%.0f", locale: L10n.displayLocale, $0) }))
+                    HStack(spacing: 10) {
+                        ForEach(parts, id: \.kind) { part in
+                            HistoryChartLegendItem(color: part.color, label: part.kind, band: true)
+                        }
+                        Spacer()
                     }
-                    Spacer()
+                } alternative: { view in
+                    energyUseAlternative(view, months: months, parts: parts)
                 }
             }
         }
@@ -203,41 +215,45 @@ extension HistoryDashboardView {
             let hi = points.map(\.temperature).max() ?? 1
             VStack(alignment: .leading, spacing: 6) {
                 Text(L10n.text("Consumption vs Temperature")).hisType(.subhead, weight: .medium).foregroundStyle(HisingenTheme.ink)
-                Chart {
-                    ForEach(Array(points.enumerated()), id: \.offset) { _, point in
-                        PointMark(x: .value(L10n.text("Temperature"), tempUnit.convert(celsius: point.temperature)),
-                                  y: .value(L10n.text("Consumption"), unit.plotValue(kwhPer100Km: point.consumption)))
-                            .symbolSize(18)
-                            .foregroundStyle(HisingenTheme.chartInfo.opacity(0.6))
-                    }
-                    if let fit {
-                        ForEach([lo, hi], id: \.self) { celsius in
-                            LineMark(x: .value(L10n.text("Temperature"), tempUnit.convert(celsius: celsius)),
-                                     y: .value(L10n.text("Consumption"),
-                                               unit.plotValue(kwhPer100Km: max(0.1, fit.intercept + fit.slope * celsius))),
-                                     series: .value(L10n.text("Series"), "fit"))
-                                .foregroundStyle(HisingenTheme.chartAttention)
-                                .lineStyle(StrokeStyle(lineWidth: 1.6))
+                ChartSwitcher(.temperature) {
+                    Chart {
+                        ForEach(Array(points.enumerated()), id: \.offset) { _, point in
+                            PointMark(x: .value(L10n.text("Temperature"), tempUnit.convert(celsius: point.temperature)),
+                                      y: .value(L10n.text("Consumption"), unit.plotValue(kwhPer100Km: point.consumption)))
+                                .symbolSize(18)
+                                .foregroundStyle(HisingenTheme.chartInfo.opacity(0.6))
+                        }
+                        if let fit {
+                            ForEach([lo, hi], id: \.self) { celsius in
+                                LineMark(x: .value(L10n.text("Temperature"), tempUnit.convert(celsius: celsius)),
+                                         y: .value(L10n.text("Consumption"),
+                                                   unit.plotValue(kwhPer100Km: max(0.1, fit.intercept + fit.slope * celsius))),
+                                         series: .value(L10n.text("Series"), "fit"))
+                                    .foregroundStyle(HisingenTheme.chartAttention)
+                                    .lineStyle(StrokeStyle(lineWidth: 1.6))
+                            }
                         }
                     }
+                    .historyYAxis(unit.title)
+                    .chartXAxisLabel(tempUnit.suffix)
+                    .frame(height: chartHeight)
+                    .accessibilityLabel(L10n.text("Consumption vs Temperature"))
+                    .accessibilityValue(chartAccessibilityValue(points: points.map { unit.plotValue(kwhPer100Km: $0.consumption) }))
+                    .accessibilityChartDescriptor(NumericSeriesAXDescriptor(
+                        title: L10n.text("Consumption vs Temperature"),
+                        xLabel: tempUnit.suffix,
+                        yLabel: unit.title,
+                        series: [.init(
+                            name: L10n.text("Consumption"),
+                            points: points.map {
+                                (tempUnit.convert(celsius: $0.temperature),
+                                 unit.plotValue(kwhPer100Km: $0.consumption))
+                            }
+                        )]
+                    ))
+                } alternative: { view in
+                    temperatureAlternative(view, points: points)
                 }
-                .historyYAxis(unit.title)
-                .chartXAxisLabel(tempUnit.suffix)
-                .frame(height: chartHeight)
-                .accessibilityLabel(L10n.text("Consumption vs Temperature"))
-                .accessibilityValue(chartAccessibilityValue(points: points.map { unit.plotValue(kwhPer100Km: $0.consumption) }))
-                .accessibilityChartDescriptor(NumericSeriesAXDescriptor(
-                    title: L10n.text("Consumption vs Temperature"),
-                    xLabel: tempUnit.suffix,
-                    yLabel: unit.title,
-                    series: [.init(
-                        name: L10n.text("Consumption"),
-                        points: points.map {
-                            (tempUnit.convert(celsius: $0.temperature),
-                             unit.plotValue(kwhPer100Km: $0.consumption))
-                        }
-                    )]
-                ))
             }
         }
         let months = HistoryInsights.monthlyNormalisedConsumption(from: trips)
@@ -245,43 +261,47 @@ extension HistoryDashboardView {
             let reference = Format.temperature(celsius: 15, unit: tempUnit)
             let normalisedName = L10n.format("Normalised to %@", reference)
             VStack(alignment: .leading, spacing: 6) {
-                Chart {
-                    ForEach(months) { month in
-                        LineMark(x: .value(L10n.text("Month"), month.month, unit: .month),
-                                 y: .value(L10n.text("Consumption"), unit.plotValue(kwhPer100Km: month.raw)),
-                                 series: .value(L10n.text("Series"), "raw"))
-                            .foregroundStyle(HisingenTheme.inkMuted)
-                            .lineStyle(StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
-                        LineMark(x: .value(L10n.text("Month"), month.month, unit: .month),
-                                 y: .value(L10n.text("Consumption"), unit.plotValue(kwhPer100Km: month.normalised)),
-                                 series: .value(L10n.text("Series"), "normalised"))
-                            .foregroundStyle(HisingenTheme.chartInfo)
-                            .lineStyle(StrokeStyle(lineWidth: 1.8))
-                        PointMark(x: .value(L10n.text("Month"), month.month, unit: .month),
-                                  y: .value(L10n.text("Consumption"), unit.plotValue(kwhPer100Km: month.normalised)))
-                            .symbolSize(14)
-                            .foregroundStyle(HisingenTheme.chartInfo)
+                ChartSwitcher(.adjustedConsumption) {
+                    Chart {
+                        ForEach(months) { month in
+                            LineMark(x: .value(L10n.text("Month"), month.month, unit: .month),
+                                     y: .value(L10n.text("Consumption"), unit.plotValue(kwhPer100Km: month.raw)),
+                                     series: .value(L10n.text("Series"), "raw"))
+                                .foregroundStyle(HisingenTheme.inkMuted)
+                                .lineStyle(StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
+                            LineMark(x: .value(L10n.text("Month"), month.month, unit: .month),
+                                     y: .value(L10n.text("Consumption"), unit.plotValue(kwhPer100Km: month.normalised)),
+                                     series: .value(L10n.text("Series"), "normalised"))
+                                .foregroundStyle(HisingenTheme.chartInfo)
+                                .lineStyle(StrokeStyle(lineWidth: 1.8))
+                            PointMark(x: .value(L10n.text("Month"), month.month, unit: .month),
+                                      y: .value(L10n.text("Consumption"), unit.plotValue(kwhPer100Km: month.normalised)))
+                                .symbolSize(14)
+                                .foregroundStyle(HisingenTheme.chartInfo)
+                        }
                     }
-                }
-                .historyTimeAxis(spanning: months.map(\.month), monthly: true)
-                .historyYAxis(unit.title)
-                .frame(height: chartHeight * 0.7)
-                .accessibilityLabel(normalisedName)
-                .accessibilityValue(chartAccessibilityValue(points: months.map { unit.plotValue(kwhPer100Km: $0.normalised) }))
-                .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
-                    title: normalisedName,
-                    yLabel: unit.title,
-                    series: [
-                        .init(name: L10n.text("Average consumption"),
-                              points: months.map { ($0.month, unit.plotValue(kwhPer100Km: $0.raw)) }),
-                        .init(name: normalisedName,
-                              points: months.map { ($0.month, unit.plotValue(kwhPer100Km: $0.normalised)) })
-                    ]
-                ))
-                HStack(spacing: 10) {
-                    HistoryChartLegendItem(color: HisingenTheme.inkMuted, label: L10n.text("Average consumption"), dashed: true)
-                    HistoryChartLegendItem(color: HisingenTheme.chartInfo, label: normalisedName)
-                    Spacer()
+                    .historyTimeAxis(spanning: months.map(\.month), monthly: true)
+                    .historyYAxis(unit.title)
+                    .frame(height: chartHeight * 0.7)
+                    .accessibilityLabel(normalisedName)
+                    .accessibilityValue(chartAccessibilityValue(points: months.map { unit.plotValue(kwhPer100Km: $0.normalised) }))
+                    .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
+                        title: normalisedName,
+                        yLabel: unit.title,
+                        series: [
+                            .init(name: L10n.text("Average consumption"),
+                                  points: months.map { ($0.month, unit.plotValue(kwhPer100Km: $0.raw)) }),
+                            .init(name: normalisedName,
+                                  points: months.map { ($0.month, unit.plotValue(kwhPer100Km: $0.normalised)) })
+                        ]
+                    ))
+                    HStack(spacing: 10) {
+                        HistoryChartLegendItem(color: HisingenTheme.inkMuted, label: L10n.text("Average consumption"), dashed: true)
+                        HistoryChartLegendItem(color: HisingenTheme.chartInfo, label: normalisedName)
+                        Spacer()
+                    }
+                } alternative: { view in
+                    adjustedConsumptionAlternative(view, months: months)
                 }
             }
         }

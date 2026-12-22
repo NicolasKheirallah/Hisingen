@@ -14,6 +14,8 @@ extension PreferencesStore {
     /// Keychain material, and session/cache state. The exported property list is suitable
     /// for moving presentation and alert preferences between Macs without leaking identity.
     private static func isTransferableSettingsKey(_ key: String) -> Bool {
+        // Checked first: "driving" contains "vin", which the identity filter below rejects.
+        if LogChart.storageKeys.contains(key) { return true }
         let folded = key.lowercased()
         let forbiddenFragments = ["email", "password", "secret", "api_key", "session", "token", "vin", "nickname"]
         guard !forbiddenFragments.contains(where: folded.contains) else { return false }
@@ -24,7 +26,7 @@ extension PreferencesStore {
             "custom_panel_height", "wide_card_layout", "panel_close_behavior",
             "car_render_angle", "vehicle_model_badge_position", "registration_badge_position",
             "now_readings_position", "now_first_reading", "now_quick_controls", "compact_now_summary", "now_limit_step", "custom_themes_v1",
-            "vehicle_label_format", "distance_unit", "temperature_unit", "pressure_unit",
+            "charge_level_chart", "vehicle_label_format", "distance_unit", "temperature_unit", "pressure_unit",
             "fuel_volume_unit", "fuel_economy_unit", "energy_consumption_unit",
             "history_sample_retention_days", "interface_language", AppTimeFormat.storageKey, "tint_menu_bar_icon",
             "launch_at_login", "his_appearanceMode", "app_theme", "enabled_features_v2",

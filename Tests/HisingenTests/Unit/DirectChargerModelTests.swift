@@ -270,7 +270,7 @@ struct DirectChargerModelTests {
         let harness = try DirectHarness()
         await harness.connect()
         #expect(try harness.savedLogin() == .session(VendorSession(username: "owner@example.se", token: "RT")))
-        #expect(harness.model.savedUsername(for: .easee) == "owner@example.se")
+        #expect(await harness.model.savedUsername(for: .easee) == "owner@example.se")
 
         // A later start refreshes, stores the rotated token, and never signs in again.
         _ = try await harness.model.resumeDirect(.easee)

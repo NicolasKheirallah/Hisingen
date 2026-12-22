@@ -33,6 +33,9 @@ final class StatusItemController: NSObject {
         self?.applyPopoverRefresh()
     }
     private var panelModel: PanelModel?
+    /// The detached window's own model. It lives exactly as long as that window, whatever the
+    /// popover does.
+    private var detachedPanelModel: PanelModel?
     private let database: VehicleDatabase
     private let history: HistoryWorkspace
     let accountConnection: AccountConnectionModel
@@ -87,7 +90,9 @@ final class StatusItemController: NSObject {
 
     private var globalKeyMonitor: Any?
     private var localKeyMonitor: Any?
-    private lazy var detachedWindowController = DetachedDashboardWindowController()
+    private lazy var detachedWindowController = DetachedDashboardWindowController { [weak self] in
+        self?.detachedPanelModel = nil
+    }
     /// Ambient animation for the menu-bar glyph (charging breath, remote-op
     /// shimmer, completion settle). Lazily built so `statusItem.button` exists.
     private lazy var iconAnimator = MenuBarIconAnimator(button: statusItem.button)
@@ -246,14 +251,14 @@ final class StatusItemController: NSObject {
     func openDetachedWindow(initialTab: TabRef? = nil) {
         if let initialTab { selectedTab = initialTab }
         if popover.isShown { popover.performClose(nil) }
-        let model = panelModel ?? PanelModel(
+        let model = detachedPanelModel ?? PanelModel(
             display: currentPanelDisplay(), actions: makePanelActions(),
             history: history, accountConnection: accountConnection,
             reverseGeocoder: reverseGeocoder, imageCache: imageCache,
             fleetStore: fleetStore
         )
         model.update(currentPanelDisplay())
-        panelModel = model
+        detachedPanelModel = model
         let root = AnyView(PopoverRootView(model: model) { [weak self] panel in
             self?.makeRootView(panel: panel) ?? AnyView(EmptyView())
         })
@@ -338,9 +343,7 @@ final class StatusItemController: NSObject {
         if selectedTab == .settings {
             selectedTab = .vehicle
         }
-        if popover.isShown {
-            refreshPopoverIfNeeded()
-        }
+        refreshPopoverIfNeeded()
     }
 
     /// Shows the one-time setup pass instead of the dashboard: an interactive sign-in that ends
@@ -364,9 +367,7 @@ final class StatusItemController: NSObject {
     func completeSetupPass() {
         preferences.hasCompletedSetupPass = true
         setupMode = false
-        if popover.isShown {
-            refreshPopoverIfNeeded()
-        }
+        refreshPopoverIfNeeded()
     }
 
     func updateNotificationPermission(_ permission: NotificationPermission) {
@@ -725,8 +726,9 @@ final class StatusItemController: NSObject {
         return faded
     }
 
+    /// Refreshes whichever of the popover and the detached window is open.
     func refreshPopoverIfNeeded() {
-        guard popover.isShown else { return }
+        guard popover.isShown || detachedPanelModel != nil else { return }
         popoverRefreshCoalescer.schedule()
     }
 
@@ -785,8 +787,13 @@ final class StatusItemController: NSObject {
     }
 
     private func applyPopoverRefresh() {
+        let display = currentPanelDisplay()
+        if let detachedPanelModel {
+            detachedPanelModel.update(display)
+            detachedWindowController.updateAppearance(preferences.appearanceMode.nsAppearance)
+        }
         guard popover.isShown, let hosting = popover.contentViewController as? NSHostingController<AnyView> else { return }
-        panelModel?.update(currentPanelDisplay())
+        panelModel?.update(display)
          popover.appearance = preferences.appearanceMode.nsAppearance
         // Live-apply the close behavior so switching modes in Settings takes effect on
         // the open panel without closing it first.

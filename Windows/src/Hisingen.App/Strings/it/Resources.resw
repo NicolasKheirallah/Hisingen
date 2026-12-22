@@ -1684,7 +1684,7 @@
     <value>{0} h {1} min</value>
   </data>
   <data name="NowPlannerChargeHours" xml:space="preserve">
-    <value>{0} h</value>
+    <value>{0} ore</value>
   </data>
   <data name="NowPlannerChargeMinutes" xml:space="preserve">
     <value>{0} min</value>
@@ -6763,7 +6763,7 @@
     <value>View as text</value>
   </data>
   <data name="LogCheapestBand" xml:space="preserve">
-    <value>Cheapest hours</value>
+    <value>Ore più economiche</value>
   </data>
   <data name="LogComparisonLabel.Text" xml:space="preserve">
     <value>{0} · {1} {2}</value>

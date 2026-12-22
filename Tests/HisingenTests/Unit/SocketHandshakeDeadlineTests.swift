@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import Testing
 @testable import Hisingen
 @testable import HisingenDomain
@@ -66,5 +67,98 @@ struct SocketHandshakeDeadlineTests {
         } catch {
             Issue.record("unexpected error type: \(error)")
         }
+    }
+
+    /// The scripted connections above answer cancellation because `Task.sleep` does.
+    /// `URLSessionWebSocketTask` does not, so the real connections need a server that goes quiet.
+    @Test(.timeLimit(.minutes(1)))
+    func theRealConnectionsTimeOutAgainstAServerThatNeverSpeaks() async throws {
+        let server = try SilentWebSocketServer()
+        defer { server.stop() }
+        let port = try await server.start()
+
+        await #expect(throws: HomeAssistantError.self) {
+            _ = try await HomeAssistantSocket.open(
+                baseURL: URL(string: "http://127.0.0.1:\(port)")!, token: "t",
+                handshakeTimeout: .milliseconds(500))
+        }
+        await #expect(throws: DirectChargerError.self) {
+            _ = try await TibberLiveSocket.open(
+                url: URL(string: "ws://127.0.0.1:\(port)")!, token: "t", homeID: "home-1",
+                handshakeTimeout: .milliseconds(500))
+        }
+        #expect(server.upgrades == 2, "both clients must get past the upgrade for this to test the wait")
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func theDeadlineCoversAServerThatNeverUpgrades() async throws {
+        let server = try SilentWebSocketServer(upgrading: false)
+        defer { server.stop() }
+        let port = try await server.start()
+        let started = ContinuousClock.now
+        await #expect(throws: DirectChargerError.self) {
+            _ = try await TibberLiveSocket.open(
+                url: URL(string: "ws://127.0.0.1:\(port)")!, token: "t", homeID: "home-1",
+                handshakeTimeout: .milliseconds(500))
+        }
+        await #expect(throws: HomeAssistantError.self) {
+            _ = try await HomeAssistantSocket.open(
+                baseURL: URL(string: "http://127.0.0.1:\(port)")!, token: "t",
+                handshakeTimeout: .milliseconds(500))
+        }
+        // The request timeout is 20 seconds; the deadline has to act first.
+        #expect(ContinuousClock.now - started < .seconds(10))
+    }
+}
+
+/// Completes the WebSocket upgrade and then says nothing. With `upgrading` off, it accepts the TCP
+/// connection and never answers the upgrade request.
+private final class SilentWebSocketServer: @unchecked Sendable {
+    private let listener: NWListener
+    private let queue = DispatchQueue(label: "silent-websocket-server")
+    private var connections: [NWConnection] = []
+    private final class Counter: @unchecked Sendable { var value = 0 }
+    private let counter = Counter()
+
+    var upgrades: Int { queue.sync { counter.value } }
+
+    init(upgrading: Bool = true) throws {
+        let options = NWProtocolWebSocket.Options()
+        // The listener copies the options, so the handler has to be in place first.
+        options.setClientRequestHandler(queue) { [counter] subprotocols, _ in
+            counter.value += 1
+            return NWProtocolWebSocket.Response(status: .accept, subprotocol: subprotocols.first)
+        }
+        let parameters = NWParameters.tcp
+        parameters.requiredInterfaceType = .loopback
+        if upgrading { parameters.defaultProtocolStack.applicationProtocols.insert(options, at: 0) }
+        listener = try NWListener(using: parameters)
+    }
+
+    func start() async throws -> UInt16 {
+        listener.newConnectionHandler = { [weak self] connection in
+            guard let self else { return }
+            connections.append(connection)
+            connection.start(queue: queue)
+        }
+        return try await withCheckedThrowingContinuation { continuation in
+            listener.stateUpdateHandler = { [listener] state in
+                switch state {
+                case .ready:
+                    listener.stateUpdateHandler = nil
+                    continuation.resume(returning: listener.port?.rawValue ?? 0)
+                case .failed(let error):
+                    listener.stateUpdateHandler = nil
+                    continuation.resume(throwing: error)
+                default: break
+                }
+            }
+            listener.start(queue: queue)
+        }
+    }
+
+    func stop() {
+        queue.sync { connections.forEach { $0.cancel() } }
+        listener.cancel()
     }
 }

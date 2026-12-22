@@ -9,6 +9,7 @@ import SwiftUI
 final class DetachedDashboardWindowController: NSObject, NSWindowDelegate {
     private var window: NSWindow?
     private let onClose: () -> Void
+    private static let frameName = "HisingenDetachedDashboardWindow"
 
     var isVisible: Bool { window?.isVisible == true }
 
@@ -40,11 +41,13 @@ final class DetachedDashboardWindowController: NSObject, NSWindowDelegate {
         newWindow.minSize = NSSize(width: 420, height: 580)
         newWindow.isReleasedWhenClosed = false
         newWindow.appearance = appearance
-        newWindow.setFrameAutosaveName("HisingenDetachedDashboardWindow")
-        if newWindow.frame.origin == .zero {
+        // Setting the content resizes the window, so the saved frame is applied after it.
+        newWindow.contentViewController = NSHostingController(rootView: rootView)
+        if !newWindow.setFrameUsingName(Self.frameName) {
+            newWindow.setContentSize(NSSize(width: 560, height: 780))
             newWindow.center()
         }
-        newWindow.contentViewController = NSHostingController(rootView: rootView)
+        newWindow.setFrameAutosaveName(Self.frameName)
         newWindow.delegate = self
         self.window = newWindow
         newWindow.makeKeyAndOrderFront(nil)
@@ -59,7 +62,18 @@ final class DetachedDashboardWindowController: NSObject, NSWindowDelegate {
         window?.close()
     }
 
+    /// A closed window that keeps its content keeps running it: SwiftUI cancels a view's tasks and
+    /// timers only when the view goes away. The next `show` builds a new window.
     func windowWillClose(_ notification: Notification) {
+        if let closing = window {
+            closing.saveFrame(usingName: Self.frameName)
+            closing.setFrameAutosaveName("")
+            closing.delegate = nil
+            closing.contentViewController = nil
+            window = nil
+            // AppKit is still inside `close()`, so the window has to outlive this callback.
+            DispatchQueue.main.async { withExtendedLifetime(closing) {} }
+        }
         onClose()
     }
 }

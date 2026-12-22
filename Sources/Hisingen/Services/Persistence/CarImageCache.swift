@@ -50,17 +50,6 @@ final class CarImageCache: @unchecked Sendable {
         DispatchQueue.global(qos: .utility).async { try? FileManager.default.removeItem(at: folder) }
     }()
 
-    func hasImage(for vin: String, angle: Int? = nil) -> Bool {
-        guard let cleanVIN = sanitizedVIN(vin) else { return false }
-        let key = angle.map { "\(cleanVIN)_angle\($0)" } ?? cleanVIN
-        lock.lock()
-        let inMemory = memoryCache[key] != nil
-        lock.unlock()
-        if inMemory { return true }
-        guard let parts = parseKey(key) else { return false }
-        return database.images.hasVehicleImage(for: parts.vin, angle: parts.angle)
-    }
-
     /// Everything the Car tab's hero draws from, read together so the view never queries the
     /// image tier from inside `body`.
     struct HeroArtwork: Sendable, Equatable {
@@ -90,19 +79,37 @@ final class CarImageCache: @unchecked Sendable {
         }.value
     }
 
-    /// The synchronous body of ``heroArtwork(for:)``, for callers already off the main thread
-    /// and for tests.
-    func loadHeroArtwork(for vin: String) -> HeroArtwork {
-        guard let cleanVIN = sanitizedVIN(vin) else { return HeroArtwork(vin: vin, isLoaded: true) }
+    /// The stored exterior angles for one vehicle, read off the main thread.
+    func exteriorAngles(for vin: String) async -> Set<Int> {
+        await Task.detached(priority: .userInitiated) { [self] in
+            sanitizedVIN(vin).map(storedExteriorAngles) ?? []
+        }.value
+    }
+
+    /// One render, read off the main thread: the requested angle, or the primary render without it.
+    func displayImage(for vin: String, angle: Int? = nil) async -> Data? {
+        await Task.detached(priority: .userInitiated) { [self] in
+            angle.flatMap { image(for: vin, angle: $0) } ?? image(for: vin)
+        }.value
+    }
+
+    private func storedExteriorAngles(for cleanVIN: String) -> Set<Int> {
         var angles = Set(database.images.vehicleImageAngles(for: cleanVIN))
         lock.lock()
+        defer { lock.unlock() }
         let prefix = "\(cleanVIN)_angle"
         for key in memoryCache.keys where key.hasPrefix(prefix) {
             if let angle = Int(key.dropFirst(prefix.count)), angle >= 0 { angles.insert(angle) }
         }
-        lock.unlock()
+        return angles
+    }
+
+    /// The synchronous body of ``heroArtwork(for:)``, for callers already off the main thread
+    /// and for tests.
+    func loadHeroArtwork(for vin: String) -> HeroArtwork {
+        guard let cleanVIN = sanitizedVIN(vin) else { return HeroArtwork(vin: vin, isLoaded: true) }
         var exterior: [Int: Data] = [:]
-        for angle in angles.sorted() {
+        for angle in storedExteriorAngles(for: cleanVIN).sorted() {
             if let data = image(for: cleanVIN, angle: angle) { exterior[angle] = data }
         }
         return HeroArtwork(

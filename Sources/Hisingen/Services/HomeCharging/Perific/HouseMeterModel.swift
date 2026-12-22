@@ -80,7 +80,7 @@ final class HouseMeterModel: ObservableObject {
 
     var isConnected: Bool { meter != nil }
     var hasSavedCredentials: Bool { store.hasCredentials }
-    func savedUsername() -> String? { ((try? store.login()) ?? nil)?.username }
+    func savedUsername() async -> String? { await store.savedUsername() }
 
     /// What the card and the settings readout show right now.
     func presentation(carKw: Double?) -> HouseMeterPresentation {

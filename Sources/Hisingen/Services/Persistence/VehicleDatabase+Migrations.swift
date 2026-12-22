@@ -261,6 +261,7 @@ extension VehicleDatabase {
                             reference_kpa REAL
                         );
                         CREATE INDEX IF NOT EXISTS idx_tyre_pressure_vin ON tyre_pressure_history(vin, position, timestamp DESC);
+                        CREATE INDEX IF NOT EXISTS idx_tyre_pressure_vin_time ON tyre_pressure_history(vin, timestamp DESC);
                         CREATE TABLE IF NOT EXISTS vehicle_warning_events (
                             id INTEGER PRIMARY KEY AUTOINCREMENT,
                             vin TEXT NOT NULL,

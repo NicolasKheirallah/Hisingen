@@ -89,52 +89,60 @@ extension HistoryDashboardView {
                     .accessibilityLabel(L10n.text("Fuel consumption trend chart"))
                     .accessibilityValue(chartAccessibilityValue(points: [fuelUnit.plotValue(lPer100Km: only.litersPer100Km)]))
                 } else if points.count >= 2 {
-                    HistoryScrubChart(items: points, date: { $0.date },
-                                      callout: { "\(Format.dateFormatter.string(from: $0.date)) · \(Format.fuelEconomy(lPer100Km: $0.litersPer100Km, unit: fuelUnit))" }) {
-                        ForEach(points) { point in
-                            LineMark(
-                                x: .value(L10n.text("Date"), point.date),
-                                y: .value(L10n.text("Economy"), fuelUnit.plotValue(lPer100Km: point.litersPer100Km))
-                            )
-                            .foregroundStyle(HisingenTheme.chartAttention)
-                            .lineStyle(StrokeStyle(lineWidth: 1.5))
-                            .interpolationMethod(.linear)
-                            PointMark(
-                                x: .value(L10n.text("Date"), point.date),
-                                y: .value(L10n.text("Economy"), fuelUnit.plotValue(lPer100Km: point.litersPer100Km))
-                            )
-                            .symbolSize(14)
-                            .foregroundStyle(HisingenTheme.chartAttention)
+                    ChartSwitcher(.fuelEconomy) {
+                        HistoryScrubChart(items: points, date: { $0.date },
+                                          callout: { "\(Format.dateFormatter.string(from: $0.date)) · \(Format.fuelEconomy(lPer100Km: $0.litersPer100Km, unit: fuelUnit))" }) {
+                            ForEach(points) { point in
+                                LineMark(
+                                    x: .value(L10n.text("Date"), point.date),
+                                    y: .value(L10n.text("Economy"), fuelUnit.plotValue(lPer100Km: point.litersPer100Km))
+                                )
+                                .foregroundStyle(HisingenTheme.chartAttention)
+                                .lineStyle(StrokeStyle(lineWidth: 1.5))
+                                .interpolationMethod(.linear)
+                                PointMark(
+                                    x: .value(L10n.text("Date"), point.date),
+                                    y: .value(L10n.text("Economy"), fuelUnit.plotValue(lPer100Km: point.litersPer100Km))
+                                )
+                                .symbolSize(14)
+                                .foregroundStyle(HisingenTheme.chartAttention)
+                            }
                         }
+                        .historyTimeAxis(spanning: points.map(\.date))
+                        .historyYAxis(fuelUnit.suffix)
+                        .frame(height: chartHeight * 0.8)
+                        .accessibilityLabel(L10n.text("Fuel economy between fill-ups chart"))
+                        .accessibilityValue(chartAccessibilityValue(points: points.map { fuelUnit.plotValue(lPer100Km: $0.litersPer100Km) }))
+                        .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
+                            title: L10n.text("Fuel Economy"), yLabel: fuelUnit.suffix,
+                            points: points.map { ($0.date, fuelUnit.plotValue(lPer100Km: $0.litersPer100Km)) }))
+                        .hisAnimation(Motion.progress, value: lifetimeDataKey)
+                    } alternative: { _ in
+                        fuelCostView(points)
                     }
-                    .historyTimeAxis(spanning: points.map(\.date))
-                    .historyYAxis(fuelUnit.suffix)
-                    .frame(height: chartHeight * 0.8)
-                    .accessibilityLabel(L10n.text("Fuel economy between fill-ups chart"))
-                    .accessibilityValue(chartAccessibilityValue(points: points.map { fuelUnit.plotValue(lPer100Km: $0.litersPer100Km) }))
-                    .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
-                        title: L10n.text("Fuel Economy"), yLabel: fuelUnit.suffix,
-                        points: points.map { ($0.date, fuelUnit.plotValue(lPer100Km: $0.litersPer100Km)) }))
-                    .hisAnimation(Motion.progress, value: lifetimeDataKey)
                 }
                 if priceSeries.count >= 3 {
-                    Chart(priceSeries) { entry in
-                        LineMark(
-                            x: .value(L10n.text("Date"), entry.date),
-                            y: .value(L10n.text("Price"), entry.pricePerLiter)
-                        )
-                        .foregroundStyle(HisingenTheme.chartInfo)
-                        .interpolationMethod(.monotone)
+                    ChartSwitcher(.fuelPrice) {
+                        Chart(priceSeries) { entry in
+                            LineMark(
+                                x: .value(L10n.text("Date"), entry.date),
+                                y: .value(L10n.text("Price"), entry.pricePerLiter)
+                            )
+                            .foregroundStyle(HisingenTheme.chartInfo)
+                            .interpolationMethod(.monotone)
+                        }
+                        .historyTimeAxis(spanning: priceSeries.map(\.date))
+                        .historyYAxis(L10n.format("%@/L", preferences.currencySymbol), values: .automatic(desiredCount: 2))
+                        .frame(height: chartHeight * 0.55)
+                        .accessibilityLabel(L10n.text("Fuel price per litre trend chart"))
+                        .accessibilityValue(chartAccessibilityValue(points: priceSeries.map { $0.pricePerLiter }))
+                        .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
+                            title: L10n.text("Price"), yLabel: preferences.currencySymbol,
+                            points: priceSeries.map { ($0.date, $0.pricePerLiter) }))
+                        .hisAnimation(Motion.progress, value: lifetimeDataKey)
+                    } alternative: { _ in
+                        fuelPriceAgainstAverageView(priceSeries)
                     }
-                    .historyTimeAxis(spanning: priceSeries.map(\.date))
-                    .historyYAxis(L10n.format("%@/L", preferences.currencySymbol))
-                    .frame(height: chartHeight * 0.55)
-                    .accessibilityLabel(L10n.text("Fuel price per litre trend chart"))
-                    .accessibilityValue(chartAccessibilityValue(points: priceSeries.map { $0.pricePerLiter }))
-                    .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
-                        title: L10n.text("Price"), yLabel: preferences.currencySymbol,
-                        points: priceSeries.map { ($0.date, $0.pricePerLiter) }))
-                    .hisAnimation(Motion.progress, value: lifetimeDataKey)
                 }
                 Text(L10n.text("Economy is measured tank-to-tank and needs an odometer reading on each fill-up."))
                     .hisType(.micro).foregroundStyle(.secondary)

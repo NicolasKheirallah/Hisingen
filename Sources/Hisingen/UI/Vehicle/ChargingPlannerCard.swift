@@ -130,6 +130,11 @@ struct ChargingPlannerCard: View {
         return .init(forecast: forecast, array: array)
     }
 
+    private var forecastPoints: [SolarForecastPoint] {
+        guard case .forecast(let forecast, _) = solarOutcome else { return [] }
+        return forecast.upcoming(after: Date())
+    }
+
     @ViewBuilder
     private func solarSection(plan: ChargingPlan?) -> some View {
         if case .forecast(let forecast, let place) = solarOutcome {
@@ -364,7 +369,7 @@ struct ChargingPlannerCard: View {
                     PriceCurveView(points: priceSeries, plan: plan, currencySymbol: resolvedCurrencySymbol,
                                    granularity: basis.granularity, caption: basis.chartCaption,
                                    expectedEnd: ElectricityPriceService.requiredCoverageEnd(after: Date(), calendar: calendar),
-                                   calendar: calendar)
+                                   solar: forecastPoints, calendar: calendar)
                     solarSection(plan: plan)
                     solarAdvice
                     if let gridCarbon {

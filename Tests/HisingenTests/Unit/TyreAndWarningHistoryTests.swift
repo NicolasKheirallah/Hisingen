@@ -278,7 +278,7 @@ struct TyreAndWarningHistoryTests {
         let fresh = try SQLiteDatabase.inMemory()
         _ = VehicleDatabase(database: fresh)
         let freshSchema = try schema(fresh)
-        #expect(freshSchema.count == 5)
+        #expect(freshSchema.count == 6)
 
         let migratedRaw = try SQLiteDatabase.inMemory()
         let migrated = VehicleDatabase(database: migratedRaw)

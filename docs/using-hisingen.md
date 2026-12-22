@@ -87,9 +87,66 @@ Charging sessions are recorded only when **Store charging history** is on under 
 
 Press ⌘F in **Log** to search trips, charging sessions, commands and changes in the current period. **Save** keeps a search for that car.
 
+### Charge level chart
+
+The chart at the top of **Log** shows where each charge started and ended. Choose how it is drawn in **Settings → Appearance → Panel → Charge level chart**:
+
+| Choice | Shows |
+| --- | --- |
+| **Automatic** | Daily range bars for periods up to 45 days, charging habits for longer ones |
+| **Daily range bars** | Each charge from start to end level, on the day it began |
+| **Battery timeline** | Charges as solid lines, with an estimated dashed line between them |
+| **One bar per charge** | The latest 60 charges, evenly spaced |
+| **Charging habits** | How many charges start and end in each fifth of the battery |
+
+Point at a bar or line to read its time and levels.
+
+### Chart views
+
+Most other charts have a menu above them that switches how the same data is drawn. Each chart remembers its own choice, and the choices are part of a settings export.
+
+| Chart | Views, with the first one shown unless you choose another |
+| --- | --- |
+| Driving patterns | Weekday by hour, trips by hour, weekdays and weekends |
+| Distance | Distance bars, calendar, running total against last month |
+| Consumption | Readings over time, range by week, distribution |
+| Consumption vs temperature | Average by temperature, every trip, range by temperature |
+| Monthly consumption, adjusted for weather | Monthly lines, actual and adjusted, extra use from weather |
+| Energy use by month | Stacked energy, share of each month, one chart per use |
+| Odometer | Readings over time, this year and last year |
+| Monthly distance | Month by month, same month last year |
+| Charging curve | Power and price, curves over time, power by charge level, energy and price |
+| Charging by month | Price per kWh, energy and cost, home and public |
+| Charging by location | Compare places, energy by place, cheapest place first, share of energy and cost |
+| Battery level | Daily low and high, readings over time, time in each range |
+| Battery health | Loss with distance, trend with spread, readings over time, health by distance |
+| Tyre pressure | Car from above, one chart per tyre, readings over time, latest and recommended |
+| Cabin air quality | Readings over time, day by day, share of readings |
+| Cabin temperature | Readings over time, time to reach the setpoint, daily low and high |
+| Recording coverage | Hours per day, hour by hour |
+| Fuel economy and fuel price | Readings over time, then cost per distance or price against your average |
+| Electricity price | Cheapest period, price bars, cheapest hours, price with sun and plan |
+| Signal strength | Readings over time, share at each strength |
+| House energy, in **Settings > Electricity** with Tibber connected | Against your usual use, then days, months and price levels |
+
+Some views open with a sentence that sums up the chart. It appears only when the readings support it:
+
+| Sentence | What it needs |
+| --- | --- |
+| Steady power, and where it slows | At least five power readings, most of them within a tenth of the typical power |
+| Cheapest 4 hours | At least eight hours of prices that differ. The four hours are in a row |
+| A low tyre | A low-pressure warning from the car, or a reading a tenth under the recommended pressure |
+| All tyres look normal | A recommended pressure and a reading close to it for all four tyres, and no warning from the car |
+| Battery loss per distance | Four estimates over 5,000 km. The dashed projection needs 10,000 km and is a straight line, not a promise |
+| House use against usual | Five finished days in the last week and seven before it |
+
+
+- The temperature charts need trips that carry their own consumption, which means trips you logged or imported. The car reports only a long-term average, so detected trips have none. The temperature comes from the detected trip the logged one was driven inside.
+- **Time to reach the setpoint** is measured while Hisingen is open. It keeps a cabin reading every few minutes until the cabin settles, and fills up from now on because older readings are an hour apart.
+
 ### Charging sessions
 
-Expand a session to see its details and curve. Use the slider or the arrow keys to read each sample. **Home and public charging** compares sessions in the current selection, and averages the price over energy with a known cost only. Amounts in different currencies are not added together.
+Expand a session to see its details and curve. Open **Details** under the curve for current, voltage and the slider. Use the slider or the arrow keys to read each sample. **Home and public charging** compares sessions in the current selection, and averages the price over energy with a known cost only. Amounts in different currencies are not added together.
 
 ### Period report
 
