@@ -23,13 +23,11 @@ extension SettingsHomeChargingCard {
             }
             if let directChargers { directPairingForm(directChargers) }
         }
-        .onAppear {
-            if account.isEmpty { account = model.savedUsername(for: source) ?? "" }
-        }
-        .onChange(of: source) { _, newValue in
-            account = model.savedUsername(for: newValue) ?? ""
+        .onChange(of: source) { _, _ in
+            account = ""
             password = ""
         }
+        .task(id: source) { await fillSavedAccount(for: source) }
         .task(id: source) { await resumeSavedLogin() }
     }
 
@@ -117,13 +115,20 @@ extension SettingsHomeChargingCard {
                     .disabled(isSigningIn || !DirectChargerCredentials(username: account, password: password).isComplete)
             }
         }
-        .onAppear { if account.isEmpty { account = model.savedUsername(for: pairing.source) ?? "" } }
+        .task(id: pairing.source) { await fillSavedAccount(for: pairing.source) }
         if let directFailure {
             Text(directFailure).hisType(.label).foregroundStyle(HisingenTheme.semanticCritical)
         }
     }
 
     // MARK: Actions
+
+    /// Fills in the saved account unless the reader started typing while it was read.
+    private func fillSavedAccount(for source: ChargerSource) async {
+        guard account.isEmpty, let saved = await model.savedUsername(for: source),
+              !Task.isCancelled, account.isEmpty else { return }
+        account = saved
+    }
 
     private func signIn() async {
         guard !isSigningIn else { return }

@@ -224,19 +224,6 @@ final class VehicleImageLedger: @unchecked Sendable {
             }
         )) ?? []
     }
-
-    func hasVehicleImage(for vin: String, angle: Int) -> Bool {
-        let cleanVIN = vin.normalizedVIN
-        guard !cleanVIN.isEmpty else { return false }
-        return (try? db.readQuery(
-            sql: "SELECT 1 FROM vehicle_images WHERE vin = ? AND angle = ? LIMIT 1;",
-            bindings: { stmt in
-                try stmt.bindText(cleanVIN, at: 1)
-                try stmt.bindInt64(Int64(angle), at: 2)
-            },
-            process: { try $0.stepOrThrow() }
-        )) ?? false
-    }
 }
 
 

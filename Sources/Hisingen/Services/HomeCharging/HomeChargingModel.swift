@@ -1061,9 +1061,7 @@ final class HomeChargingModel: ObservableObject {
         try store.deleteCredentials(for: source)
     }
 
-    func savedUsername(for source: ChargerSource) -> String? {
-        ((try? store.login(for: source)) ?? nil)?.username
-    }
+    func savedUsername(for source: ChargerSource) async -> String? { await store.savedUsername(for: source) }
 
     /// New login for the existing pairing and a fresh start. For an account whose password changed.
     func replaceCredentials(_ credentials: DirectChargerCredentials) async throws {

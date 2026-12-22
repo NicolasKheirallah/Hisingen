@@ -85,6 +85,33 @@ struct CarImageCacheHeroArtworkTests {
         a.interior = Data([1])
         #expect(a != b)
     }
+
+    @Test
+    func settingsAnglesListOnlyThisVehiclesExteriorRenders() async {
+        let cache = CarImageCache(database: .inMemory())
+        cache.save(bytes(10), for: vin)
+        cache.save(bytes(10), for: vin, angle: 0)
+        cache.save(bytes(10), for: vin, angle: 3)
+        cache.saveInterior(bytes(10), for: vin)
+        cache.save(bytes(10), for: "OTHER_HERO_VIN", angle: 1)
+        await cache.waitUntilIdle()
+
+        #expect(await cache.exteriorAngles(for: vin) == [0, 3])
+        #expect(await cache.exteriorAngles(for: "").isEmpty)
+    }
+
+    @Test
+    func displayImageFallsBackToThePrimaryRender() async {
+        let cache = CarImageCache(database: .inMemory())
+        cache.save(bytes(10), for: vin)
+        cache.save(bytes(20), for: vin, angle: 3)
+        await cache.waitUntilIdle()
+
+        #expect(await cache.displayImage(for: vin, angle: 3)?.count == 20)
+        #expect(await cache.displayImage(for: vin, angle: 1)?.count == 10)
+        #expect(await cache.displayImage(for: vin)?.count == 10)
+        #expect(await cache.displayImage(for: "OTHER_HERO_VIN") == nil)
+    }
 }
 
 /// An erase has to be final. Writes are queued behind the caller, so a picture saved just before

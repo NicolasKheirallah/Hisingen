@@ -265,6 +265,12 @@ struct HomeChargingStore {
         return try keychain.vendorLogin(source.rawValue)
     }
 
+    /// The saved account name, read off the main thread: a Keychain read can block for a while.
+    func savedUsername(for source: ChargerSource) async -> String? {
+        guard source.isDirect, source != .nexBlue else { return nil }
+        return await keychain.savedVendorUsername(source.rawValue)
+    }
+
     func saveLogin(_ login: VendorLogin, for source: ChargerSource) throws {
         guard source.isDirect, source != .nexBlue else { return }
         try keychain.saveVendorLogin(login, vendor: source.rawValue)
