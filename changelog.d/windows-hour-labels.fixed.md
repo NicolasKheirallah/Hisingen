@@ -1,0 +1,1 @@
+- **Windows hour labels.** Windows now shows “Cheapest hours” and hour counts in 14 more languages.
