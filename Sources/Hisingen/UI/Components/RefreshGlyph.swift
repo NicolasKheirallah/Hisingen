@@ -1,38 +1,53 @@
 import SwiftUI
 
-/// The angle of the refresh arrow over one refresh.
+/// The angle of something that turns while work runs.
 ///
-/// It turns at a steady speed while the work runs. When the work ends it slows from that speed to
-/// rest at a whole turn, so it never stops askew and never jumps.
-struct RefreshSpin: Equatable {
-    static let secondsPerTurn: TimeInterval = 0.7
-    /// With less than this left of a turn the arrow would stop dead, so it takes one more.
+/// It turns at a steady speed. When the work ends it slows from that speed to rest at an angle that
+/// looks like the one it started from, so it never stops askew and never jumps.
+struct SteadySpin: Equatable {
+    /// With less than this left of a step the turn would stop dead, so it takes one more.
     private static let shortestGlide = 0.25
 
-    let began: Date
+    let secondsPerTurn: TimeInterval
+    /// How many times in one turn the shape looks the same. It can rest at any of them.
+    let symmetry: Double
+    private(set) var began: Date
     private(set) var ended: Date?
 
-    init(began: Date) { self.began = began }
+    init(began: Date, secondsPerTurn: TimeInterval, symmetry: Double = 1) {
+        self.began = began
+        self.secondsPerTurn = secondsPerTurn
+        self.symmetry = symmetry
+    }
 
     mutating func end(at date: Date) { if ended == nil { ended = max(date, began) } }
 
-    private var turnsAtEnd: Double { (ended ?? began).timeIntervalSince(began) / Self.secondsPerTurn }
+    /// Work that starts again while the turn is slowing carries on from the angle it had reached.
+    mutating func resume(at date: Date) {
+        guard ended != nil else { return }
+        began = date.addingTimeInterval(-turns(at: date) * secondsPerTurn)
+        ended = nil
+    }
+
+    private var secondsPerStep: TimeInterval { secondsPerTurn / symmetry }
+
+    private var stepsAtEnd: Double { (ended ?? began).timeIntervalSince(began) / secondsPerStep }
 
     private var glide: Double {
-        let left = turnsAtEnd.rounded(.down) + 1 - turnsAtEnd
+        let left = stepsAtEnd.rounded(.down) + 1 - stepsAtEnd
         return left < Self.shortestGlide ? left + 1 : left
     }
 
-    /// When the arrow is at rest again. Slowing evenly to nothing covers a distance in twice the
-    /// time the full speed would.
-    var rests: Date? { ended.map { $0.addingTimeInterval(2 * glide * Self.secondsPerTurn) } }
+    /// When it is at rest again. Slowing evenly to nothing covers a distance in twice the time the
+    /// full speed would.
+    var rests: Date? { ended.map { $0.addingTimeInterval(2 * glide * secondsPerStep) } }
 
     func turns(at date: Date) -> Double {
         guard let ended, date > ended else {
-            return max(0, date.timeIntervalSince(began)) / Self.secondsPerTurn
+            return max(0, date.timeIntervalSince(began)) / secondsPerTurn
         }
-        let share = min(date.timeIntervalSince(ended) / (2 * glide * Self.secondsPerTurn), 1)
-        return turnsAtEnd + glide * share * (2 - share)
+        let share = min(date.timeIntervalSince(ended) / (2 * glide * secondsPerStep), 1)
+        return (stepsAtEnd + glide * share * (2 - share)) / symmetry
     }
 }
 
@@ -49,7 +64,9 @@ struct RefreshGlyph: View {
     }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var spin: RefreshSpin?
+    nonisolated static let secondsPerTurn: TimeInterval = 0.7
+
+    @State private var spin: SteadySpin?
     @State private var answered: Int?
 
     var body: some View {
@@ -64,7 +81,10 @@ struct RefreshGlyph: View {
     private func follow() async {
         let requested = answered != nil && answered != request
         answered = request
-        if isRefreshing || requested, spin == nil || spin?.ended != nil { spin = RefreshSpin(began: Date()) }
+        if isRefreshing || requested {
+            if spin == nil { spin = SteadySpin(began: Date(), secondsPerTurn: Self.secondsPerTurn) }
+            spin?.resume(at: Date())
+        }
         guard spin != nil, !isRefreshing else { return }
         spin?.end(at: Date())
         guard let rests = spin?.rests else { return }

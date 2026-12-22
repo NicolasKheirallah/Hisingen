@@ -149,22 +149,33 @@ struct TrackpadSwipeTrackerTests {
     }
 }
 
-struct RefreshSpinTests {
-    @Test func theArrowTurnsAtOnceAndRestsOnAWholeTurn() throws {
-        let start = Date(timeIntervalSinceReferenceDate: 0)
+struct SteadySpinTests {
+    private let start = Date(timeIntervalSinceReferenceDate: 0)
+
+    @Test(arguments: [(RefreshGlyph.secondsPerTurn, 1.0), (2.4, 4.0)])
+    func aSpinSlowsFromItsOwnSpeedToRestWhereItLooksTheSame(secondsPerTurn: Double, symmetry: Double) throws {
         for length in [0, 0.2, 0.65, 3.1] {
-            var spin = RefreshSpin(began: start)
-            #expect(spin.turns(at: start.addingTimeInterval(0.07)) > 0.09)
-            spin.end(at: start.addingTimeInterval(length))
+            var spin = SteadySpin(began: start, secondsPerTurn: secondsPerTurn, symmetry: symmetry)
+            let end = start.addingTimeInterval(length)
+            spin.end(at: end)
             let rests = try #require(spin.rests)
-            let turns = spin.turns(at: rests)
-            #expect(abs(turns - turns.rounded()) < 1e-6 && turns >= 1)
-            #expect(rests.timeIntervalSince(start) - length < 2)
+            let steps = spin.turns(at: rests) * symmetry
+            #expect(abs(steps - steps.rounded()) < 1e-6 && steps >= 1)
+            #expect(rests.timeIntervalSince(end) < 2)
 
             // No jump and no change of speed at the moment the work ends.
-            let end = start.addingTimeInterval(length)
             let after = spin.turns(at: end.addingTimeInterval(0.001)) - spin.turns(at: end)
-            #expect(abs(after - 0.001 / RefreshSpin.secondsPerTurn) < 1e-4)
+            #expect(abs(after - 0.001 / secondsPerTurn) < 1e-4)
         }
+    }
+
+    @Test func workThatStartsAgainCarriesOnFromTheSameAngle() {
+        var spin = SteadySpin(began: start, secondsPerTurn: 2.4, symmetry: 4)
+        spin.end(at: start.addingTimeInterval(1))
+        let again = start.addingTimeInterval(1.2)
+        let angle = spin.turns(at: again)
+        spin.resume(at: again)
+        #expect(abs(spin.turns(at: again) - angle) < 1e-9)
+        #expect(spin.turns(at: again.addingTimeInterval(1)) > angle + 0.4)
     }
 }

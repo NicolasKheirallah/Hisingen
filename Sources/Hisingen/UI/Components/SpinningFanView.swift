@@ -8,28 +8,32 @@ struct SpinningFanView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.ambientMotionAllowed) private var ambientMotionAllowed
 
-    @State private var angle: Double = 0
-
-    private static let secondsPerTurn: TimeInterval = 2.4
+    @State private var spin: SteadySpin?
 
     private var shouldSpin: Bool { isSpinning && !reduceMotion && ambientMotionAllowed }
 
     var body: some View {
-        HisSymbol("fan")
-            .hisSymbolSize(size)
-            .foregroundStyle(color)
-            .rotationEffect(.degrees(angle))
-            // The four blades repeat every quarter turn, so a quarter on a loop reads as a steady
-            // spin. Stopping aims one quarter further on, so the fan coasts to rest going forward.
-            .task(id: shouldSpin) {
-                if shouldSpin {
-                    withAnimation(.linear(duration: Self.secondsPerTurn / 4).repeatForever(autoreverses: false)) {
-                        angle += 90
-                    }
-                } else if angle != 0 {
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: Self.secondsPerTurn / 4)) { angle += 90 }
-                }
-            }
-            .accessibilityHidden(true)
+        TimelineView(.animation(paused: spin == nil)) { context in
+            HisSymbol("fan")
+                .hisSymbolSize(size)
+                .foregroundStyle(color)
+                .rotationEffect(.degrees(reduceMotion ? 0 : (spin?.turns(at: context.date) ?? 0) * 360))
+        }
+        .task(id: shouldSpin) { await follow() }
+        .accessibilityHidden(true)
+    }
+
+    private func follow() async {
+        if shouldSpin {
+            // Four blades, so every quarter turn is a place it can rest.
+            if spin == nil { spin = SteadySpin(began: Date(), secondsPerTurn: 2.4, symmetry: 4) }
+            spin?.resume(at: Date())
+            return
+        }
+        spin?.end(at: Date())
+        guard let rests = spin?.rests else { return }
+        try? await Task.sleep(for: .seconds(max(0, rests.timeIntervalSinceNow)))
+        guard !Task.isCancelled else { return }
+        spin = nil
     }
 }
