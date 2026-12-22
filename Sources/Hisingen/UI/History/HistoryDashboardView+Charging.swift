@@ -199,34 +199,36 @@ extension HistoryDashboardView {
                     }
                     .hisType(.micro, weight: .medium).foregroundStyle(.secondary)
                 }
-                curveStatsRow(session: session, socGain: socGain, durationMinutes: durationMinutes, peak: peak,
-                              cost: costFigure)
-                if tenToEighty != nil || idleTail != nil || lossPct != nil || pluggedMinutes != nil {
-                    HStack(spacing: 12) {
-                        if let pluggedMinutes {
-                            curveStat(L10n.text("Plugged In"), Format.shortDuration(minutes: pluggedMinutes))
-                        }
-                        if let tenToEighty {
-                            curveStat("10→80%", Format.shortDuration(minutes: max(1, Int(tenToEighty / 60))))
-                        }
-                        if let idleTail, idleTail >= 60 {
-                            curveStat(L10n.text("Idle Tail"), Format.shortDuration(minutes: max(1, Int(idleTail / 60))))
-                        }
-                        if let lossPct, lossPct >= 1 {
-                            curveStat(L10n.text("Estimated Loss"), Format.percent(lossPct))
+                let timing = curveTimingStats(pluggedMinutes: pluggedMinutes, tenToEighty: tenToEighty,
+                                              idleTail: idleTail, lossPct: lossPct)
+                // One row when every figure fits, so a lone figure does not take a row of its own.
+                ViewThatFits(in: .horizontal) {
+                    curveStatsRow(session: session, socGain: socGain, durationMinutes: durationMinutes, peak: peak,
+                                  cost: costFigure, timing: timing)
+                    VStack(alignment: .leading, spacing: 8) {
+                        curveStatsRow(session: session, socGain: socGain, durationMinutes: durationMinutes, peak: peak,
+                                      cost: costFigure)
+                        if !timing.isEmpty {
+                            HStack(spacing: 12) {
+                                ForEach(timing, id: \.title) { curveStat($0.title, $0.value) }
+                            }
                         }
                     }
                 }
-                SessionCurveCharts(curve: curve, targetSoc: session?.targetSoc,
-                                   averagePowerKw: session?.averagePowerKw,
-                                   showsTenToEighty: tenToEighty != nil,
-                                   chargerPower: selectedSessionChargerPower.compactMap { record in
-                                       record.value.map { (record.timestamp, $0) }
-                                   },
-                                   prices: loadedSessionPricesID == session?.id ? selectedSessionPrices : nil,
-                                   cheapestSlots: cheapest?.slots ?? [],
-                                   currencySymbol: selectedSessionPrices?.currency ?? "",
-                                   chartHeight: chartHeight, animationKey: sessionCurveKey)
+                ChartSwitcher(.chargingCurve) {
+                    SessionCurveCharts(curve: curve, targetSoc: session?.targetSoc,
+                                       averagePowerKw: session?.averagePowerKw,
+                                       showsTenToEighty: tenToEighty != nil,
+                                       chargerPower: selectedSessionChargerPower.compactMap { record in
+                                           record.value.map { (record.timestamp, $0) }
+                                       },
+                                       prices: loadedSessionPricesID == session?.id ? selectedSessionPrices : nil,
+                                       cheapestSlots: cheapest?.slots ?? [],
+                                       currencySymbol: selectedSessionPrices?.currency ?? "",
+                                       chartHeight: chartHeight, animationKey: sessionCurveKey)
+                } alternative: { view in
+                    chargingCurveAlternative(view, curve: curve, prices: loadedSessionPricesID == session?.id ? selectedSessionPrices : nil)
+                }
                 if let session, session.endedAt != nil, loadedSessionPricesID == session.id, selectedSessionPrices == nil {
                     Text(homeCharging?.tibberHome == nil
                          ? L10n.text("No price covers this session. Connect Tibber under Electricity to price it from Tibber's prices.")
@@ -426,8 +428,27 @@ extension HistoryDashboardView {
                                  note: L10n.text("No charger measured this session, so the battery-side energy is priced with your rate settings."))
     }
 
+    private func curveTimingStats(pluggedMinutes: Int?, tenToEighty: TimeInterval?, idleTail: TimeInterval?,
+                                  lossPct: Double?) -> [(title: String, value: String)] {
+        var stats: [(title: String, value: String)] = []
+        if let pluggedMinutes {
+            stats.append((L10n.text("Plugged In"), Format.shortDuration(minutes: pluggedMinutes)))
+        }
+        if let tenToEighty {
+            stats.append(("10→80%", Format.shortDuration(minutes: max(1, Int(tenToEighty / 60)))))
+        }
+        if let idleTail, idleTail >= 60 {
+            stats.append((L10n.text("Idle Tail"), Format.shortDuration(minutes: max(1, Int(idleTail / 60)))))
+        }
+        if let lossPct, lossPct >= 1 {
+            stats.append((L10n.text("Estimated Loss"), Format.percent(lossPct)))
+        }
+        return stats
+    }
+
     func curveStatsRow(session: HistoricalChargingSession?, socGain: Double,
-                               durationMinutes: Int?, peak: Double?, cost: SessionCostFigure?) -> some View {
+                               durationMinutes: Int?, peak: Double?, cost: SessionCostFigure?,
+                               timing: [(title: String, value: String)] = []) -> some View {
         HStack(spacing: 12) {
             if let session, session.energyDeliveredKwh > 0 {
                 curveStat(L10n.text("Energy"), Format.energyKwh(session.energyDeliveredKwh))
@@ -441,6 +462,7 @@ extension HistoryDashboardView {
             if let peak, peak > 0 {
                 curveStat(L10n.text("Peak"), Format.powerKw(peak))
             }
+            ForEach(timing, id: \.title) { curveStat($0.title, $0.value) }
             if let cost {
                 Spacer(minLength: 12)
                 curveStat(cost.label, cost.value)
@@ -691,68 +713,72 @@ extension HistoryDashboardView {
                 let currentMonth = Calendar.current.dateInterval(of: .month, for: Date())?.start
                 let hasPartialMonth = monthly.contains { $0.month == currentMonth }
                 let monthDates = monthly.map(\.month)
-                Chart(monthly) { bucket in
-                    BarMark(
-                        x: .value(L10n.text("Month"), bucket.month, unit: .month),
-                        y: .value(L10n.text("Energy"), bucket.energyKwh)
-                    )
-                    // The month still running is lighter: it holds days, not a month, and a
-                    // full-height neighbour would read as a higher month than it is.
-                    .foregroundStyle(HistoryChartColor.chargeLevel.opacity(bucket.month == currentMonth ? 0.5 : 1))
-                    .annotation(position: .top, spacing: 2) {
-                        if monthly.count <= 8 {
-                            Text(Format.number(bucket.energyKwh, decimals: 0))
-                                .hisType(.micro).monospacedDigit().foregroundStyle(HisingenTheme.inkMuted)
-                        }
-                    }
-                }
-                .historyTimeAxis(spanning: monthDates, monthly: true)
-                .historyYAxis("kWh")
-                .frame(height: chartHeight * 0.8)
-                .accessibilityLabel(L10n.text("Charging energy per month chart"))
-                .accessibilityValue(chartAccessibilityValue(points: monthly.map { $0.energyKwh }))
-                .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
-                    title: L10n.text("Charging by Month"), yLabel: "kWh",
-                    points: monthly.map { ($0.month, $0.energyKwh) },
-                    valueFormat: { String(format: "%.0f", locale: L10n.displayLocale, $0) }))
-                .hisAnimation(Motion.progress, value: periodDataKey)
-                if hasPartialMonth {
-                    HistoryChartLegendItem(color: HistoryChartColor.chargeLevel.opacity(0.5),
-                                           label: L10n.text("Month in progress"), band: true)
-                }
-                if !mixed && hasCost {
+                ChartSwitcher(.monthlyCharging) {
                     Chart(monthly) { bucket in
-                        if let cost = bucket.cost {
-                            LineMark(
-                                x: .value(L10n.text("Month"), bucket.month, unit: .month),
-                                y: .value(L10n.text("Cost"), cost)
-                            )
-                            .foregroundStyle(HistoryChartColor.power)
-                            .lineStyle(StrokeStyle(lineWidth: 1.6))
-                            .interpolationMethod(.monotone)
-                            PointMark(
-                                x: .value(L10n.text("Month"), bucket.month, unit: .month),
-                                y: .value(L10n.text("Cost"), cost)
-                            )
-                            .symbolSize(14)
-                            .foregroundStyle(HistoryChartColor.power)
+                        BarMark(
+                            x: .value(L10n.text("Month"), bucket.month, unit: .month),
+                            y: .value(L10n.text("Energy"), bucket.energyKwh)
+                        )
+                        // The month still running is lighter: it holds days, not a month, and a
+                        // full-height neighbour would read as a higher month than it is.
+                        .foregroundStyle(HistoryChartColor.chargeLevel.opacity(bucket.month == currentMonth ? 0.5 : 1))
+                        .annotation(position: .top, spacing: 2) {
+                            if monthly.count <= 8 {
+                                Text(Format.number(bucket.energyKwh, decimals: 0))
+                                    .hisType(.micro).monospacedDigit().foregroundStyle(HisingenTheme.inkMuted)
+                            }
                         }
                     }
                     .historyTimeAxis(spanning: monthDates, monthly: true)
-                    .historyYAxis(currency)
-                    .frame(height: chartHeight * 0.6)
-                    .accessibilityLabel(L10n.text("Charging cost per month chart"))
-                    .accessibilityValue(chartAccessibilityValue(points: monthly.compactMap { $0.cost }))
+                    .historyYAxis("kWh")
+                    .frame(height: chartHeight * 0.8)
+                    .accessibilityLabel(L10n.text("Charging energy per month chart"))
+                    .accessibilityValue(chartAccessibilityValue(points: monthly.map { $0.energyKwh }))
                     .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
-                        title: L10n.text("Cost"), yLabel: currency,
-                        points: monthly.compactMap { bucket in bucket.cost.map { (bucket.month, $0) } }))
+                        title: L10n.text("Charging by Month"), yLabel: "kWh",
+                        points: monthly.map { ($0.month, $0.energyKwh) },
+                        valueFormat: { String(format: "%.0f", locale: L10n.displayLocale, $0) }))
                     .hisAnimation(Motion.progress, value: periodDataKey)
-                    // The figure that says whether charging got cheaper: price per kWh, which the
-                    // two charts above hide behind how much was charged.
-                    if let latest = monthly.last(where: { $0.cost != nil && $0.energyKwh > 0 }), let cost = latest.cost {
-                        curveStat(L10n.text("Per kWh"),
-                                  Format.currency(cost / latest.energyKwh, symbol: currency, decimals: 3))
+                    if hasPartialMonth {
+                        HistoryChartLegendItem(color: HistoryChartColor.chargeLevel.opacity(0.5),
+                                               label: L10n.text("Month in progress"), band: true)
                     }
+                    if !mixed && hasCost {
+                        Chart(monthly) { bucket in
+                            if let cost = bucket.cost {
+                                LineMark(
+                                    x: .value(L10n.text("Month"), bucket.month, unit: .month),
+                                    y: .value(L10n.text("Cost"), cost)
+                                )
+                                .foregroundStyle(HistoryChartColor.power)
+                                .lineStyle(StrokeStyle(lineWidth: 1.6))
+                                .interpolationMethod(.monotone)
+                                PointMark(
+                                    x: .value(L10n.text("Month"), bucket.month, unit: .month),
+                                    y: .value(L10n.text("Cost"), cost)
+                                )
+                                .symbolSize(14)
+                                .foregroundStyle(HistoryChartColor.power)
+                            }
+                        }
+                        .historyTimeAxis(spanning: monthDates, monthly: true)
+                        .historyYAxis(currency)
+                        .frame(height: chartHeight * 0.6)
+                        .accessibilityLabel(L10n.text("Charging cost per month chart"))
+                        .accessibilityValue(chartAccessibilityValue(points: monthly.compactMap { $0.cost }))
+                        .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
+                            title: L10n.text("Cost"), yLabel: currency,
+                            points: monthly.compactMap { bucket in bucket.cost.map { (bucket.month, $0) } }))
+                        .hisAnimation(Motion.progress, value: periodDataKey)
+                        // The figure that says whether charging got cheaper: price per kWh, which the
+                        // two charts above hide behind how much was charged.
+                        if let latest = monthly.last(where: { $0.cost != nil && $0.energyKwh > 0 }), let cost = latest.cost {
+                            curveStat(L10n.text("Per kWh"),
+                                      Format.currency(cost / latest.energyKwh, symbol: currency, decimals: 3))
+                        }
+                    }
+                } alternative: { view in
+                    monthlyChargingAlternative(view, monthly: monthly, currency: currency, mixed: mixed)
                 }
                 dataConfidenceNote(for: monthly.map(\.month))
             }
@@ -780,29 +806,33 @@ extension HistoryDashboardView {
             })
         }
         let totalEnergy = max(0.001, stats.reduce(0) { $0 + $1.energyKwh })
+        let costRows = HistoryInsights.locationCostRows(
+            from: chargingSessions,
+            fallbackPricePerKwh: preferences.electricityPricePerKwh,
+            fallbackCurrency: preferences.currencySymbol,
+            ratePolicy: preferences.electricityRatePolicy,
+            savedLocations: state.savedChargeLocations,
+            unknownLabel: L10n.text("Unknown location")
+        )
         return AnyView(HistoryCardSurface {
             VStack(alignment: .leading, spacing: 8) {
                 HistorySectionHeading(symbol: "mappin.and.ellipse", title: L10n.text("Charging by Location"), color: HisingenTheme.chartPositive)
-                ForEach(stats.prefix(6)) { stat in
-                    if draws(.historyChargingSessions) {
-                        Button { showSessions(matching: .place(stat.name)) } label: {
+                ChartSwitcher(.locations) {
+                    ForEach(stats.prefix(6)) { stat in
+                        if draws(.historyChargingSessions) {
+                            Button { showSessions(matching: .place(stat.name)) } label: {
+                                locationStat(stat, totalEnergy: totalEnergy)
+                            }
+                            .buttonStyle(.pressable)
+                            .help(L10n.format("View charging sessions at %@", stat.name))
+                            .accessibilityHint(L10n.format("View charging sessions at %@", stat.name))
+                        } else {
                             locationStat(stat, totalEnergy: totalEnergy)
                         }
-                        .buttonStyle(.pressable)
-                        .help(L10n.format("View charging sessions at %@", stat.name))
-                        .accessibilityHint(L10n.format("View charging sessions at %@", stat.name))
-                    } else {
-                        locationStat(stat, totalEnergy: totalEnergy)
                     }
+                } alternative: { view in
+                    locationAlternative(view, rows: costRows)
                 }
-                let costRows = HistoryInsights.locationCostRows(
-                    from: chargingSessions,
-                    fallbackPricePerKwh: preferences.electricityPricePerKwh,
-                    fallbackCurrency: preferences.currencySymbol,
-                    ratePolicy: preferences.electricityRatePolicy,
-                    savedLocations: state.savedChargeLocations,
-                    unknownLabel: L10n.text("Unknown location")
-                )
                 if !costRows.isEmpty {
                     Divider().opacity(HisingenTheme.dividerOpacity)
                     locationCostTable(Array(costRows.prefix(8)))

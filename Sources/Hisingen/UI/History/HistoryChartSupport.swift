@@ -329,6 +329,39 @@ enum HistoryTimeAxis {
         if span > 365 * 86_400 { return base.month(.abbreviated).year() }
         return base.month(.abbreviated).day()
     }
+
+    /// The middle of each month, where its bar is drawn, thinned to four or so. Automatic ticks
+    /// named the same month twice when a chart held only two or three.
+    static func monthMiddles(in domain: ClosedRange<Date>, calendar: Calendar = .current) -> [Date] {
+        var middles: [Date] = []
+        var next = calendar.dateInterval(of: .month, for: domain.lowerBound)
+        while let month = next, month.start < domain.upperBound {
+            middles.append(month.start.addingTimeInterval(month.duration / 2))
+            next = calendar.dateInterval(of: .month, for: month.end)
+        }
+        let step = max(1, Int((Double(middles.count) / 5).rounded(.up)))
+        return stride(from: 0, to: middles.count, by: step).map { middles[$0] }
+    }
+}
+
+/// `centered` puts the label under its tick; Charts otherwise sets it beside the tick. The frame is
+/// one point wide because Charts drops a label with no width.
+@MainActor @AxisMarkBuilder
+private func historyTimeMark(_ date: Date?, lower: Date, span: TimeInterval, format: Date.FormatStyle,
+                             centered: Bool) -> some AxisMark {
+    AxisGridLine().foregroundStyle(HisingenTheme.hairline)
+    AxisTick().foregroundStyle(HisingenTheme.hairline)
+    if let date {
+        let fraction = date.timeIntervalSince(lower) / span
+        let anchor: UnitPoint = centered ? .top : fraction < 0.12 ? .topLeading : fraction > 0.88 ? .topTrailing : .top
+        AxisValueLabel(centered: false, anchor: anchor, collisionResolution: .greedy, horizontalSpacing: centered ? 0 : nil) {
+            Text(date.formatted(format))
+                .hisType(.caption)
+                .foregroundStyle(HisingenTheme.inkMuted)
+                .fixedSize()
+                .frame(width: centered ? 1 : nil)
+        }
+    }
 }
 
 /// One colour per quantity across the charging charts, so a hue means the same thing on every
@@ -349,18 +382,13 @@ extension View {
         let span = max(1, domain.upperBound.timeIntervalSince(domain.lowerBound))
         let format = HistoryTimeAxis.format(span: span, monthly: monthly)
         return chartXAxis {
-            AxisMarks(values: .automatic(desiredCount: 4)) { value in
-                AxisGridLine().foregroundStyle(HisingenTheme.hairline)
-                AxisTick().foregroundStyle(HisingenTheme.hairline)
-                if showsLabels, let date = value.as(Date.self) {
-                    let fraction = date.timeIntervalSince(domain.lowerBound) / span
-                    let anchor: UnitPoint = fraction < 0.12 ? .topLeading : fraction > 0.88 ? .topTrailing : .top
-                    AxisValueLabel(centered: false, anchor: anchor, collisionResolution: .greedy) {
-                        Text(date.formatted(format))
-                            .hisType(.caption)
-                            .foregroundStyle(HisingenTheme.inkMuted)
-                            .fixedSize()
-                    }
+            if monthly {
+                AxisMarks(values: HistoryTimeAxis.monthMiddles(in: domain)) { value in
+                    historyTimeMark(showsLabels ? value.as(Date.self) : nil, lower: domain.lowerBound, span: span, format: format, centered: true)
+                }
+            } else {
+                AxisMarks(values: .automatic(desiredCount: 4)) { value in
+                    historyTimeMark(showsLabels ? value.as(Date.self) : nil, lower: domain.lowerBound, span: span, format: format, centered: false)
                 }
             }
         }
@@ -370,17 +398,20 @@ extension View {
     @MainActor
     func historyTimeAxis(spanning dates: [Date], monthly: Bool = false, showsLabels: Bool = true) -> some View {
         let lower = dates.min() ?? Date()
-        let upper = max(dates.max() ?? lower, lower.addingTimeInterval(60))
+        let last = dates.max() ?? lower
+        // A monthly bar covers its whole month, not just the first day that names it.
+        let upper = max(monthly ? Calendar.current.dateInterval(of: .month, for: last)?.end ?? last : last,
+                        lower.addingTimeInterval(60))
         return historyTimeAxis(domain: lower...upper, monthly: monthly, showsLabels: showsLabels)
     }
 
     /// Trailing value axis with the unit above it. Every History chart used its own side, title
     /// and font; this is the one rule. `labelWidth` pins the label column so charts stacked on a
     /// shared time axis keep identical plot widths.
-    @MainActor
+    @MainActor @ViewBuilder
     func historyYAxis(_ unit: String? = nil, values: AxisMarkValues = .automatic(desiredCount: 4),
                       labelWidth: CGFloat? = nil) -> some View {
-        chartYAxis {
+        let ruled = chartYAxis {
             AxisMarks(position: .trailing, values: values) { value in
                 AxisGridLine().foregroundStyle(HisingenTheme.hairline)
                 AxisValueLabel {
@@ -394,10 +425,14 @@ extension View {
                 }
             }
         }
-        .chartYAxisLabel(position: .top, alignment: .trailing, spacing: 2) {
-            if let unit {
+        if let unit {
+            // The top tick's label is centred on its gridline, so half of it rises above the plot.
+            ruled.chartYAxisLabel(position: .top, alignment: .trailing, spacing: 8) {
                 Text(unit).hisType(.caption).foregroundStyle(HisingenTheme.inkMuted)
             }
+        } else {
+            // Even an empty axis label takes a row of the plot's height.
+            ruled
         }
     }
 }
@@ -417,8 +452,12 @@ struct HistoryChartLegendItem: View {
                 if band {
                     Rectangle().fill(color).frame(width: 10, height: 10)
                 } else if dashed {
-                    Rectangle().stroke(color, style: StrokeStyle(lineWidth: 2.5, dash: [3, 2]))
-                        .frame(width: 14, height: 2.5)
+                    Path { path in
+                        path.move(to: CGPoint(x: 0, y: 1.25))
+                        path.addLine(to: CGPoint(x: 15, y: 1.25))
+                    }
+                    .stroke(color, style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+                    .frame(width: 15, height: 2.5)
                 } else {
                     Rectangle().fill(color).frame(width: 14, height: 2.5)
                 }

@@ -421,27 +421,35 @@ extension InfoTabView {
                 let detailRows = Self.connectivityDetailRows(current)
                 ForEach(detailRows.indices, id: \.self) { detailRows[$0] }
                 if signalHistory.count >= 3 {
-                    Chart(signalHistory.reversed()) { record in
-                        PointMark(
-                            x: .value(L10n.text("Date"), record.timestamp),
-                            y: .value(L10n.text("Signal"), record.signalBars ?? 0)
-                        )
-                        .symbolSize(20)
-                        .foregroundStyle(HisingenTheme.chartInfo)
+                    ChartSwitcher(.signal) {
+                        Chart(signalHistory.reversed()) { record in
+                            PointMark(
+                                x: .value(L10n.text("Date"), record.timestamp),
+                                y: .value(L10n.text("Signal"), record.signalBars ?? 0)
+                            )
+                            .symbolSize(20)
+                            .foregroundStyle(HisingenTheme.chartInfo)
+                        }
+                        .chartYScale(domain: 0...4)
+                        .chartYAxisLabel(L10n.text("Bars"))
+                        .frame(height: 70)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(L10n.text("Signal strength history chart"))
+                        .accessibilityValue(chartAccessibilityValue(points: signalHistory.map { Double($0.signalBars ?? 0) }))
+                        .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
+                            title: L10n.text("Signal strength history chart"),
+                            yLabel: L10n.text("Bars"),
+                            points: signalHistory.map { ($0.timestamp, Double($0.signalBars ?? 0)) },
+                            valueFormat: { String(format: "%.0f", locale: L10n.displayLocale, $0) }
+                        ))
+                        .hisAnimation(Motion.progress, value: signalHistoryChartKey)
+                    } alternative: { _ in
+                        HistoryRankedBars(rows: (0...4).reversed().map { bars in
+                            let share = Double(signalHistory.filter { $0.signalBars == bars }.count) / Double(signalHistory.count) * 100
+                            return .init(id: "\(bars)", title: L10n.format("%d of 4 bars", bars), value: share,
+                                         text: Format.percent(share, decimals: 0))
+                        }, maximum: 100)
                     }
-                    .chartYScale(domain: 0...4)
-                    .chartYAxisLabel(L10n.text("Bars"))
-                    .frame(height: 70)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(L10n.text("Signal strength history chart"))
-                    .accessibilityValue(chartAccessibilityValue(points: signalHistory.map { Double($0.signalBars ?? 0) }))
-                    .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
-                        title: L10n.text("Signal strength history chart"),
-                        yLabel: L10n.text("Bars"),
-                        points: signalHistory.map { ($0.timestamp, Double($0.signalBars ?? 0)) },
-                        valueFormat: { String(format: "%.0f", locale: L10n.displayLocale, $0) }
-                    ))
-                    .hisAnimation(Motion.progress, value: signalHistoryChartKey)
                 }
                 let wakes = history.compactMap(\.wakeReason)
                 if !wakes.isEmpty {

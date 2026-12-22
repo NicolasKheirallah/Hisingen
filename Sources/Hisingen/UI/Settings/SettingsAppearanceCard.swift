@@ -173,6 +173,8 @@ struct SettingsAppearanceCard: View {
                     textSizeSection.settingsMatch(L10n.text("Text Size"))
                     Divider().opacity(HisingenTheme.dividerOpacity)
                     contentDensitySection.settingsMatch(L10n.text("Content Density"))
+                    Divider().opacity(HisingenTheme.dividerOpacity)
+                    chargeLevelChartRow.settingsMatch(L10n.text("Charge level chart"))
                 }
             }
         }
@@ -339,6 +341,30 @@ struct SettingsAppearanceCard: View {
                 .accessibilityLabel(L10n.text("Floating Charging Panel"))
         }
         .padding(.vertical, 2)
+    }
+
+    private var chargeLevelChartRow: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(L10n.text("Charge level chart"))
+                    .hisType(.body, weight: .medium)
+                Text(preferences.chargeLevelChartStyle.subtitle)
+                    .hisType(.caption)
+                    .hisCaptionLeading()
+                    .fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Picker("", selection: binder(\.chargeLevelChartStyle, .presentation)) {
+                ForEach(ChargeLevelChartStyle.allCases, id: \.self) { style in
+                    Text(style.title).tag(style)
+                }
+            }
+            .labelsHidden()
+            .accessibilityLabel(L10n.text("Charge level chart"))
+            .controlSize(.small)
+            .frame(maxWidth: 160)
+        }
     }
 
     private var panelCloseRow: some View {

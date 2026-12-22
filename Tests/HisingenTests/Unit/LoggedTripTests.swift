@@ -8,10 +8,11 @@ import Testing
     private static let vin = "YSMTEST0000000001"
     private static let start = Date(timeIntervalSince1970: 1_790_000_000)
 
-    private func detected(_ id: String, from: TimeInterval, to: TimeInterval, km: Double, gap: Bool = false) -> TripHistoryEntry {
+    private func detected(_ id: String, from: TimeInterval, to: TimeInterval, km: Double, gap: Bool = false,
+                          celsius: Double? = nil) -> TripHistoryEntry {
         TripHistoryEntry(id: id, vin: Self.vin, startedAt: Self.start.addingTimeInterval(from),
                          endedAt: Self.start.addingTimeInterval(to), distanceKm: km, averageConsumption: nil,
-                         ambientTemperatureCelsius: nil, startLatitude: nil, startLongitude: nil,
+                         ambientTemperatureCelsius: celsius, startLatitude: nil, startLongitude: nil,
                          endLatitude: nil, endLongitude: nil, isReconciledGap: gap)
     }
 
@@ -31,6 +32,14 @@ import Testing
         let trips = LoggedTrip.merge([logged("a", from: 0, to: 900, km: 10.4)],
                                      into: [detected("same", from: 60, to: 960, km: 10)])
         #expect(trips.map(\.id) == ["logged-a"])
+    }
+
+    @Test func aLoggedTripTakesTheTemperatureOfTheTripItWasDrivenInButNotOfAGap() {
+        let trip = logged("a", from: 3_600, to: 5_400, km: 30)
+        let driven = LoggedTrip.merge([trip], into: [detected("same", from: 3_500, to: 5_500, km: 30, celsius: -4)])
+        #expect(driven.map(\.ambientTemperatureCelsius) == [-4])
+        let slept = LoggedTrip.merge([trip], into: [detected("gap", from: 0, to: 40_000, km: 30, gap: true, celsius: -4)])
+        #expect(slept.map(\.ambientTemperatureCelsius) == [nil])
     }
 
     @Test func unrelatedTripsStayAsTheyWere() {

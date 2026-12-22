@@ -36,41 +36,45 @@ extension HistoryDashboardView {
                         .foregroundStyle(HisingenTheme.semanticWarning)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Chart {
-                    ForEach(positions, id: \.self) { position in
-                        ForEach(chronological.filter { $0.position == position }, id: \.id) { record in
-                            LineMark(
-                                x: .value(L10n.text("Date"), record.timestamp),
-                                y: .value(L10n.text("Tyre Pressure"), unit.convert(kilopascals: record.kilopascals)),
-                                series: .value(L10n.text("Tyre"), position.displayName)
-                            )
-                            .foregroundStyle(tyreSeriesColors[position] ?? HisingenTheme.chartInfo)
-                            .lineStyle(tyreStroke(position, leaking: leak?.position == position))
-                            .interpolationMethod(.linear)
+                ChartSwitcher(.tyres) {
+                    Chart {
+                        ForEach(positions, id: \.self) { position in
+                            ForEach(chronological.filter { $0.position == position }, id: \.id) { record in
+                                LineMark(
+                                    x: .value(L10n.text("Date"), record.timestamp),
+                                    y: .value(L10n.text("Tyre Pressure"), unit.convert(kilopascals: record.kilopascals)),
+                                    series: .value(L10n.text("Tyre"), position.displayName)
+                                )
+                                .foregroundStyle(tyreSeriesColors[position] ?? HisingenTheme.chartInfo)
+                                .lineStyle(tyreStroke(position, leaking: leak?.position == position))
+                                .interpolationMethod(.linear)
+                            }
                         }
                     }
-                }
-                .historyTimeAxis(spanning: chronological.map(\.timestamp))
-                .historyYAxis(unit.suffix)
-                .frame(height: chartHeight)
-                .accessibilityLabel(L10n.text("Tyre pressure trend chart"))
-                .accessibilityValue(chartAccessibilityValue(points: chronological.map { unit.convert(kilopascals: $0.kilopascals) }))
-                .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
-                    title: L10n.text("Tyre pressure trend chart"),
-                    yLabel: unit.suffix,
-                    series: positions.map { position in
-                        .init(name: position.displayName,
-                              points: chronological.filter { $0.position == position }
-                                  .map { ($0.timestamp, unit.convert(kilopascals: $0.kilopascals)) })
+                    .historyTimeAxis(spanning: chronological.map(\.timestamp))
+                    .historyYAxis(unit.suffix)
+                    .frame(height: chartHeight)
+                    .accessibilityLabel(L10n.text("Tyre pressure trend chart"))
+                    .accessibilityValue(chartAccessibilityValue(points: chronological.map { unit.convert(kilopascals: $0.kilopascals) }))
+                    .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
+                        title: L10n.text("Tyre pressure trend chart"),
+                        yLabel: unit.suffix,
+                        series: positions.map { position in
+                            .init(name: position.displayName,
+                                  points: chronological.filter { $0.position == position }
+                                      .map { ($0.timestamp, unit.convert(kilopascals: $0.kilopascals)) })
+                        }
+                    ))
+                    .hisAnimation(Motion.progress, value: periodDataKey)
+                    HStack(spacing: 10) {
+                        ForEach(positions, id: \.self) { position in
+                            legendSwatch(tyreSeriesColors[position] ?? HisingenTheme.chartInfo,
+                                         position.displayName,
+                                         dashed: tyreIsRear(position))
+                        }
                     }
-                ))
-                .hisAnimation(Motion.progress, value: periodDataKey)
-                HStack(spacing: 10) {
-                    ForEach(positions, id: \.self) { position in
-                        legendSwatch(tyreSeriesColors[position] ?? HisingenTheme.chartInfo,
-                                     position.displayName,
-                                     dashed: tyreIsRear(position))
-                    }
+                } alternative: { view in
+                    tyreAlternative(view, records: chronological, positions: positions, leaking: leak?.position)
                 }
                 Text(L10n.text("A reading is kept when a tyre's pressure changes or once an hour. A possible slow leak is a pattern to check, not a diagnosis."))
                     .hisType(.micro).foregroundStyle(.secondary)

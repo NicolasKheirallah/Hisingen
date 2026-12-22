@@ -37,64 +37,69 @@ extension HistoryDashboardView {
                 }
                 let unit = preferences.energyConsumptionUnit
                 let plotAverage = average.map { unit.plotValue(kwhPer100Km: $0) }
-                HistoryScrubChart(items: points, date: { $0.timestamp },
-                                  callout: { "\(Format.dateFormatter.string(from: $0.timestamp)) · \(unit.format(kwhPer100Km: $0.kwhPer100Km))" }) {
-                    // Raw readings are the evidence: muted points on a thin line. The moving
-                    // average is the reading of them, so it is the solid, heavier line.
-                    ForEach(points) { point in
-                        LineMark(
-                            x: .value(L10n.text("Date"), point.timestamp),
-                            y: .value(L10n.text("Consumption"), unit.plotValue(kwhPer100Km: point.kwhPer100Km)),
-                            series: .value(L10n.text("Segment"), segmentByID[point.id] ?? 0)
-                        )
-                        .foregroundStyle(HisingenTheme.chartInfo.opacity(0.35))
-                        .lineStyle(StrokeStyle(lineWidth: 1))
-                        .interpolationMethod(.linear)
-                        PointMark(
-                            x: .value(L10n.text("Date"), point.timestamp),
-                            y: .value(L10n.text("Consumption"), unit.plotValue(kwhPer100Km: point.kwhPer100Km))
-                        )
-                        .symbolSize(14)
-                        .foregroundStyle(HisingenTheme.chartInfo.opacity(0.6))
-                    }
-                    // Split by the same gap rule as the raw reading, so an average drawn through a
-                    // fortnight of missing data does not look like one drawn through readings.
-                    ForEach(smoothed) { point in
-                        LineMark(
-                            x: .value(L10n.text("Date"), point.timestamp),
-                            y: .value(L10n.text("Smoothed"), unit.plotValue(kwhPer100Km: point.value)),
-                            series: .value(L10n.text("Segment"), smoothedSegmentByID[point.id] ?? 0)
-                        )
-                        .foregroundStyle(HisingenTheme.chartInfo)
-                        .lineStyle(StrokeStyle(lineWidth: 2))
-                        .interpolationMethod(.linear)
-                    }
-                    if let plotAverage {
-                        RuleMark(y: .value(L10n.text("Average consumption"), plotAverage))
-                            .foregroundStyle(HisingenTheme.inkMuted)
-                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                    }
-                }
-                .historyTimeAxis(spanning: points.map(\.timestamp))
-                .historyYAxis(unit.title)
-                .frame(height: chartHeight)
-                .accessibilityLabel(L10n.text("Energy consumption trend chart"))
-                .accessibilityValue(chartAccessibilityValue(points: smoothed.map { unit.plotValue(kwhPer100Km: $0.value) }))
-                .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
-                    title: L10n.text("Consumption Trend"),
-                    yLabel: unit.title,
-                    points: points.map { ($0.timestamp, unit.plotValue(kwhPer100Km: $0.kwhPer100Km)) }
-                ))
-                .hisAnimation(Motion.progress, value: periodDataKey)
-                if !smoothed.isEmpty {
-                    HStack(spacing: 10) {
-                        HistoryChartLegendItem(color: HisingenTheme.chartInfo.opacity(0.6), label: L10n.text("Reading"))
-                        HistoryChartLegendItem(color: HisingenTheme.chartInfo, label: L10n.text("5-point average"))
-                        if plotAverage != nil {
-                            HistoryChartLegendItem(color: HisingenTheme.inkMuted, label: L10n.text("Average consumption"), dashed: true)
+                ChartSwitcher(.consumption) {
+                    HistoryScrubChart(items: points, date: { $0.timestamp },
+                                      callout: { "\(Format.dateFormatter.string(from: $0.timestamp)) · \(unit.format(kwhPer100Km: $0.kwhPer100Km))" }) {
+                        // Raw readings are the evidence: muted points on a thin line. The moving
+                        // average is the reading of them, so it is the solid, heavier line.
+                        ForEach(points) { point in
+                            LineMark(
+                                x: .value(L10n.text("Date"), point.timestamp),
+                                y: .value(L10n.text("Consumption"), unit.plotValue(kwhPer100Km: point.kwhPer100Km)),
+                                series: .value(L10n.text("Segment"), segmentByID[point.id] ?? 0)
+                            )
+                            .foregroundStyle(HisingenTheme.chartInfo.opacity(0.35))
+                            .lineStyle(StrokeStyle(lineWidth: 1))
+                            .interpolationMethod(.linear)
+                            PointMark(
+                                x: .value(L10n.text("Date"), point.timestamp),
+                                y: .value(L10n.text("Consumption"), unit.plotValue(kwhPer100Km: point.kwhPer100Km))
+                            )
+                            .symbolSize(14)
+                            .foregroundStyle(HisingenTheme.chartInfo.opacity(0.6))
                         }
-                        Spacer()
+                        // Split by the same gap rule as the raw reading, so an average drawn through a
+                        // fortnight of missing data does not look like one drawn through readings.
+                        ForEach(smoothed) { point in
+                            LineMark(
+                                x: .value(L10n.text("Date"), point.timestamp),
+                                y: .value(L10n.text("Smoothed"), unit.plotValue(kwhPer100Km: point.value)),
+                                series: .value(L10n.text("Segment"), "average-\(smoothedSegmentByID[point.id] ?? 0)")
+                            )
+                            .foregroundStyle(HisingenTheme.chartInfo)
+                            .lineStyle(StrokeStyle(lineWidth: 2))
+                            .interpolationMethod(.linear)
+                        }
+                        if let plotAverage {
+                            RuleMark(y: .value(L10n.text("Average consumption"), plotAverage))
+                                .foregroundStyle(HisingenTheme.inkMuted)
+                                .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                        }
                     }
+                    .historyTimeAxis(spanning: points.map(\.timestamp))
+                    .historyYAxis(unit.title)
+                    .frame(height: chartHeight)
+                    .accessibilityLabel(L10n.text("Energy consumption trend chart"))
+                    .accessibilityValue(chartAccessibilityValue(points: smoothed.map { unit.plotValue(kwhPer100Km: $0.value) }))
+                    .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
+                        title: L10n.text("Consumption Trend"),
+                        yLabel: unit.title,
+                        points: points.map { ($0.timestamp, unit.plotValue(kwhPer100Km: $0.kwhPer100Km)) }
+                    ))
+                    .hisAnimation(Motion.progress, value: periodDataKey)
+                    if !smoothed.isEmpty {
+                        HStack(spacing: 10) {
+                            HistoryChartLegendItem(color: HisingenTheme.chartInfo.opacity(0.6), label: L10n.text("Reading"))
+                            HistoryChartLegendItem(color: HisingenTheme.chartInfo, label: L10n.text("5-point average"))
+                            if plotAverage != nil {
+                                HistoryChartLegendItem(color: HisingenTheme.inkMuted, label: L10n.text("Average consumption"), dashed: true)
+                            }
+                            Spacer()
+                        }
+                    }
+                } alternative: { view in
+                    consumptionAlternative(view, values: points.map { ($0.timestamp, unit.plotValue(kwhPer100Km: $0.kwhPer100Km)) },
+                                           unit: unit.title, color: HisingenTheme.chartInfo)
                 }
                 if let median, let average, abs(median - average) > 0.5 {
                     Text(L10n.format("Typical drive: %@ (average is pulled by outlier trips)",
@@ -176,36 +181,41 @@ extension HistoryDashboardView {
                     }
                 }
                 let fuelUnit = preferences.fuelEconomyUnit
-                HistoryScrubChart(items: points, date: { $0.timestamp },
-                                  callout: { "\(Format.dateFormatter.string(from: $0.timestamp)) · \(Format.fuelEconomy(lPer100Km: $0.kwhPer100Km, unit: fuelUnit))" }) {
-                    ForEach(points) { point in
-                        LineMark(
-                            x: .value(L10n.text("Date"), point.timestamp),
-                            y: .value(L10n.text("Consumption"), fuelUnit.plotValue(lPer100Km: point.kwhPer100Km)),
-                            series: .value(L10n.text("Segment"), segmentByID[point.id] ?? 0)
-                        )
-                        .foregroundStyle(HisingenTheme.chartAttention)
-                        .lineStyle(StrokeStyle(lineWidth: 1.5))
-                        .interpolationMethod(.linear)
-                        PointMark(
-                            x: .value(L10n.text("Date"), point.timestamp),
-                            y: .value(L10n.text("Consumption"), fuelUnit.plotValue(lPer100Km: point.kwhPer100Km))
-                        )
-                        .symbolSize(14)
-                        .foregroundStyle(HisingenTheme.chartAttention)
+                ChartSwitcher(.fuelConsumption) {
+                    HistoryScrubChart(items: points, date: { $0.timestamp },
+                                      callout: { "\(Format.dateFormatter.string(from: $0.timestamp)) · \(Format.fuelEconomy(lPer100Km: $0.kwhPer100Km, unit: fuelUnit))" }) {
+                        ForEach(points) { point in
+                            LineMark(
+                                x: .value(L10n.text("Date"), point.timestamp),
+                                y: .value(L10n.text("Consumption"), fuelUnit.plotValue(lPer100Km: point.kwhPer100Km)),
+                                series: .value(L10n.text("Segment"), segmentByID[point.id] ?? 0)
+                            )
+                            .foregroundStyle(HisingenTheme.chartAttention)
+                            .lineStyle(StrokeStyle(lineWidth: 1.5))
+                            .interpolationMethod(.linear)
+                            PointMark(
+                                x: .value(L10n.text("Date"), point.timestamp),
+                                y: .value(L10n.text("Consumption"), fuelUnit.plotValue(lPer100Km: point.kwhPer100Km))
+                            )
+                            .symbolSize(14)
+                            .foregroundStyle(HisingenTheme.chartAttention)
+                        }
                     }
+                    .historyTimeAxis(spanning: points.map(\.timestamp))
+                    .historyYAxis(fuelUnit.suffix)
+                    .frame(height: chartHeight)
+                    .accessibilityLabel(L10n.text("Fuel consumption trend chart"))
+                    .accessibilityValue(chartAccessibilityValue(points: points.map { fuelUnit.plotValue(lPer100Km: $0.kwhPer100Km) }))
+                    .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
+                        title: L10n.text("Fuel Consumption Trend"),
+                        yLabel: fuelUnit.suffix,
+                        points: points.map { ($0.timestamp, fuelUnit.plotValue(lPer100Km: $0.kwhPer100Km)) }
+                    ))
+                    .hisAnimation(Motion.progress, value: periodDataKey)
+                } alternative: { view in
+                    consumptionAlternative(view, values: points.map { ($0.timestamp, fuelUnit.plotValue(lPer100Km: $0.kwhPer100Km)) },
+                                           unit: fuelUnit.suffix, color: HisingenTheme.chartAttention)
                 }
-                .historyTimeAxis(spanning: points.map(\.timestamp))
-                .historyYAxis(fuelUnit.suffix)
-                .frame(height: chartHeight)
-                .accessibilityLabel(L10n.text("Fuel consumption trend chart"))
-                .accessibilityValue(chartAccessibilityValue(points: points.map { fuelUnit.plotValue(lPer100Km: $0.kwhPer100Km) }))
-                .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
-                    title: L10n.text("Fuel Consumption Trend"),
-                    yLabel: fuelUnit.suffix,
-                    points: points.map { ($0.timestamp, fuelUnit.plotValue(lPer100Km: $0.kwhPer100Km)) }
-                ))
-                .hisAnimation(Motion.progress, value: periodDataKey)
                 Text(L10n.text("Vehicle-reported litres per 100 km between fill-ups. Short, cold trips raise it."))
                     .hisType(.micro).foregroundStyle(.secondary)
                 dataConfidenceNote(for: points.map(\.timestamp))
@@ -229,52 +239,60 @@ extension HistoryDashboardView {
                             .monospacedDigit()
                     }
                 }
-                HistoryScrubChart(items: odometerPoints, date: { $0.timestamp },
-                                  callout: { "\(Format.dateFormatter.string(from: $0.timestamp)) · \(Format.distance(km: $0.odometerKm, decimals: 0, unit: preferences.distanceUnit, grouped: true))" }) {
-                    ForEach(odometerPoints) { point in
-                        LineMark(
-                            x: .value(L10n.text("Date"), point.timestamp),
-                            y: .value(L10n.text("Odometer"), preferences.distanceUnit.convert(km: point.odometerKm)),
-                            series: .value(L10n.text("Segment"), segmentByID[point.id] ?? 0)
-                        )
-                        .foregroundStyle(HisingenTheme.chartInfo)
-                        .lineStyle(StrokeStyle(lineWidth: 1.5))
-                        .interpolationMethod(.monotone)
+                ChartSwitcher(.odometer) {
+                    HistoryScrubChart(items: odometerPoints, date: { $0.timestamp },
+                                      callout: { "\(Format.dateFormatter.string(from: $0.timestamp)) · \(Format.distance(km: $0.odometerKm, decimals: 0, unit: preferences.distanceUnit, grouped: true))" }) {
+                        ForEach(odometerPoints) { point in
+                            LineMark(
+                                x: .value(L10n.text("Date"), point.timestamp),
+                                y: .value(L10n.text("Odometer"), preferences.distanceUnit.convert(km: point.odometerKm)),
+                                series: .value(L10n.text("Segment"), segmentByID[point.id] ?? 0)
+                            )
+                            .foregroundStyle(HisingenTheme.chartInfo)
+                            .lineStyle(StrokeStyle(lineWidth: 1.5))
+                            .interpolationMethod(.monotone)
+                        }
                     }
+                    .chartYScale(domain: .automatic(includesZero: false))
+                    .historyTimeAxis(spanning: odometerPoints.map(\.timestamp))
+                    .historyYAxis(preferences.distanceUnit.suffix)
+                    .frame(height: chartHeight)
+                    .accessibilityLabel(L10n.text("Odometer history chart"))
+                    .accessibilityValue(chartAccessibilityValue(points: odometerPoints.map { Double($0.odometerKm) }))
+                    .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
+                        title: L10n.text("Odometer History"),
+                        yLabel: preferences.distanceUnit.suffix,
+                        points: odometerPoints.map { ($0.timestamp, preferences.distanceUnit.convert(km: $0.odometerKm)) },
+                        valueFormat: { String(format: "%.0f", locale: L10n.displayLocale, $0) }
+                    ))
+                    .hisAnimation(Motion.progress, value: periodDataKey)
+                } alternative: { _ in
+                    yearAgainstYearView
                 }
-                .chartYScale(domain: .automatic(includesZero: false))
-                .historyTimeAxis(spanning: odometerPoints.map(\.timestamp))
-                .historyYAxis(preferences.distanceUnit.suffix)
-                .frame(height: chartHeight)
-                .accessibilityLabel(L10n.text("Odometer history chart"))
-                .accessibilityValue(chartAccessibilityValue(points: odometerPoints.map { Double($0.odometerKm) }))
-                .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
-                    title: L10n.text("Odometer History"),
-                    yLabel: preferences.distanceUnit.suffix,
-                    points: odometerPoints.map { ($0.timestamp, preferences.distanceUnit.convert(km: $0.odometerKm)) },
-                    valueFormat: { String(format: "%.0f", locale: L10n.displayLocale, $0) }
-                ))
-                .hisAnimation(Motion.progress, value: periodDataKey)
                 if monthly.count >= 2 {
                     // This chart ignores the period selector, so it says so where it is drawn.
                     Text(L10n.text("All recorded history")).hisType(.caption).foregroundStyle(HisingenTheme.inkMuted)
-                    Chart(monthly) { bucket in
-                        BarMark(
-                            x: .value(L10n.text("Month"), bucket.month, unit: .month),
-                            y: .value(L10n.text("Distance"), preferences.distanceUnit.convert(km: bucket.distanceKm))
-                        )
-                        .foregroundStyle(HisingenTheme.chartInfo.opacity(0.6))
+                    ChartSwitcher(.monthlyMileage) {
+                        Chart(monthly) { bucket in
+                            BarMark(
+                                x: .value(L10n.text("Month"), bucket.month, unit: .month),
+                                y: .value(L10n.text("Distance"), preferences.distanceUnit.convert(km: bucket.distanceKm))
+                            )
+                            .foregroundStyle(HisingenTheme.chartInfo.opacity(0.6))
+                        }
+                        .historyTimeAxis(spanning: monthly.map(\.month), monthly: true)
+                        .historyYAxis(preferences.distanceUnit.suffix)
+                        .frame(height: chartHeight * 0.7)
+                        .accessibilityLabel(L10n.text("Monthly mileage chart"))
+                        .accessibilityValue(chartAccessibilityValue(points: monthly.map { $0.distanceKm }))
+                        .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
+                            title: L10n.text("Monthly mileage chart"), yLabel: preferences.distanceUnit.suffix,
+                            points: monthly.map { ($0.month, preferences.distanceUnit.convert(km: $0.distanceKm)) },
+                            valueFormat: { String(format: "%.0f", locale: L10n.displayLocale, $0) }))
+                        .hisAnimation(Motion.progress, value: lifetimeDataKey)
+                    } alternative: { _ in
+                        sameMonthLastYearView(monthly)
                     }
-                    .historyTimeAxis(spanning: monthly.map(\.month), monthly: true)
-                    .historyYAxis(preferences.distanceUnit.suffix)
-                    .frame(height: chartHeight * 0.7)
-                    .accessibilityLabel(L10n.text("Monthly mileage chart"))
-                    .accessibilityValue(chartAccessibilityValue(points: monthly.map { $0.distanceKm }))
-                    .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
-                        title: L10n.text("Monthly mileage chart"), yLabel: preferences.distanceUnit.suffix,
-                        points: monthly.map { ($0.month, preferences.distanceUnit.convert(km: $0.distanceKm)) },
-                        valueFormat: { String(format: "%.0f", locale: L10n.displayLocale, $0) }))
-                    .hisAnimation(Motion.progress, value: lifetimeDataKey)
                 }
                 batteryWarrantyStat(kmPerDay: kmPerDay)
                 if let kmPerDay {
@@ -308,36 +326,40 @@ extension HistoryDashboardView {
                 }
                 batteryLevelSection
                 if records.count >= 2 {
-                    HistoryScrubChart(items: records, date: { $0.timestamp },
-                                      callout: { "\(Format.dateFormatter.string(from: $0.timestamp)) · \(Format.percent($0.stateOfHealthPct, decimals: 1))" }) {
-                        ForEach(records) { record in
-                            LineMark(
-                                x: .value(L10n.text("Date"), record.timestamp),
-                                y: .value(L10n.text("State of Health"), record.stateOfHealthPct)
-                            )
-                            .foregroundStyle(HisingenTheme.chartHealth)
-                            .lineStyle(StrokeStyle(lineWidth: 1.5))
-                            .interpolationMethod(.monotone)
-                            PointMark(
-                                x: .value(L10n.text("Date"), record.timestamp),
-                                y: .value(L10n.text("State of Health"), record.stateOfHealthPct)
-                            )
-                            .symbolSize(16)
-                            .foregroundStyle(HisingenTheme.chartHealth.opacity(0.85))
+                    ChartSwitcher(.batteryHealth) {
+                        HistoryScrubChart(items: records, date: { $0.timestamp },
+                                          callout: { "\(Format.dateFormatter.string(from: $0.timestamp)) · \(Format.percent($0.stateOfHealthPct, decimals: 1))" }) {
+                            ForEach(records) { record in
+                                LineMark(
+                                    x: .value(L10n.text("Date"), record.timestamp),
+                                    y: .value(L10n.text("State of Health"), record.stateOfHealthPct)
+                                )
+                                .foregroundStyle(HisingenTheme.chartHealth)
+                                .lineStyle(StrokeStyle(lineWidth: 1.5))
+                                .interpolationMethod(.monotone)
+                                PointMark(
+                                    x: .value(L10n.text("Date"), record.timestamp),
+                                    y: .value(L10n.text("State of Health"), record.stateOfHealthPct)
+                                )
+                                .symbolSize(16)
+                                .foregroundStyle(HisingenTheme.chartHealth.opacity(0.85))
+                            }
                         }
+                        .chartYScale(domain: sohDomain(records))
+                        .historyTimeAxis(spanning: records.map(\.timestamp))
+                        .historyYAxis("%")
+                        .frame(height: chartHeight)
+                        .accessibilityLabel(L10n.text("Battery health trend chart"))
+                        .accessibilityValue(chartAccessibilityValue(points: records.map { $0.stateOfHealthPct }))
+                        .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
+                            title: L10n.text("Battery Health Trend"),
+                            yLabel: "%",
+                            points: records.map { ($0.timestamp, $0.stateOfHealthPct) }
+                        ))
+                        .hisAnimation(Motion.progress, value: lifetimeDataKey)
+                    } alternative: { view in
+                        batteryHealthAlternative(view, records: records)
                     }
-                    .chartYScale(domain: sohDomain(records))
-                    .historyTimeAxis(spanning: records.map(\.timestamp))
-                    .historyYAxis("%")
-                    .frame(height: chartHeight)
-                    .accessibilityLabel(L10n.text("Battery health trend chart"))
-                    .accessibilityValue(chartAccessibilityValue(points: records.map { $0.stateOfHealthPct }))
-                    .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
-                        title: L10n.text("Battery Health Trend"),
-                        yLabel: "%",
-                        points: records.map { ($0.timestamp, $0.stateOfHealthPct) }
-                    ))
-                    .hisAnimation(Motion.progress, value: lifetimeDataKey)
                 }
                 if let latest {
                     KVRow(L10n.text("Degradation"),
@@ -404,39 +426,43 @@ extension HistoryDashboardView {
                     }
                 }
                 if !aqiPoints.isEmpty {
-                    HistoryScrubChart(items: chronological.filter { $0.airQualityIndex != nil },
-                                      date: { $0.timestamp },
-                                      callout: { "\(Format.dateFormatter.string(from: $0.timestamp)) · \(L10n.format("%d AQI", Int($0.airQualityIndex ?? 0)))" }) {
-                        ForEach(aqiPoints, id: \.record.id) { item in
-                            LineMark(
-                                x: .value(L10n.text("Date"), item.record.timestamp),
-                                y: .value(L10n.text("Air Quality Index"), item.aqi),
-                                series: .value(L10n.text("Segment"), aqiSegmentByID[item.record.id] ?? 0)
-                            )
-                            .foregroundStyle(HisingenTheme.chartInfo)
-                            .lineStyle(StrokeStyle(lineWidth: 1.5))
-                            .interpolationMethod(.linear)
-                        }
-                        RuleMark(y: .value(L10n.text("Moderate Threshold"), 50))
-                            .foregroundStyle(HisingenTheme.semanticWarning.opacity(0.35))
-                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                            .annotation(position: .top, alignment: .leading) {
-                                Text(L10n.text("Moderate"))
-                                    .hisType(.micro, weight: .medium)
-                                    .foregroundStyle(HisingenTheme.semanticWarning)
+                    ChartSwitcher(.airQuality) {
+                        HistoryScrubChart(items: chronological.filter { $0.airQualityIndex != nil },
+                                          date: { $0.timestamp },
+                                          callout: { "\(Format.dateFormatter.string(from: $0.timestamp)) · \(L10n.format("%d AQI", Int($0.airQualityIndex ?? 0)))" }) {
+                            ForEach(aqiPoints, id: \.record.id) { item in
+                                LineMark(
+                                    x: .value(L10n.text("Date"), item.record.timestamp),
+                                    y: .value(L10n.text("Air Quality Index"), item.aqi),
+                                    series: .value(L10n.text("Segment"), aqiSegmentByID[item.record.id] ?? 0)
+                                )
+                                .foregroundStyle(HisingenTheme.chartInfo)
+                                .lineStyle(StrokeStyle(lineWidth: 1.5))
+                                .interpolationMethod(.linear)
                             }
+                            RuleMark(y: .value(L10n.text("Moderate Threshold"), 50))
+                                .foregroundStyle(HisingenTheme.semanticWarning.opacity(0.35))
+                                .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                                .annotation(position: .top, alignment: .leading) {
+                                    Text(L10n.text("Moderate"))
+                                        .hisType(.micro, weight: .medium)
+                                        .foregroundStyle(HisingenTheme.semanticWarning)
+                                }
+                        }
+                        .historyTimeAxis(spanning: aqiPoints.map { $0.record.timestamp })
+                        .historyYAxis(L10n.text("AQI"))
+                        .frame(height: chartHeight)
+                        .accessibilityLabel(L10n.text("Air quality index trend chart"))
+                        .accessibilityValue(chartAccessibilityValue(points: aqiPoints.map { $0.aqi }))
+                        .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
+                            title: L10n.text("Cabin Air Quality Trend"),
+                            yLabel: L10n.text("AQI"),
+                            points: aqiPoints.map { ($0.record.timestamp, $0.aqi) }
+                        ))
+                        .hisAnimation(Motion.progress, value: periodDataKey)
+                    } alternative: { view in
+                        airQualityAlternative(view, points: aqiPoints.map { ($0.record.timestamp, $0.aqi) })
                     }
-                    .historyTimeAxis(spanning: aqiPoints.map { $0.record.timestamp })
-                    .historyYAxis(L10n.text("AQI"))
-                    .frame(height: chartHeight)
-                    .accessibilityLabel(L10n.text("Air quality index trend chart"))
-                    .accessibilityValue(chartAccessibilityValue(points: aqiPoints.map { $0.aqi }))
-                    .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
-                        title: L10n.text("Cabin Air Quality Trend"),
-                        yLabel: L10n.text("AQI"),
-                        points: aqiPoints.map { ($0.record.timestamp, $0.aqi) }
-                    ))
-                    .hisAnimation(Motion.progress, value: periodDataKey)
                 }
                 if pm25Points.count >= 2 || pm10Points.count >= 2 {
                     Chart {
@@ -652,50 +678,54 @@ extension HistoryDashboardView {
                         .monospacedDigit()
                 }
                 let tempUnit = preferences.temperatureUnit
-                HistoryScrubChart(items: plotted, date: { $0.timestamp },
-                                  callout: { "\(Format.dateFormatter.string(from: $0.timestamp)) · \(Format.temperature(celsius: $0.interiorCelsius ?? 0, unit: tempUnit))" }) {
-                    // Each run of readings is its own line, and a stretch with no readings is a
-                    // break, as the caption below says. It used to draw straight across the gap.
-                    ForEach(plotted) { record in
-                        LineMark(
-                            x: .value(L10n.text("Date"), record.timestamp),
-                            y: .value(L10n.text("Interior"), tempUnit.convert(celsius: record.interiorCelsius ?? 0)),
-                            series: .value(L10n.text("Segment"), "interior-\(interiorRuns[record.id] ?? 0)")
-                        )
-                        .foregroundStyle(HisingenTheme.chartAttention)
-                        .lineStyle(StrokeStyle(lineWidth: 1.5))
-                        .interpolationMethod(.linear)
+                ChartSwitcher(.cabinTemperature) {
+                    HistoryScrubChart(items: plotted, date: { $0.timestamp },
+                                      callout: { "\(Format.dateFormatter.string(from: $0.timestamp)) · \(Format.temperature(celsius: $0.interiorCelsius ?? 0, unit: tempUnit))" }) {
+                        // Each run of readings is its own line, and a stretch with no readings is a
+                        // break, as the caption below says. It used to draw straight across the gap.
+                        ForEach(plotted) { record in
+                            LineMark(
+                                x: .value(L10n.text("Date"), record.timestamp),
+                                y: .value(L10n.text("Interior"), tempUnit.convert(celsius: record.interiorCelsius ?? 0)),
+                                series: .value(L10n.text("Segment"), "interior-\(interiorRuns[record.id] ?? 0)")
+                            )
+                            .foregroundStyle(HisingenTheme.chartAttention)
+                            .lineStyle(StrokeStyle(lineWidth: 1.5))
+                            .interpolationMethod(.linear)
+                        }
+                        ForEach(setpointRecords) { record in
+                            LineMark(
+                                x: .value(L10n.text("Date"), record.timestamp),
+                                y: .value(L10n.text("Setpoint"), tempUnit.convert(celsius: record.requestedCelsius ?? 0)),
+                                series: .value(L10n.text("Segment"), "setpoint-\(setpointRuns[record.id] ?? 0)")
+                            )
+                            .foregroundStyle(HisingenTheme.chartInfo)
+                            .lineStyle(StrokeStyle(lineWidth: 1.2, dash: [4, 4]))
+                            .interpolationMethod(.linear)
+                        }
                     }
-                    ForEach(setpointRecords) { record in
-                        LineMark(
-                            x: .value(L10n.text("Date"), record.timestamp),
-                            y: .value(L10n.text("Setpoint"), tempUnit.convert(celsius: record.requestedCelsius ?? 0)),
-                            series: .value(L10n.text("Segment"), "setpoint-\(setpointRuns[record.id] ?? 0)")
-                        )
-                        .foregroundStyle(HisingenTheme.chartInfo)
-                        .lineStyle(StrokeStyle(lineWidth: 1.2, dash: [4, 4]))
-                        .interpolationMethod(.linear)
+                    .historyTimeAxis(spanning: plotted.map(\.timestamp))
+                    .historyYAxis(tempUnit.suffix)
+                    .frame(height: chartHeight * 0.9)
+                    .accessibilityLabel(L10n.text("Cabin temperature trend chart"))
+                    .accessibilityValue(chartAccessibilityValue(
+                        points: plotted.compactMap { $0.interiorCelsius }
+                            .map { tempUnit.convert(celsius: $0) }))
+                    .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
+                        title: L10n.text("Cabin Temperature Trend"), yLabel: tempUnit.suffix,
+                        points: plotted.compactMap { record in
+                            record.interiorCelsius.map { (record.timestamp, tempUnit.convert(celsius: $0)) }
+                        }))
+                    .hisAnimation(Motion.progress, value: lifetimeDataKey)
+                    HStack(spacing: 10) {
+                        HistoryChartLegendItem(color: HisingenTheme.chartAttention, label: L10n.text("Interior"))
+                        if !setpointRecords.isEmpty {
+                            HistoryChartLegendItem(color: HisingenTheme.chartInfo, label: L10n.text("Setpoint"), dashed: true)
+                        }
+                        Spacer()
                     }
-                }
-                .historyTimeAxis(spanning: plotted.map(\.timestamp))
-                .historyYAxis(tempUnit.suffix)
-                .frame(height: chartHeight * 0.9)
-                .accessibilityLabel(L10n.text("Cabin temperature trend chart"))
-                .accessibilityValue(chartAccessibilityValue(
-                    points: plotted.compactMap { $0.interiorCelsius }
-                        .map { tempUnit.convert(celsius: $0) }))
-                .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
-                    title: L10n.text("Cabin Temperature Trend"), yLabel: tempUnit.suffix,
-                    points: plotted.compactMap { record in
-                        record.interiorCelsius.map { (record.timestamp, tempUnit.convert(celsius: $0)) }
-                    }))
-                .hisAnimation(Motion.progress, value: lifetimeDataKey)
-                HStack(spacing: 10) {
-                    HistoryChartLegendItem(color: HisingenTheme.chartAttention, label: L10n.text("Interior"))
-                    if !setpointRecords.isEmpty {
-                        HistoryChartLegendItem(color: HisingenTheme.chartInfo, label: L10n.text("Setpoint"), dashed: true)
-                    }
-                    Spacer()
+                } alternative: { view in
+                    cabinTemperatureAlternative(view, records: chronological)
                 }
                 Text(L10n.text("Recorded while the vehicle reported climate status. Setpoints appear dashed; gaps mean the car was asleep or not reporting."))
                     .hisType(.micro).foregroundStyle(.secondary)

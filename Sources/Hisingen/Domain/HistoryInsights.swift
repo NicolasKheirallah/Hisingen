@@ -381,10 +381,12 @@ enum HistoryInsights {
     /// blow the average up toward infinity rather than report something meaningful, and `nil`
     /// above a sustained 200 km/h; no road car averages that across a whole trip, so a value
     /// that high means the provider's distance and duration disagree (a recorded gap, most
-    /// often) and the quotient would be our invention, not the car's.
+    /// often) and the quotient would be our invention, not the car's. The same goes for 20 km or
+    /// more at under 10 km/h: the duration then counts hours parked between two reports.
     static func averageSpeedKmh(_ trip: TripHistoryEntry) -> Double? {
         guard trip.duration >= 30 else { return nil }
         let average = trip.distanceKm / (trip.duration / 3_600)
+        if trip.distanceKm >= 20, average < 10 { return nil }
         return average <= 200 ? average : nil
     }
 

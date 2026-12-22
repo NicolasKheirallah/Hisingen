@@ -25,41 +25,47 @@ extension HistoryDashboardView {
         return AnyView(HistoryCardSurface {
             VStack(alignment: .leading, spacing: 8) {
                 HistorySectionHeading(symbol: "clock.arrow.circlepath", title: L10n.text("Driving Patterns"), color: HisingenTheme.semanticActive)
-                Chart(hours) { bucket in
-                    BarMark(
-                        x: .value(L10n.text("Hour"), bucket.hour),
-                        y: .value(L10n.text("Trips"), bucket.tripCount)
-                    )
-                    .foregroundStyle(HisingenTheme.chartInfo)
-                }
-                // Half a bar of room each side, so the midnight and 23:00 bars are not cut in half.
-                .chartXScale(domain: -0.5...23.5)
-                .chartXAxis {
-                    AxisMarks(values: [0, 6, 12, 18, 23]) { tick in
-                        AxisGridLine().foregroundStyle(HisingenTheme.hairline)
-                        AxisTick().foregroundStyle(HisingenTheme.hairline)
-                        if let hour = tick.as(Int.self) {
-                            AxisValueLabel {
-                                Text(Format.clockTime(hour: hour))
-                                    .hisType(.caption).foregroundStyle(HisingenTheme.inkMuted)
+                ChartSwitcher(.drivingPatterns) {
+                    Chart(hours) { bucket in
+                        BarMark(
+                            x: .value(L10n.text("Hour"), bucket.hour),
+                            y: .value(L10n.text("Trips"), bucket.tripCount)
+                        )
+                        .foregroundStyle(HisingenTheme.chartInfo)
+                    }
+                    // Half a bar of room each side, so the midnight and 23:00 bars are not cut in half.
+                    .chartXScale(domain: -0.5...23.5)
+                    .chartXAxis {
+                        AxisMarks(values: [0, 6, 12, 18, 23]) { tick in
+                            AxisGridLine().foregroundStyle(HisingenTheme.hairline)
+                            AxisTick().foregroundStyle(HisingenTheme.hairline)
+                            if let hour = tick.as(Int.self) {
+                                AxisValueLabel(anchor: hour == 0 ? .topLeading : hour == 23 ? .topTrailing : .top,
+                                               collisionResolution: .greedy) {
+                                    Text(Format.clockTime(hour: hour))
+                                        .hisType(.caption).foregroundStyle(HisingenTheme.inkMuted)
+                                        .fixedSize()
+                                }
                             }
                         }
                     }
+                    .historyYAxis(L10n.text("Trips"))
+                    .frame(height: chartHeight * 0.7)
+                    .accessibilityLabel(L10n.text("Departures by hour of day chart"))
+                    .accessibilityValue(chartAccessibilityValue(points: hours.map { Double($0.tripCount) }))
+                    .accessibilityChartDescriptor(NumericSeriesAXDescriptor(
+                        title: L10n.text("Departures by hour of day chart"),
+                        xLabel: L10n.text("Hour"),
+                        yLabel: L10n.text("Trips"),
+                        series: [.init(name: L10n.text("Trips"),
+                                       points: hours.map { (Double($0.hour), Double($0.tripCount)) })],
+                        xFormat: { Format.clockTime(hour: Int($0.rounded())) },
+                        yFormat: { String(format: "%d", locale: L10n.displayLocale, Int($0.rounded())) }
+                    ))
+                    .hisAnimation(Motion.progress, value: periodDataKey)
+                } alternative: { view in
+                    drivingPatternsAlternative(view)
                 }
-                .historyYAxis(L10n.text("Trips"))
-                .frame(height: chartHeight * 0.7)
-                .accessibilityLabel(L10n.text("Departures by hour of day chart"))
-                .accessibilityValue(chartAccessibilityValue(points: hours.map { Double($0.tripCount) }))
-                .accessibilityChartDescriptor(NumericSeriesAXDescriptor(
-                    title: L10n.text("Departures by hour of day chart"),
-                    xLabel: L10n.text("Hour"),
-                    yLabel: L10n.text("Trips"),
-                    series: [.init(name: L10n.text("Trips"),
-                                   points: hours.map { (Double($0.hour), Double($0.tripCount)) })],
-                    xFormat: { Format.clockTime(hour: Int($0.rounded())) },
-                    yFormat: { String(format: "%d", locale: L10n.displayLocale, Int($0.rounded())) }
-                ))
-                .hisAnimation(Motion.progress, value: periodDataKey)
                 HStack(spacing: 12) {
                     curveStat(L10n.text("Weekday / day"),
                               Format.distance(km: split.weekdayKmPerDay, decimals: 1, unit: preferences.distanceUnit))
@@ -174,53 +180,57 @@ extension HistoryDashboardView {
         return HistoryCardSurface {
             VStack(alignment: .leading, spacing: 8) {
                 HistorySectionHeading(symbol: "chart.bar", title: L10n.text("Distance Over Time"), color: HisingenTheme.semanticActive)
-                // Past about six weeks a daily bar is under a few points wide, so the weekly
-                // total takes over rather than drawing both resolutions of the same trips.
-                if daily.count > 45, weekly.count >= 2 {
-                    HistoryScrubChart(items: weekly, date: { $0.week }, ruleUnit: .weekOfYear,
-                                      callout: { "\(Format.dateFormatter.string(from: $0.week)) · \(Format.distance(km: $0.distanceKm, decimals: 0, unit: preferences.distanceUnit))" }) {
-                        ForEach(weekly) { bucket in
-                            BarMark(
-                                x: .value(L10n.text("Week"), bucket.week, unit: .weekOfYear),
-                                y: .value(L10n.text("Distance"), preferences.distanceUnit.convert(km: bucket.distanceKm))
-                            )
-                            .foregroundStyle(HisingenTheme.chartInfo)
+                ChartSwitcher(.distance) {
+                    // Past about six weeks a daily bar is under a few points wide, so the weekly
+                    // total takes over rather than drawing both resolutions of the same trips.
+                    if daily.count > 45, weekly.count >= 2 {
+                        HistoryScrubChart(items: weekly, date: { $0.week }, ruleUnit: .weekOfYear,
+                                          callout: { "\(Format.dateFormatter.string(from: $0.week)) · \(Format.distance(km: $0.distanceKm, decimals: 0, unit: preferences.distanceUnit))" }) {
+                            ForEach(weekly) { bucket in
+                                BarMark(
+                                    x: .value(L10n.text("Week"), bucket.week, unit: .weekOfYear),
+                                    y: .value(L10n.text("Distance"), preferences.distanceUnit.convert(km: bucket.distanceKm))
+                                )
+                                .foregroundStyle(HisingenTheme.chartInfo)
+                            }
                         }
-                    }
-                    .historyTimeAxis(spanning: weekly.map(\.week))
-                    .historyYAxis(preferences.distanceUnit.suffix)
-                    .frame(height: chartHeight * 1.35)
-                    .accessibilityLabel(L10n.text("Weekly distance chart"))
-                    .accessibilityValue(chartAccessibilityValue(points: weekly.map { preferences.distanceUnit.convert(km: $0.distanceKm) }))
-                    .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
-                        title: L10n.text("Weekly distance chart"), yLabel: preferences.distanceUnit.suffix,
-                        points: weekly.map { ($0.week, preferences.distanceUnit.convert(km: $0.distanceKm)) }))
-                    .hisAnimation(Motion.progress, value: periodDataKey)
-                } else {
-                    HistoryScrubChart(items: daily, date: { $0.day }, ruleUnit: .day,
-                                      callout: { "\(Format.dateFormatter.string(from: $0.day)) · \(Format.distance(km: $0.distanceKm, decimals: 1, unit: preferences.distanceUnit))" }) {
-                        ForEach(daily) { day in
-                            BarMark(
-                                x: .value(L10n.text("Date"), day.day, unit: .day),
-                                y: .value(L10n.text("Distance"), preferences.distanceUnit.convert(km: day.distanceKm)),
-                                width: .ratio(0.65)
-                            )
-                            .foregroundStyle(HisingenTheme.chartInfo)
+                        .historyTimeAxis(spanning: weekly.map(\.week))
+                        .historyYAxis(preferences.distanceUnit.suffix)
+                        .frame(height: chartHeight * 1.35)
+                        .accessibilityLabel(L10n.text("Weekly distance chart"))
+                        .accessibilityValue(chartAccessibilityValue(points: weekly.map { preferences.distanceUnit.convert(km: $0.distanceKm) }))
+                        .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
+                            title: L10n.text("Weekly distance chart"), yLabel: preferences.distanceUnit.suffix,
+                            points: weekly.map { ($0.week, preferences.distanceUnit.convert(km: $0.distanceKm)) }))
+                        .hisAnimation(Motion.progress, value: periodDataKey)
+                    } else {
+                        HistoryScrubChart(items: daily, date: { $0.day }, ruleUnit: .day,
+                                          callout: { "\(Format.dateFormatter.string(from: $0.day)) · \(Format.distance(km: $0.distanceKm, decimals: 1, unit: preferences.distanceUnit))" }) {
+                            ForEach(daily) { day in
+                                BarMark(
+                                    x: .value(L10n.text("Date"), day.day, unit: .day),
+                                    y: .value(L10n.text("Distance"), preferences.distanceUnit.convert(km: day.distanceKm)),
+                                    width: .ratio(0.65)
+                                )
+                                .foregroundStyle(HisingenTheme.chartInfo)
+                            }
                         }
+                        .historyTimeAxis(spanning: daily.map(\.day))
+                        .historyYAxis(preferences.distanceUnit.suffix)
+                        .frame(height: chartHeight * 1.35)
+                        .accessibilityLabel(L10n.text("Trip distance history chart"))
+                        .accessibilityValue(chartAccessibilityValue(
+                            points: daily.map { preferences.distanceUnit.convert(km: $0.distanceKm) }
+                        ))
+                        .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
+                            title: L10n.text("Distance Over Time"),
+                            yLabel: preferences.distanceUnit.suffix,
+                            points: daily.map { ($0.day, preferences.distanceUnit.convert(km: $0.distanceKm)) }
+                        ))
+                        .hisAnimation(Motion.progress, value: periodDataKey)
                     }
-                    .historyTimeAxis(spanning: daily.map(\.day))
-                    .historyYAxis(preferences.distanceUnit.suffix)
-                    .frame(height: chartHeight * 1.35)
-                    .accessibilityLabel(L10n.text("Trip distance history chart"))
-                    .accessibilityValue(chartAccessibilityValue(
-                        points: daily.map { preferences.distanceUnit.convert(km: $0.distanceKm) }
-                    ))
-                    .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
-                        title: L10n.text("Distance Over Time"),
-                        yLabel: preferences.distanceUnit.suffix,
-                        points: daily.map { ($0.day, preferences.distanceUnit.convert(km: $0.distanceKm)) }
-                    ))
-                    .hisAnimation(Motion.progress, value: periodDataKey)
+                } alternative: { view in
+                    distanceAlternative(view, daily: daily)
                 }
                 if let longest {
                     HStack(spacing: 12) {

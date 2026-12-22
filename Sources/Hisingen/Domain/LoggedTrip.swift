@@ -29,10 +29,13 @@ struct LoggedTrip: Equatable, Identifiable, Sendable {
         "\(idPrefix)import-\(Int(startedAt.timeIntervalSince1970))-\(Int((distanceKm * 10).rounded()))"
     }
 
-    var entry: TripHistoryEntry {
+    var entry: TripHistoryEntry { entry(ambientTemperatureCelsius: nil) }
+
+    /// A logged trip has no thermometer of its own; the detected trip it was driven inside may.
+    private func entry(ambientTemperatureCelsius: Double?) -> TripHistoryEntry {
         TripHistoryEntry(
             id: id, vin: vin, startedAt: startedAt, endedAt: endedAt, distanceKm: distanceKm,
-            averageConsumption: averageConsumption, ambientTemperatureCelsius: nil,
+            averageConsumption: averageConsumption, ambientTemperatureCelsius: ambientTemperatureCelsius,
             startLatitude: startLatitude, startLongitude: startLongitude,
             endLatitude: endLatitude, endLongitude: endLongitude
         )
@@ -47,13 +50,18 @@ struct LoggedTrip: Equatable, Identifiable, Sendable {
                       slack: TimeInterval = 15 * 60) -> [TripHistoryEntry] {
         guard !logged.isEmpty else { return detected }
         var claimed: [String: Double] = [:]
+        var temperatures: [String: Double] = [:]
         for trip in logged {
             let middle = trip.startedAt.addingTimeInterval(trip.endedAt.timeIntervalSince(trip.startedAt) / 2)
             let holder = detected.first { $0.startedAt <= middle && middle <= $0.endedAt }
                 ?? detected.first {
                     $0.startedAt.addingTimeInterval(-slack) <= middle && middle <= $0.endedAt.addingTimeInterval(slack)
                 }
-            if let holder { claimed[holder.id, default: 0] += trip.distanceKm }
+            if let holder {
+                claimed[holder.id, default: 0] += trip.distanceKm
+                // A gap can span a night; its temperature says nothing about the drive.
+                if !holder.isReconciledGap { temperatures[trip.id] = holder.ambientTemperatureCelsius }
+            }
         }
         let remaining = detected.compactMap { trip -> TripHistoryEntry? in
             guard let distance = claimed[trip.id] else { return trip }
@@ -68,7 +76,8 @@ struct LoggedTrip: Equatable, Identifiable, Sendable {
                 isReconciledGap: trip.isReconciledGap
             )
         }
-        return (remaining + logged.map(\.entry)).sorted { $0.endedAt > $1.endedAt }
+        let entries = logged.map { $0.entry(ambientTemperatureCelsius: temperatures[$0.id]) }
+        return (remaining + entries).sorted { $0.endedAt > $1.endedAt }
     }
 }
 
