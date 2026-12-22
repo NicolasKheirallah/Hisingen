@@ -1,0 +1,1 @@
+- **Theme changes.** Open views now update their colours when you choose a theme or edit its palette.

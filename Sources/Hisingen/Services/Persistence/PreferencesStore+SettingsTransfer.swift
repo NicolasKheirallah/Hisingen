@@ -72,11 +72,13 @@ extension PreferencesStore {
         // An archive exported before a theme was renamed still carries the old identifier.
         migrateRenamedThemeIdentifiers()
         CustomThemeStore.invalidate()
+        themeChanges.revision &+= 1
     }
 
     func resetTransferableSettings() {
         for key in d.dictionaryRepresentation().keys where Self.isTransferableSettingsKey(key) {
             d.removeObject(forKey: key)
         }
+        themeChanges.revision &+= 1
     }
 }

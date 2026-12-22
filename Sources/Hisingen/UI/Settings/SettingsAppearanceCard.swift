@@ -197,11 +197,12 @@ struct SettingsAppearanceCard: View {
                     CustomThemeStore.save(saved)
                     customThemes = CustomThemeStore.all()
                     editingTheme = nil
-                    if editingIsNew { select(saved.theme) }
+                    if editingIsNew { select(saved.theme) } else { preferences.syncAppThemeStorageKey() }
                     binder.bump()
                 },
                 onDelete: editingIsNew ? nil : {
                     CustomThemeStore.delete(id: definition.id)
+                    preferences.syncAppThemeStorageKey()
                     customThemes = CustomThemeStore.all()
                     editingTheme = nil
                     appTheme = preferences.brandTheme(for: preferences.activeBrand)
