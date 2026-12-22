@@ -4,6 +4,21 @@ The automated tests answer from captured Home Assistant responses and from mocks
 
 Record the charger model, firmware and date with each result. Leave out account names, tokens and serial numbers.
 
+## Polestar Charge Now with and without a timer
+
+Use an owner-approved test session. Record the vehicle model and software version, the charger’s reporting interval and the original timer settings. Keep the car below its target and use the same charger for both runs. Avoid a competing charger schedule, Home Assistant plan or Mac automation.
+
+1. With the car timer off, select **Charge Now**. Check for fresh wall power showing sustained charging. If the car was already drawing power, note that the start command may have had no effect.
+2. Select **Resume charging schedule**. Record the command result separately from wall power. Wait for at least two fresh charger samples and record the time of each relative to the command.
+3. Repeat with the car timer enabled and the current time outside its charging hours. Restore the original settings after the test.
+
+| Car timer | Power before (kW) | Command result | First sample (elapsed, kW) | Second sample (elapsed, kW) | Outcome |
+|---|---|---|---|---|---|
+| Off | | | | | Pending |
+| On, outside hours | | | | | Pending |
+
+Classify each run as stopped, still drawing power or inconclusive. Use inconclusive if readings are stale, the car reached its target, another controller intervened or the override could not be exercised. A successful response alone only records that the provider accepted the command. Do not generalize a result beyond the tested configuration.
+
 ## Easee and Zaptec, paired directly
 
 | Check | How | Expected |
