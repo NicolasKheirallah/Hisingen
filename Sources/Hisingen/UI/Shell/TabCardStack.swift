@@ -253,6 +253,7 @@ struct TabCardStack: View {
     /// store is unobserved by design, and a pure reorder changes no feature membership, so
     /// the reflow is local: persistence is the defaults write, the re-render is this pulse.
     @State private var reorderPulse = 0
+    @State private var hoveredCard: TabItemID?
     /// The live reorder drag, if any.
     @State private var reorder: ReorderDrag?
     /// The layout origin the dragged card's offset is computed against. Rebased to the
@@ -320,17 +321,32 @@ struct TabCardStack: View {
                     cardFrames[item] = frame
                     if reorder?.item == item { reorderBaseline = frame.origin }
                 }
+                .onHover { inside in
+                    if inside { hoveredCard = item } else if hoveredCard == item { hoveredCard = nil }
+                }
                 .overlay(alignment: .topTrailing) {
                     CardDragHandle(
                         item: item,
                         isActive: reorder?.item == item,
+                        isCardHovered: hoveredCard == item && reorder == nil,
                         dragStarted: { startReorder(item, at: $0) },
                         dragChanged: { moveReorder(to: $0) },
                         dragEnded: { endReorder() }
                     )
                     .padding(4)
                 }
-                .scaleEffect(reorder?.item == item ? 1.02 : 1)
+                .background {
+                    // A lifted card passes over its neighbours, and cards have no surface of
+                    // their own to hide them with.
+                    if reorder?.item == item {
+                        Rectangle().fill(HisingenTheme.canvas)
+                            .shadow(color: HisingenTheme.shadowTint(0.18), radius: 14, y: 6)
+                            .padding(-6)
+                            .transition(.opacity)
+                    }
+                }
+                .scaleEffect(reorder?.item == item && !reduceMotion ? 1.015 : 1)
+                .hisAnimation(Motion.interaction, value: reorder?.item == item)
                 .offset(reorderOffset(for: item))
                 .zIndex(reorder?.item == item ? 1 : 0)
                 .accessibilityAction(named: L10n.text("Move Up")) { moveItem(item, slots: -1) }
@@ -372,6 +388,7 @@ struct TabCardStack: View {
         // offset is computed from until the measured frame confirms it.
         reorderBaseline = slot
         reorderPulse += 1
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
     }
 
     /// The non-visual reorder route: one slot at a time through the same move the drag
@@ -390,7 +407,7 @@ struct TabCardStack: View {
         guard reorder != nil else { return }
         // The card settles into the slot the moves created, on the spring reserved for
         // motion a gesture threw. Reduce Motion places it without the settle.
-        withAnimation(reduceMotion ? nil : Motion.flick) {
+        withAnimation(Motion.resolve(Motion.flick)) {
             reorder = nil
             reorderBaseline = nil
             lastReorderTarget = nil
@@ -466,7 +483,8 @@ struct TabCardStack: View {
     }
 }
 
-/// The drag handle overlaying a reorderable card: appears on hover at the card's top-right,
+/// The drag handle overlaying a reorderable card: shows faintly at the card's top-right while the
+/// pointer is anywhere on the card, darkens under the pointer,
 /// and is the only place a drag can start, so the card's own controls keep every click.
 @MainActor
 private struct CardDragHandle: View {
@@ -474,6 +492,7 @@ private struct CardDragHandle: View {
     /// Whether this handle's drag is live, which keeps the gesture's `onChanged` feeding
     /// the stack rather than starting a second drag on every event.
     let isActive: Bool
+    let isCardHovered: Bool
     let dragStarted: (CGPoint) -> Void
     let dragChanged: (CGPoint) -> Void
     let dragEnded: () -> Void
@@ -485,7 +504,10 @@ private struct CardDragHandle: View {
             .foregroundStyle(hovered ? HisingenTheme.inkMuted : Color.secondary)
             .padding(6)
             .contentShape(Rectangle())
-            .opacity(hovered ? 1 : 0)
+            // Never quite zero: SwiftUI gives a fully transparent view no hover and no drag.
+            .opacity(hovered || isActive ? 1 : (isCardHovered ? 0.55 : 0.01))
+            .hisAnimation(Motion.interaction, value: hovered)
+            .hisAnimation(Motion.interaction, value: isCardHovered)
             .onHover { hovered = $0 }
             .gesture(
                 // A SwiftUI drag keeps reporting after the pointer leaves the handle, so
@@ -703,6 +725,7 @@ struct GarageChipStrip: View {
                     }
                 }
                 .padding(.horizontal, 2)
+                .animation(Motion.resolve(Motion.selection), value: currentVin)
             }
         }
     }

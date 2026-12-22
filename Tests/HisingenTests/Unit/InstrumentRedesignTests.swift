@@ -142,38 +142,6 @@ struct InstrumentRedesignTests {
             reportedCapacityKwh: nil, averageConsumptionKwhPer100Km: nil, powerKw: nil) == nil)
     }
 
-    // MARK: - Living layer (G2)
-
-    private func exterior(_ readings: [OpeningReading], locked: Bool? = true) -> ExteriorSnapshot {
-        ExteriorSnapshot(openings: readings, isLocked: locked, alarmTriggered: nil)
-    }
-
-    @Test
-    func openingMarkersDrawOnlyWhatTheCarReportedOpen() {
-        let pairedDoors = exterior([
-            OpeningReading(opening: .frontLeftDoor, state: .open),
-            OpeningReading(opening: .frontRightDoor, state: .open),
-            OpeningReading(opening: .rearLeftDoor, state: .closed),
-        ])
-        // A side profile has one place per door pair.
-        let markers = LivingVehicleView.openingMarkers(from: pairedDoors)
-        #expect(markers == [.frontLeftDoor])
-
-        let ajarHood = exterior([
-            OpeningReading(opening: .hood, state: .ajar),
-            OpeningReading(opening: .tailgate, state: .open),
-        ])
-        #expect(LivingVehicleView.openingMarkers(from: ajarHood) == [.hood, .tailgate])
-
-        // An unrecognised token is not a state the layer vouches for.
-        let allClosed = exterior([
-            OpeningReading(opening: .frontLeftDoor, state: .closed),
-            OpeningReading(opening: .hood, state: .unknown),
-        ])
-        #expect(LivingVehicleView.openingMarkers(from: allClosed).isEmpty)
-        #expect(LivingVehicleView.openingMarkers(from: nil).isEmpty)
-    }
-
     // MARK: - Tokens (G1)
 
     @Test
@@ -190,29 +158,6 @@ struct InstrumentRedesignTests {
         let renderer = ImageRenderer(content: view.frame(width: width, height: height))
         renderer.scale = 1
         return try #require(renderer.cgImage, "the composition produced no image")
-    }
-
-    @Test
-    func livingVehicleLayerRendersOpeningsAndCharge() throws {
-        var state = vehicle(vin: "RENDER-VIN", battery: 62, rangeKm: 260,
-                            odometerKm: 12_000, fetchedAt: Date(), reportedAt: Date())
-        state.exteriorStatus = exterior([
-            OpeningReading(opening: .frontLeftDoor, state: .open),
-            OpeningReading(opening: .hood, state: .ajar),
-        ])
-        let withOpenings = try render(LivingVehicleView(state: state))
-        #expect(withOpenings.width == 300)
-
-        state.exteriorStatus = exterior([OpeningReading(opening: .frontLeftDoor, state: .closed)])
-        state.energy.chargingState = .charging
-        let charging = try render(LivingVehicleView(state: state))
-        #expect(charging.width == 300)
-
-        // The resting overlay is the honest empty one: it still renders, drawing nothing.
-        state.exteriorStatus = nil
-        state.energy.chargingState = .idle
-        let resting = try render(LivingVehicleView(state: state))
-        #expect(resting.width == 300)
     }
 
     @Test

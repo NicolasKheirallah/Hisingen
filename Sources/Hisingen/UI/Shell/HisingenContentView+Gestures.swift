@@ -24,6 +24,8 @@ final class PanelGestureState {
     /// is not a swipe. Release animates the value back to `nil` rather than clearing it, so
     /// the page settles from wherever the drag left it.
     var swipeTranslation: CGFloat?
+    /// Whether the tab row continues in the direction being swiped.
+    var swipeHasDestination = true
     /// The axis the active drag committed to, latched on the first dominant movement so a
     /// wobbly diagonal cannot flip between pull and swipe mid-gesture.
     var dragAxis: Axis?
@@ -43,18 +45,19 @@ final class PanelGestureState {
     }
 }
 
-/// Carries the tab-swipe drag offset for the shared scroller. Reads only `swipeTranslation`,
-/// so a drag repaints this wrapper and not the panel.
+/// Carries the page with a tab swipe or a pull. Reads only the gesture's own values, so a drag
+/// repaints this wrapper and not the panel.
 struct PanelSwipeOffset<Content: View>: View {
     let gesture: PanelGestureState
     @ViewBuilder let content: Content
 
     var body: some View {
-        // A swipe drags the page with the pointer (at a dampened ratio so it tracks without
-        // pretending to be a full page), released into the flick spring that carries the real
-        // velocity.
+        let displacement = InstrumentMath.swipeDisplacement(
+            translation: gesture.swipeTranslation ?? 0, hasDestination: gesture.swipeHasDestination)
         content
-            .offset(x: gesture.swipeTranslation.map { $0 * 0.22 } ?? 0)
+            .offset(x: displacement, y: gesture.pullDistance)
+            // The page thins as it leaves, which is the hint that letting go will change it.
+            .opacity(1 - min(abs(displacement) / max(HisingenTheme.layoutWidth, 1), 0.4))
     }
 }
 

@@ -225,7 +225,7 @@ struct OTAControlsCard: View {
             Image(systemName: symbol)
                 .hisType(.body)
                 .foregroundStyle(tint)
-                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
                 .accessibilityHidden(true)
             Text(text)
                 .hisType(.body)

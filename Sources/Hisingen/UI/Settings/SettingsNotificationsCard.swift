@@ -19,7 +19,7 @@ struct SettingsNotificationsCard: View {
     /// Toggle-dependent rows slide down under their switch; opacity keeps the
     /// insertion from reading as a pop.
     private static let dependentRowTransition: AnyTransition =
-        .opacity.combined(with: .move(edge: .top))
+        .hisDrop
 
     var body: some View {
         Card {
@@ -110,7 +110,7 @@ struct SettingsNotificationsCard: View {
             .padding(8)
             .background(HisingenTheme.semanticWarning.opacity(0.1), in: RoundedRectangle(cornerRadius: 0))
             .accessibilityElement(children: .combine)
-            .transition(.opacity.combined(with: .move(edge: .top)))
+            .transition(.hisDrop)
         }
     }
 

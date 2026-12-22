@@ -59,6 +59,11 @@ final class PanelVisitHistory: VehicleMemoryCaching {
     @ObservationIgnored private var latest: [String: Baseline] = [:]
     private var visits: [UUID: [String: Baseline]] = [:]
 
+    @ObservationIgnored private var arrivedCards: Set<UUID> = []
+
+    func cardsHaveArrived(_ visit: UUID) -> Bool { arrivedCards.contains(visit) }
+    func markCardsArrived(_ visit: UUID) { arrivedCards.insert(visit) }
+
     init(registry: VehicleMemoryCacheRegistry = .shared) {
         registry.register(self)
     }
@@ -72,7 +77,10 @@ final class PanelVisitHistory: VehicleMemoryCaching {
         latest[vin] = Baseline(sample: sample, viewed: now)
     }
 
-    func close(_ visit: UUID) { visits[visit] = nil }
+    func close(_ visit: UUID) {
+        visits[visit] = nil
+        arrivedCards.remove(visit)
+    }
 
     func dropCachedVehicles(_ scope: VehicleScope) {
         latest = latest.filter { !scope.covers($0.key) }

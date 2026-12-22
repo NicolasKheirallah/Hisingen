@@ -29,22 +29,25 @@ enum Motion {
     static let standard: TimeInterval = 0.32
     /// Larger moves: panel height, page-level swaps.
     static let large: TimeInterval = 0.5
-    /// Deliberate, meant-to-be-noticed: the manual refresh sweep.
+    /// Deliberate, meant to be noticed: the shortest time a refresh is shown as working.
     static let deliberate: TimeInterval = 0.66
 
-    // MARK: - One-shot pulses
-
-    /// Completion acknowledgement on the battery gauge: a brief brightness
-    /// lift (``pulseIn``), a short dwell (``pulseDwell``), then a slower
-    /// settle (``pulseOut``). Asymmetric on purpose – arrive quick, leave calm.
-    static var pulseIn: Animation { .easeInOut(duration: 0.22) }
+    /// How long a completed acknowledgement (a copied tick, a finished export) holds before it
+    /// starts to leave.
     static let pulseDwell: TimeInterval = 0.26
-    static var pulseOut: Animation { .easeOut(duration: 0.34) }
 
     // MARK: - Interaction animations
 
     /// A control reacting to the pointer or a click. Quick, no overshoot.
     static var interaction: Animation { .easeOut(duration: fast) }
+    /// The press itself. Faster than its release: the control has to be down before the finger
+    /// thinks about lifting.
+    static var press: Animation { .easeOut(duration: 0.08) }
+    /// A value the reader is changing with a control. The figure has to keep up with the hand,
+    /// so this is far shorter than ``telemetry``, which paces readings that arrive on their own.
+    static var adjust: Animation { .snappy(duration: 0.18, extraBounce: 0) }
+    /// A tab opened by click or shortcut.
+    static var tabChange: Animation { .easeOut(duration: 0.22) }
     /// Selection indicators that slide rather than teleport (tab underline, chips).
     ///
     /// Critically damped. This was `dampingFraction: 0.86`, which overshoots — the same value
@@ -57,22 +60,54 @@ enum Motion {
     /// The one under-damped spring in the app. Reserved for motion a pointer gesture *threw*:
     /// a tab swipe whose landing page was projected from release velocity, a card released
     /// mid-reorder. Using it anywhere else is the bug the ``selection`` note describes.
-    static var flick: Animation { .spring(response: 0.32, dampingFraction: 0.85) }
+    static var flick: Animation { flick(velocity: 0, from: 1, to: 0) }
+
+    /// ``flick`` started at the speed the pointer was moving when it let go, so the settle
+    /// continues the gesture. `velocity` is in points per second along the same axis as `from`
+    /// and `to`.
+    static func flick(velocity: CGFloat, from: CGFloat, to: CGFloat) -> Animation {
+        let response = 0.34, damping = 0.86
+        return .interpolatingSpring(
+            mass: 1,
+            stiffness: pow(2 * .pi / response, 2),
+            damping: 4 * .pi * damping / response,
+            initialVelocity: relativeVelocity(velocity, from: from, to: to)
+        )
+    }
+
+    /// Springs take velocity as a share of the remaining distance per second. Bounded, because a
+    /// release a point or two from its target would otherwise ask for a violent overshoot.
+    static func relativeVelocity(_ velocity: CGFloat, from: CGFloat, to: CGFloat) -> Double {
+        let distance = to - from
+        guard abs(distance) > 1, velocity.isFinite else { return 0 }
+        return Double(min(max(velocity / distance, -6), 14))
+    }
     /// Theme / appearance cross-fades: colors and materials soften, nothing moves.
     static var theme: Animation { .easeInOut(duration: fast) }
-    /// The manual refresh sweep (the 360° icon rotation).
-    static var refreshSweep: Animation { .easeInOut(duration: deliberate) }
 
     // MARK: - State-change animations
 
     /// The vehicle's state changed. Expressive but critically damped – it
     /// settles once and stops, it never rings.
-    static var stateChange: Animation { .spring(response: 0.44, dampingFraction: 1.0) }
+    static var stateChange: Animation { .spring(response: 0.36, dampingFraction: 1.0) }
     /// Cards entering or leaving a stack. Critically damped for the same reason as ``selection``:
     /// a card that moved because the data changed has no velocity to carry.
-    static var cardChange: Animation { .spring(response: 0.40, dampingFraction: 1.0) }
+    static var cardChange: Animation { .spring(response: 0.34, dampingFraction: 1.0) }
     /// Height / layout settling with no visible ringing.
-    static var layout: Animation { .spring(response: 0.50, dampingFraction: 1.0) }
+    static var layout: Animation { .spring(response: 0.36, dampingFraction: 1.0) }
+
+    /// The panel changing size. AppKit owns the window and SwiftUI owns the content, so both
+    /// take this one bezier; a spring on one side and a curve on the other drifted apart.
+    static let resizeControlPoints: (x1: Double, y1: Double, x2: Double, y2: Double) = (0.3, 0, 0.1, 1)
+    static let resizeDuration: TimeInterval = 0.38
+    static var resize: Animation {
+        .timingCurve(resizeControlPoints.x1, resizeControlPoints.y1,
+                     resizeControlPoints.x2, resizeControlPoints.y2, duration: resizeDuration)
+    }
+    static var resizeTimingFunction: CAMediaTimingFunction {
+        CAMediaTimingFunction(controlPoints: Float(resizeControlPoints.x1), Float(resizeControlPoints.y1),
+                              Float(resizeControlPoints.x2), Float(resizeControlPoints.y2))
+    }
 
     // MARK: - Entrance / exit
 
@@ -111,11 +146,12 @@ enum Motion {
         )
     }
 
-    /// A surface arriving as a material rather than fading in: the panel's scale and opacity
-    /// travel the same shared entrance curve, so opening the popover reads as the glass
-    /// *arriving* rather than as a picture appearing. Under Reduce Motion the shell collapses
-    /// this to its crossfade, like every other entrance.
-    static var materialize: Animation { entrance }
+    /// The panel's own fade. Shorter than ``entrance`` because the panel opens many times a day
+    /// and everything inside it waits behind this.
+    static var panelArrival: Animation { .easeOut(duration: 0.18) }
+    /// How long a surface takes to leave. Leaving is quicker than arriving: the reader has
+    /// already decided.
+    static let exitDuration: TimeInterval = 0.18
 
     // MARK: - Telemetry values
 
@@ -123,44 +159,30 @@ enum Motion {
     /// enough to read as a settle rather than a flicker, and never implying
     /// Hisingen samples the car faster than it does.
     static var telemetry: Animation { .easeInOut(duration: 0.55) }
-    /// A progress fraction moving toward a new target (rings, bars, gauges).
-    /// Kept as a duration too: Core Animation surfaces that must stay in
-    /// lockstep with a SwiftUI progress animation (e.g. the charging bar's
-    /// particle clip) restate it as transaction timing.
-    static let progressDuration: TimeInterval = 0.70
-    static var progress: Animation { .easeInOut(duration: progressDuration) }
-
+    /// A chart or a meter moving toward a new set of values.
+    static var progress: Animation { .easeInOut(duration: 0.55) }
     // MARK: - Ambient (long-running, subtle, resource-frugal)
 
-    /// One slow breath. Autoreverses; drive a 0…1 value between two *close*
-    /// visual states (opacity 0.6 ↔ 1.0, scale 1.0 ↔ 1.04) – never a large move.
-    ///
-    /// Deliberately not ~5 s. §14 names a one-cycle-per-five-seconds loop as the oscillation
-    /// pattern to avoid — it sits in the band the eye reads as a pulse rather than as breathing —
-    /// and the charging glow ran for the whole of a multi-hour charge at 5.2 s, which is 0.192 Hz
-    /// and almost exactly that figure.
+    /// One full breath, dim and back. Drive two close visual states (opacity 0.55 and 1), never
+    /// a large move. At 3.4 s it stays clear of the slow band around one cycle in five seconds
+    /// that motion guidance asks to avoid.
     static let breathCycle: TimeInterval = 3.4
     static var breath: Animation {
-        .easeInOut(duration: breathCycle).repeatForever(autoreverses: true)
+        .easeInOut(duration: breathCycle / 2).repeatForever(autoreverses: true)
     }
-    /// A "live" status dot easing between two opacities. Deliberately unhurried
-    /// so it reads as a heartbeat, not a blink.
-    static let livePulseCycle: TimeInterval = 1.6
+    /// One full beat of a "live" dot.
+    static let livePulseCycle: TimeInterval = 2.4
     static var livePulse: Animation {
-        .easeInOut(duration: livePulseCycle).repeatForever(autoreverses: true)
+        .easeInOut(duration: livePulseCycle / 2).repeatForever(autoreverses: true)
     }
-    /// The charging bar's leading-edge glow breath. A little quicker than
-    /// ``breathCycle`` – it should read as "energy arriving", not idle
-    /// breathing – while staying barely noticeable.
-    static let chargeGlowCycle: TimeInterval = 1.9
-    static var chargeGlow: Animation {
-        .easeInOut(duration: chargeGlowCycle).repeatForever(autoreverses: true)
+    /// The ring that leaves a live chart point. It travels outward only: autoreversing it drew
+    /// the ring being sucked back in.
+    static var liveRing: Animation {
+        .easeOut(duration: livePulseCycle).repeatForever(autoreverses: false)
     }
-    /// Continuous rotation (fan blades, sync spinner): one turn per this long.
-    static let spinCycle: TimeInterval = 1.4
-    static var spin: Animation {
-        .linear(duration: spinCycle).repeatForever(autoreverses: false)
-    }
+    /// The light that runs along the charge line: one pass, then a rest before the next.
+    static let chargeSweepTravel: TimeInterval = 1.5
+    static let chargeSweepCycle: TimeInterval = 2.8
 
     // MARK: - Menu-bar / tray ambient
 
@@ -209,8 +231,8 @@ enum Motion {
 
 /// Whether perpetual ambient motion is allowed right now.
 ///
-/// The app offers a keep-open panel, so it can sit behind another window for hours with a charging
-/// particle flow, a breathing glow and a spinning fan running at frame rate. `occlusionState`
+/// The app offers a keep-open panel, so it can sit behind another window for hours with a light
+/// running along the charge line, a breathing symbol and a spinning fan. `occlusionState`
 /// appeared nowhere in the sources and nothing observed app deactivation, so ambient motion ran
 /// whether or not anyone could see it. Each ambient view reads this and stops; the default is
 /// `true` so a view used outside the panel behaves as before.
@@ -230,7 +252,7 @@ extension EnvironmentValues {
 extension View {
     /// Standard treatment for a numeric telemetry label that should glide
     /// between provider readings instead of snapping. Pairs `.numericText()`
-    /// with ``Motion/telemetry`` and collapses to an instant swap under Reduce
+    /// with ``Motion/telemetry`` and collapses to a short cross-fade under Reduce
     /// Motion.
     ///
     /// `.monospacedDigit()` is part of the contract, not an extra: `.numericText()`
@@ -264,9 +286,26 @@ extension View {
     }
 
     func hisTelemetryValue<V: Equatable>(_ value: V, reduceMotion: Bool) -> some View {
-        contentTransition(reduceMotion ? .identity : .numericText())
+        contentTransition(Self.rolling(value, reduceMotion: reduceMotion))
             .monospacedDigit()
-            .animation(reduceMotion ? nil : Motion.telemetry, value: value)
+            .hisAnimation(Motion.telemetry, value: value)
+    }
+
+    /// The same roll for a value the reader is changing by hand, at ``Motion/adjust`` pace.
+    func hisAdjustedValue<V: Equatable>(_ value: V, reduceMotion: Bool) -> some View {
+        contentTransition(Self.rolling(value, reduceMotion: reduceMotion))
+            .monospacedDigit()
+            .hisAnimation(Motion.adjust, value: value)
+    }
+
+    /// A number rolls up when it grows and down when it falls. Text has no direction to give.
+    private static func rolling<V>(_ value: V, reduceMotion: Bool) -> ContentTransition {
+        if reduceMotion { return .opacity }
+        switch value {
+        case let number as Double: return .numericText(value: number)
+        case let number as Int: return .numericText(value: Double(number))
+        default: return .numericText()
+        }
     }
 
 }
@@ -343,7 +382,8 @@ struct PressableButtonBody: View {
                         .allowsHitTesting(false)
                 }
             }
-            .animation(reduceMotion ? .linear(duration: Motion.micro) : Motion.interaction,
+            .animation(reduceMotion ? .linear(duration: Motion.micro)
+                                    : (configuration.isPressed ? Motion.press : Motion.selection),
                        value: configuration.isPressed)
             .animation(reduceMotion ? .linear(duration: Motion.micro) : Motion.interaction,
                        value: isFocused)

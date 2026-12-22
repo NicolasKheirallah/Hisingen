@@ -7,24 +7,15 @@ struct SpinningFanView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.ambientMotionAllowed) private var ambientMotionAllowed
-    @State private var angle: Double = 0
-
     private var shouldSpin: Bool { isSpinning && !reduceMotion && ambientMotionAllowed }
 
     var body: some View {
         Image(systemName: "fan")
             .hisSymbolSize(size)
             .foregroundStyle(color)
-            .rotationEffect(.degrees(angle))
-            .task(id: shouldSpin) {
-                guard shouldSpin else { return }
-                while !Task.isCancelled {
-                    withAnimation(.linear(duration: Motion.spinCycle)) {
-                        angle += 360
-                    }
-                    try? await Task.sleep(for: .seconds(Motion.spinCycle))
-                }
-            }
+            // The system's own rotation: it turns the blades about their hub, runs without a
+            // timer, and finishes the turn it is on when climate stops.
+            .symbolEffect(.rotate, options: .repeat(.continuous), isActive: shouldSpin)
             .accessibilityHidden(true)
     }
 }

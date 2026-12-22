@@ -76,8 +76,7 @@ struct VehiclePresentationView: View {
     /// "already here", which is also what every later picture uses.
     @State private var entrance: VehicleEntranceMotion?
     @State private var entranceTrigger = 0
-    @State private var transition = VehicleTransitionMotion.resolve(direction: .none, reduceMotion: false)
-    @State private var transitionDirection = VehicleTransitionDirection.none
+    @State private var crossover = VehicleCrossover()
 
     private var request: VehiclePresentationRequest? {
         imageData.map { VehiclePresentationRequest(identity: identity, data: $0) }
@@ -88,14 +87,14 @@ struct VehiclePresentationView: View {
             if let artwork, let shown {
                 arrival(artwork)
                     .id(shown)
-                    .transition(crossover)
+                    .transition(AnyTransition(VehicleCrossoverTransition(crossover: crossover)))
             }
         }
         .frame(maxWidth: .infinity)
         // Grows with the panel width (bounded) so Wide/Grand presets use the
         // horizontal room for a larger render rather than dead margins.
         .frame(height: fitHeight ?? VehicleRenderLayout.containerHeight(for: HisingenTheme.layoutWidth))
-        .animation(transition.animation, value: shown)
+        .animation(crossover.motion.animation, value: shown)
         // Keyed on the request, so the several telemetry refreshes a minute that
         // re-evaluate this body with the same picture do not restart anything.
         .task(id: request) { await load() }
@@ -138,25 +137,6 @@ struct VehiclePresentationView: View {
             .padding(.horizontal, fillsInstrumentWidth ? 0 : VehicleRenderLayout.horizontalInset)
     }
 
-    /// The old picture leaves in the direction of travel, the new one arrives
-    /// from the other side, and the incoming fade is held back so the two are not
-    /// both half-opaque over the same pixels.
-    private var crossover: AnyTransition {
-        let offset = transition.offset * transitionDirection.outgoingSign
-        let fadeIn = Animation.easeOut(duration: transition.duration * transition.fadeInFraction)
-            .delay(transition.duration * transition.fadeInDelayFraction)
-        return .asymmetric(
-            insertion: .offset(x: -offset)
-                .combined(with: .scale(scale: transition.incomingScale))
-                .combined(with: AnyTransition.opacity.animation(fadeIn)),
-            removal: .offset(x: offset)
-                .combined(with: .scale(scale: transition.outgoingScale))
-                .combined(with: AnyTransition.opacity.animation(
-                    .easeOut(duration: transition.duration * transition.fadeOutFraction)
-                ))
-        )
-    }
-
     // MARK: - Loading
 
     private func load() async {
@@ -185,11 +165,11 @@ struct VehiclePresentationView: View {
 
         if let previous = shown {
             // A picture is already here, so this is the user moving around the
-            // car. Settle the direction before the identity changes, because the
-            // transition is built from it.
-            transitionDirection = .between(previous, identity)
-            transition = .resolve(
-                direction: transitionDirection,
+            // car. Settle the direction before the identity changes, because both
+            // pictures read it as they start to move.
+            crossover.direction = .between(previous, identity)
+            crossover.motion = .resolve(
+                direction: crossover.direction,
                 reduceMotion: VehicleMotionPreference.prefersReducedMotion
             )
             entrance = nil
@@ -208,6 +188,59 @@ struct VehiclePresentationView: View {
         if !identity.isCabin {
             artworkStore.warmExteriorAngles(vin: identity.vin, pixelBudget: budget)
         }
+    }
+}
+
+// MARK: - Angle change
+
+/// The direction and timing of the angle change under way.
+///
+/// A reference on purpose. A leaving view keeps the transition it was last drawn with, so with the
+/// direction stored in the transition itself the outgoing picture always moved the way the
+/// *previous* change had: not at all the first time, and the wrong way whenever the reader turned
+/// back.
+@MainActor
+final class VehicleCrossover {
+    var direction = VehicleTransitionDirection.none
+    var motion = VehicleTransitionMotion.resolve(direction: .none, reduceMotion: false)
+
+    /// Where a picture sits horizontally in each phase of the change.
+    func offset(in phase: TransitionPhase) -> CGFloat {
+        let outgoing = motion.offset * direction.outgoingSign
+        switch phase {
+        case .willAppear: return -outgoing
+        case .identity: return 0
+        case .didDisappear: return outgoing
+        }
+    }
+}
+
+/// The old picture leaves in the direction of travel and the new one arrives from the other side.
+/// The incoming fade is held back so the two are not both half-opaque over the same pixels.
+struct VehicleCrossoverTransition: Transition {
+    let crossover: VehicleCrossover
+
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        let motion = crossover.motion
+        content
+            .scaleEffect(scale(in: phase, motion: motion))
+            .offset(x: crossover.offset(in: phase))
+            .animation(fade(in: phase, motion: motion)) { $0.opacity(phase.isIdentity ? 1 : 0) }
+    }
+
+    private func scale(in phase: TransitionPhase, motion: VehicleTransitionMotion) -> CGFloat {
+        switch phase {
+        case .willAppear: return motion.incomingScale
+        case .identity: return 1
+        case .didDisappear: return motion.outgoingScale
+        }
+    }
+
+    private func fade(in phase: TransitionPhase, motion: VehicleTransitionMotion) -> Animation {
+        phase == .didDisappear
+            ? .easeOut(duration: motion.duration * motion.fadeOutFraction)
+            : .easeOut(duration: motion.duration * motion.fadeInFraction)
+                .delay(motion.duration * motion.fadeInDelayFraction)
     }
 }
 

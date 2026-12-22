@@ -23,7 +23,7 @@ struct VehicleCommandButton: View {
                         .fixedSize(horizontal: false, vertical: true)
                 } icon: {
                     Image(systemName: symbol)
-                        .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                        .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
                 }
                 .hisType(.body, weight: isPrimary ? .semibold : .regular)
                 gate.sendingOverlay(command)

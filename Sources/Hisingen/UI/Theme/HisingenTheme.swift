@@ -32,13 +32,6 @@ enum HisingenTheme {
         (16 * densitySpacingScale).rounded()
     }
 
-    /// Corner radius for a progress bar or gauge. Global for the same reason as ``cornerRadius``.
-    ///
-    /// `EnergyGauges` carried its own `isPolestar ? 0 : 5` at three separate sites, so the energy
-    /// bar, the fuel bar and the charging bar each decided the theme's shape independently and only
-    /// agreed by coincidence. Tokens live here, not in the component that happens to draw them.
-    static var gaugeRadius: CGFloat { 0 }
-
     static var sectionSpacing: CGFloat { (16 * densitySpacingScale).rounded() }
     /// Live panel geometry from the selected size preset or custom overrides, resolved through
     /// PanelLayout so every consumer agrees. Re-evaluated on each layout pass: changing either

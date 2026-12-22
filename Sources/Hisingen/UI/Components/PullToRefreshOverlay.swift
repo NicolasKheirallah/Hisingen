@@ -1,13 +1,9 @@
 import SwiftUI
 @testable import HisingenSupport
 
-/// The pull-to-refresh affordance at the panel's top edge: a small chip that grows with the
-/// pull, arms at the threshold, and collapses once released.
-///
-/// The chip travels with the pull 1:1 in its scale and displacement — feedback during the
-/// gesture, not a verdict at its end — and the armed state (accent ring, flipped arrow) is
-/// what the release actually commits. Ongoing-refresh feedback stays with the footer's
-/// rotating glyph, the one place refresh state already lives; this chip owns only the pull.
+/// The pull-to-refresh affordance at the panel's top edge: a small chip that arrives with the
+/// pull, winds its arrow as the distance grows, and takes the accent once letting go will refresh.
+/// The footer's arrow takes over from there and turns until the refresh is done.
 @MainActor
 struct PullToRefreshOverlay: View {
     /// Rubber-banded distance the reader has pulled, in points.
@@ -23,9 +19,9 @@ struct PullToRefreshOverlay: View {
 
     var body: some View {
         HStack(spacing: 5) {
-            Image(systemName: "arrow.down")
+            Image(systemName: "arrow.clockwise")
                 .hisType(.caption, weight: .semibold)
-                .rotationEffect(.degrees(progress >= 1 ? 180 : 0))
+                .rotationEffect(.degrees(reduceMotion ? 0 : -270 * (1 - progress)))
             Text(progress >= 1 ? L10n.text("Release to refresh") : L10n.text("Pull to refresh"))
                 .hisType(.caption, weight: .medium)
         }
@@ -42,13 +38,13 @@ struct PullToRefreshOverlay: View {
                 )
         }
         .foregroundStyle(progress >= 1 ? HisingenTheme.accent : HisingenTheme.inkMuted)
-        .contentTransition(reduceMotion ? .identity : .opacity)
+        .contentTransition(.opacity)
         .shadow(color: HisingenTheme.shadowTint(0.10), radius: 4, y: 2)
-        .opacity(pullDistance > 1 ? 1 : 0)
-        .scaleEffect(0.8 + 0.2 * progress)
-        .offset(y: -6 + 10 * progress)
+        .opacity(min(1, progress * 2.5))
+        .scaleEffect(reduceMotion ? 1 : 0.85 + 0.15 * progress)
+        .offset(y: reduceMotion ? 4 : -8 + 12 * progress)
         .frame(maxWidth: .infinity)
-        .hisAnimation(reduceMotion ? nil : Motion.interaction, value: progress >= 1)
+        .hisAnimation(Motion.interaction, value: progress >= 1)
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(progress >= 1 ? L10n.text("Release to refresh") : L10n.text("Pull to refresh"))

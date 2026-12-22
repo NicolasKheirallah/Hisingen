@@ -29,18 +29,21 @@ struct CardSymbol: View {
         Group {
             if kind == .spin {
                 SpinningFanView(isSpinning: true, size: 12, color: color)
+                    .transition(.opacity)
             } else {
                 Image(systemName: name)
                     .hisSymbolSize(12)
                     .foregroundStyle(color)
-                    .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
-                    .symbolEffect(.pulse, isActive: waiting && !reduceMotion)
+                    .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
+                    .symbolEffect(.pulse, isActive: waiting && !reduceMotion && ambientMotionAllowed)
                     .opacity(dimmed ? 0.55 : 1)
-                    .animation(breathing ? Motion.breath : nil, value: dimmed)
+                    .hisAnimation(breathing ? Motion.breath : Motion.interaction, value: dimmed)
                     .task(id: breathing) { dimmed = breathing }
+                    .transition(.opacity)
             }
         }
         .hisAnimation(Motion.stateChange, value: name)
+        .hisAnimation(Motion.stateChange, value: kind)
         .accessibilityHidden(true)
     }
 }

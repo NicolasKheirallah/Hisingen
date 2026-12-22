@@ -320,7 +320,7 @@ struct SettingsDatabaseCard: View {
                 .hisType(.caption, weight: .medium)
                 .foregroundStyle(feedback.isError ? HisingenTheme.semanticCritical : HisingenTheme.semanticGood)
                 .textSelection(.enabled)
-                .transition(.opacity.combined(with: .move(edge: .top)))
+                .transition(.hisDrop)
         }
     }
 

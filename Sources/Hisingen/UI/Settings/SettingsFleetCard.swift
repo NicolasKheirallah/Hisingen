@@ -315,7 +315,7 @@ struct FleetVehicleCardRow: View {
                                 .padding(.vertical, 1.5)
                                 .background(HisingenTheme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 0))
                                 .foregroundStyle(HisingenTheme.accent)
-                                .transition(.opacity.combined(with: .scale(scale: 0.98)))
+                                .transition(.hisPop)
                         }
                     }
                     HStack(spacing: 4) {
@@ -341,7 +341,7 @@ struct FleetVehicleCardRow: View {
                     }
                     .buttonStyle(.hisSecondary)
                     .controlSize(.small)
-                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
+                    .transition(.hisPop)
                 }
             }
             .contentShape(Rectangle())

@@ -73,7 +73,7 @@ struct OpeningChipView: View {
         Image(systemName: symbol)
             .hisType(.micro)
             .foregroundStyle(isOpen ? HisingenTheme.semanticWarning : HisingenTheme.inkMuted)
-            .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+            .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
             .frame(width: 12)
     }
 
@@ -136,7 +136,7 @@ struct DoorsAndOpeningsCardView: View {
     private var cardChangeAnimation: Animation? { reduceMotion ? nil : Motion.cardChange }
     /// Reduce Motion keeps the fade and drops the movement.
     private var pillTransition: AnyTransition {
-        reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.95))
+        .hisPop
     }
 
     private var openItems: [VehicleOpening] {
@@ -163,7 +163,7 @@ struct DoorsAndOpeningsCardView: View {
                             color: HisingenTheme.semanticWarning,
                             symbol: "exclamationmark.triangle.fill"
                         )
-                        .contentTransition(reduceMotion ? .identity : .numericText())
+                        .contentTransition(reduceMotion ? .opacity : .numericText())
                         .transition(pillTransition)
                     } else if let isLocked, !ext.openings.isEmpty, ext.openings.allSatisfy({ $0.state == .closed }) {
                         Pill(
@@ -171,7 +171,7 @@ struct DoorsAndOpeningsCardView: View {
                             color: isLocked ? HisingenTheme.semanticGood : HisingenTheme.inkMuted,
                             symbol: isLocked ? "lock" : "lock.open"
                         )
-                        .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                        .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
                         .transition(pillTransition)
                     }
                     if let isTailgateLocked {
@@ -180,7 +180,7 @@ struct DoorsAndOpeningsCardView: View {
                             color: isTailgateLocked ? HisingenTheme.semanticGood : HisingenTheme.semanticWarning,
                             symbol: isTailgateLocked ? "lock" : "lock.open"
                         )
-                        .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                        .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
                         .transition(pillTransition)
                     }
                 }
@@ -317,7 +317,7 @@ struct TireStatusCardView: View {
                     )
                     Spacer()
                     Pill(text: summary.text, color: summary.color, symbol: summary.symbol)
-                        .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                        .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
                         .hisAnimation(Motion.stateChange, value: summary.text)
                 }
 

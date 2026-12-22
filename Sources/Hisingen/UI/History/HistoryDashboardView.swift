@@ -79,7 +79,6 @@ struct HistoryDashboardView: View {
 
     /// Drives the selected-session curve card's live dot (same treatment as the live
     /// curve in ChargingCurveView).
-    @State var curveLivePulse = false
 
     /// One base value the whole dashboard scales from, so the OS "larger text" setting grows
     /// the charts and captions instead of being ignored by hard-coded point sizes.

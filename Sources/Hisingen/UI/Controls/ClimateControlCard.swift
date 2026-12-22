@@ -57,7 +57,7 @@ struct ClimateControlCard: View {
                             color: HisingenTheme.semanticWarning,
                             symbol: "fan"
                         )
-                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.95)))
+                        .transition(.hisPop)
                     }
                 }
                 .hisAnimation(Motion.entrance, value: climateActive)
@@ -293,7 +293,7 @@ struct ClimateControlCard: View {
                     .hisType(.displaySmall, weight: .bold)
                     .monospacedDigit()
                     .foregroundStyle(HisingenTheme.temperatureColor(celsius: targetTemperature))
-                    .hisTelemetryValue(targetTemperature, reduceMotion: reduceMotion)
+                    .hisAdjustedValue(targetTemperature, reduceMotion: reduceMotion)
                     .accessibilityLabel(L10n.text("Target temperature"))
                     .accessibilityValue(Format.temperature(celsius: targetTemperature, unit: preferences.temperatureUnit))
             }
@@ -446,7 +446,7 @@ struct ClimateControlCard: View {
             }
             .padding(9)
             .background(HisingenTheme.semanticWarning.opacity(0.08), in: RoundedRectangle(cornerRadius: 0, style: .continuous))
-            .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.95, anchor: .top)))
+            .transition(.hisPop)
         } else {
             HStack {
                 Text(L10n.text("Preconditions the cabin to comfortable temperature using in-car climate settings."))
@@ -516,7 +516,7 @@ struct ClimateControlCard: View {
                         .disabled(gate.isDisabled(Self.probe))
                         Spacer(minLength: 0)
                     }
-                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
+                    .transition(.hisDrop)
                 } else {
                     Button {
                         withAnimation(Motion.resolve(Motion.layout)) { showRearSeats = true }
@@ -600,13 +600,13 @@ struct ClimateControlCard: View {
                             .transition(.opacity)
                     } else {
                         Image(systemName: "fan")
-                            .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                            .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
                             .transition(.opacity)
                     }
                 }
                 Text(climateActive ? L10n.text("Stop Climate") : L10n.text("Start Climate"))
                     .hisType(.body, weight: .semibold)
-                    .contentTransition(reduceMotion ? .identity : .opacity)
+                    .contentTransition(.opacity)
                 gate.sendingOverlay(climateActive ? .stopClimate : startClimateCommand)
             }
             .frame(maxWidth: .infinity, minHeight: 34)

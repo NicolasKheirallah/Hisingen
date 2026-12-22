@@ -505,7 +505,7 @@ extension HistoryDashboardView {
                     }
                 }
                 .padding(.leading, 16)
-                .transition(.opacity.combined(with: .move(edge: .top)))
+                .transition(.hisDrop)
             }
         }
         .padding(.vertical, 1)

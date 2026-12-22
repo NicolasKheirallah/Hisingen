@@ -141,7 +141,7 @@ struct CalendarPreconditioningSettingsCard: View {
                             }
                         }
                     }
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    .transition(.hisDrop)
                 }
             }
             // State writers here run from Task continuations and EventKit callbacks

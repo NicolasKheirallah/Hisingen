@@ -198,7 +198,7 @@ struct ChargingControlsCard: View {
                     .hisType(.displaySmall)
                     .monospacedDigit()
                     .foregroundStyle(.primary)
-                    .hisTelemetryValue(displayedChargeTarget, reduceMotion: reduceMotion)
+                    .hisAdjustedValue(displayedChargeTarget, reduceMotion: reduceMotion)
             }
 
             if !canWriteChargingSettings {
@@ -326,7 +326,7 @@ struct ChargingControlsCard: View {
                     .hisType(.displaySmall)
                     .monospacedDigit()
                     .foregroundStyle(.primary)
-                    .hisTelemetryValue(displayedAmpLimit, reduceMotion: reduceMotion)
+                    .hisAdjustedValue(displayedAmpLimit, reduceMotion: reduceMotion)
             }
 
             if !canWriteChargingSettings {
@@ -393,7 +393,7 @@ struct ChargingControlsCard: View {
             if state.energy.chargeNowActive == true {
                 HStack(spacing: 6) {
                     Pill(text: L10n.text("Charge Now"), color: HisingenTheme.semanticGood, symbol: "bolt")
-                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.95)))
+                        .transition(.hisPop)
                     Spacer()
                 }
             }
