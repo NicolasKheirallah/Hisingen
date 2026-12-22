@@ -10,6 +10,7 @@ Hisingen is a native macOS menu bar app for Polestar and Volvo. The app uses App
 | --- | --- |
 | [Install and connect your car](install.md) | Homebrew, signed downloads, updates, Polestar account modes and Volvo ID. |
 | [Product tour](product-tour.md) | Sample screenshots of Now, Plan, Log, Car, charger integrations and Settings. |
+| [Feature guide](features.md) | Every feature, where to find it and what it needs, with screenshots. |
 | [Card and settings reference](card-reference.md) | Every card and Settings page, with screenshots from a live installation. |
 | [Vehicle support and readings](vehicle-features.md) | Recognised models, battery and fuel, climate, trips, location, software and diagnostics. |
 | [Remote controls](remote-controls.md) | Commands by brand, vehicle capabilities, authorization, routines and Retry and Undo. |

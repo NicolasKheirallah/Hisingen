@@ -4,6 +4,7 @@ releases/
 docs/*
 !docs/automation.md
 !docs/card-reference.md
+!docs/features.md
 !docs/help.md
 !docs/install.md
 !docs/product-tour.md
