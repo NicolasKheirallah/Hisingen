@@ -21,9 +21,15 @@ struct NowInstrument: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.panelRefresh) private var panelRefresh
+    @Environment(\.panelVisitID) private var panelVisit
     @State private var showsReadingTimes = false
     @State private var cardsShown = false
     @State private var summaryExpanded = false
+
+    /// The cards have already come in during this visit, so returning to Now shows them at once.
+    private var cardsArrived: Bool {
+        panelVisit.map { PanelVisitHistory.shared.cardsHaveArrived($0) } ?? false
+    }
 
     private var summaryOnly: Bool { preferences.compactNowSummary && !summaryExpanded }
 
@@ -46,14 +52,17 @@ struct NowInstrument: View {
         )
     }
 
-    private var batteryText: String {
-        state.energy.batteryPercentage.map { String(format: "%.0f", locale: L10n.displayLocale, $0) } ?? "–"
+    /// Range in the reader's unit, so the figure counts in the numbers it shows.
+    private var rangeValue: Double? {
+        state.primaryRangeKm.map { Double(preferences.distanceUnit.convert(km: $0)) }
     }
 
-    private var rangeParts: Format.DistanceParts {
-        state.primaryRangeKm.map { Format.distanceParts(km: $0, unit: preferences.distanceUnit) }
-            ?? Format.DistanceParts(value: "–", unit: preferences.distanceUnit.suffix)
+    private var rangeUnit: String {
+        state.primaryRangeKm.map { Format.distanceParts(km: $0, unit: preferences.distanceUnit).unit }
+            ?? preferences.distanceUnit.suffix
     }
+
+    private func seen(_ name: String) -> SeenFigure { SeenFigure(vin: state.identity.vin, name: "now.\(name)") }
 
     private var status: String? {
         if state.freshness.isCached { return L10n.text("Showing an offline copy") }
@@ -219,7 +228,7 @@ struct NowInstrument: View {
             quickStatusStrip
             if preferences.compactNowSummary {
                 Button(summaryExpanded ? L10n.text("Compact summary") : L10n.text("Show All")) {
-                    summaryExpanded.toggle()
+                    withAnimation(Motion.resolve(Motion.layout)) { summaryExpanded.toggle() }
                 }
                 .buttonStyle(.hisSecondary)
                 .controlSize(.small)
@@ -234,6 +243,7 @@ struct NowInstrument: View {
                                 onFollowUp: commandGate.send)
             }
         }
+        .hisAnimation(Motion.layout, value: status == nil)
         .padding(.horizontal, inset)
         .onChange(of: state.identity.vin) { summaryExpanded = false }
         .onChange(of: preferences.compactNowSummary) { summaryExpanded = false }
@@ -283,7 +293,8 @@ struct NowInstrument: View {
                     .hisType(.subhead)
                     .foregroundStyle(showsLastReading ? HisingenTheme.semanticWarning : HisingenTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
-                    .contentTransition(reduceMotion ? .identity : .opacity)
+                    .contentTransition(.opacity)
+                    .hisAnimation(Motion.stateChange, value: status)
             }
             if needsRefresh {
                 HStack(alignment: .center, spacing: 10) {
@@ -417,11 +428,11 @@ struct NowInstrument: View {
         // line's target label ends, instead of starting at the midpoint.
         let batteryTrails = spread && showsBattery && first == .range
         let rangeTrails = spread && showsBattery && first == .battery
-        let battery = figure(batteryText, unit: "%", size: condensed ? 44 : 54,
+        let battery = figure(state.energy.batteryPercentage, name: "battery", unit: "%", size: condensed ? 44 : 54,
                              label: L10n.text("Battery"), reading: .battery,
                              alignment: batteryTrails ? .trailing : alignment)
             .frame(maxWidth: spread ? .infinity : nil, alignment: batteryTrails ? .trailing : .leading)
-        let range = figure(rangeParts.value, unit: rangeParts.unit,
+        let range = figure(rangeValue, name: "range.\(preferences.distanceUnit.rawValue)", unit: rangeUnit,
                            size: spread || !showsBattery ? (condensed ? 44 : 54) : 32,
                            label: L10n.text("Estimated Range"), reading: .range,
                            alignment: rangeTrails ? .trailing : alignment)
@@ -437,16 +448,15 @@ struct NowInstrument: View {
         }
     }
 
-    private func figure(_ value: String, unit: String, size: CGFloat, label: String, reading: VehicleReading,
+    private func figure(_ reported: Double?, name: String, unit: String,
+                        size: CGFloat, label: String, reading: VehicleReading,
                         alignment: HorizontalAlignment) -> some View {
+        let value = reported.map { String(format: "%.0f", locale: L10n.displayLocale, $0) } ?? "–"
         let age = value == "–" ? nil : ownAge(reading)
         return VStack(alignment: alignment, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(value)
+                CountingFigure(reported, figure: seen(name))
                     .hisType(size: size, relativeTo: .largeTitle)
-                    .monospacedDigit()
-                    .contentTransition(reduceMotion ? .opacity : .numericText())
-                    .animation(reduceMotion ? nil : Motion.telemetry, value: value)
                 if value != "–" {
                     Text(unit)
                         .hisType(size: max(14, size * 0.40), relativeTo: .title3)
@@ -468,6 +478,8 @@ struct NowInstrument: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        // A figure, its unit and its label move as one when a row above them comes or goes.
+        .geometryGroup()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityValue([value == "–" ? L10n.text("Unavailable") : "\(value) \(unit)", age].compactMap { $0 }.joined(separator: ", "))
@@ -476,7 +488,13 @@ struct NowInstrument: View {
     private var chargeLine: some View {
         EnergyLine(level: state.energy.batteryPercentage, target: state.energy.targetPercentage.map(Double.init),
                    isCharging: state.isCharging && state.hasFreshReading(.charging),
-                   isHistorical: showsLastReading || !state.hasFreshReading(.battery))
+                   isHistorical: showsLastReading || !state.hasFreshReading(.battery),
+                   isComplete: state.isComplete, figure: seen("line"),
+                   // Finishing is the moment a VoiceOver reader is not watching the figure.
+                   onComplete: {
+                       AccessibilityNotification.Announcement(L10n.text("Charging complete")).post()
+                   })
+            .geometryGroup()
     }
 
     /// The reader's chosen controls that this car and their feature switches can actually use.
@@ -516,17 +534,20 @@ struct NowInstrument: View {
         ) {
             ForEach(Array(controls.enumerated()), id: \.element) { index, control in
                 quickControlCard(control)
-                    .opacity(cardsShown ? 1 : 0)
+                    .opacity(cardsShown || cardsArrived ? 1 : 0)
                     // A short stagger so the cards arrive in reading order. Capped, so a long
                     // selection does not keep the last card waiting.
                     .animation(
-                        Motion.resolveCrossfade(Motion.entrance.delay(Double(min(index, 5)) * 0.04)),
+                        Motion.resolveCrossfade(Motion.interaction.delay(Double(min(index, 5)) * 0.03)),
                         value: cardsShown
                     )
                     .transition(.opacity)
             }
         }
-        .onAppear { cardsShown = true }
+        .onAppear {
+            cardsShown = true
+            if let panelVisit { PanelVisitHistory.shared.markCardsArrived(panelVisit) }
+        }
         .hisAnimation(Motion.cardChange, value: controls)
     }
 
@@ -921,7 +942,7 @@ struct NowInstrument: View {
                     .hisType(.title)
                     .foregroundStyle(valueColor)
                     .fixedSize(horizontal: false, vertical: true)
-                    .contentTransition(reduceMotion ? .identity : .numericText())
+                    .contentTransition(reduceMotion ? .opacity : .numericText())
                     .hisAnimation(Motion.stateChange, value: value)
             }
             if let readout {

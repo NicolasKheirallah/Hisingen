@@ -82,9 +82,17 @@ Settings keeps account permissions and vehicle-specific references in Accounts, 
 
 ## Motion and input
 
-`Motion.swift` defines selection, press, refresh, command feedback, and gesture timing. The panel appears with opacity. A swipe or reorder can settle from a position carried by the pointer; telemetry stays anchored while its figures roll. Reduce Motion keeps a crossfade or resolves without movement. The stage, the rules, and the underline add no decorative motion.
+`Motion.swift` defines selection, press, refresh, command feedback, and gesture timing. The panel appears with opacity. Reduce Motion keeps a crossfade or resolves without movement. The stage, the rules, and the underline add no decorative motion.
 
-Every control card on Now moves for a reason. The cards arrive in reading order with a short opacity stagger, capped so a long selection does not keep the last one waiting. A value that changes rolls instead of swapping, and a symbol that changes (lock to unlock) crossfades. While a command waits for the car the card's symbol breathes, which keeps control latency visible. Two states earn a continuous motion, and only while they last: the fan turns while climate runs, and the symbol breathes slowly while the car charges or the air is being cleaned. Continuous motion stops under Reduce Motion and while the panel is hidden.
+Battery and range count to a new reading instead of being replaced by it: 80 to 90 passes through every number between, slowing as it arrives, and the charge line fills at the same pace. The panel remembers the figures it last showed, so opening it after an hour on the charger counts from what the reader saw before. VoiceOver always reads the car's reading, never a number in between.
+
+A light runs along the filled part of the charge line while energy is arriving. It is the only decoration on the line and stops when charging does; a finished charge lights the whole fill once.
+
+Changing tab moves the page the way the row was travelled: a few points for a click, a push that keeps the hand's speed for a swipe. The swipe works with two fingers on a trackpad and with a held mouse button, follows the "Swipe between pages" setting in macOS, and resists at the ends of the row. Pulling down from the top refreshes, and the footer arrow turns until the refresh has finished.
+
+Rows and banners settle down out of what opened them by 8 points; chips and badges arrive in place. Leaving is quicker than arriving.
+
+Every control card on Now moves for a reason. The cards arrive in reading order with a short opacity stagger, once each time the panel opens and capped so a long selection does not keep the last one waiting. A value that changes rolls instead of swapping, and a symbol that changes (lock to unlock) crossfades. While a command waits for the car the card's symbol breathes, which keeps control latency visible. Two states earn a continuous motion, and only while they last: the fan turns while climate runs, and the symbol breathes slowly while the car charges or the air is being cleaned. Continuous motion stops under Reduce Motion and while the panel is hidden.
 
 The keyboard reaches the whole panel. ⌘1 to ⌘9 select the first nine tabs, ⌘R refreshes telemetry, and ⌘, opens Settings. ⌘K opens the command palette (navigation, vehicle switching, and remote commands through the same gates as the cards). ⌃⌥P toggles the panel, ⌃⌥[ and ⌃⌥] or ⌃⌥1 to ⌃⌥9 change car, and ⌃⌥D opens the detached dashboard window. The ⌃⌥ keys also work while another app is active once macOS has granted the permission; the global bindings are editable in Settings, which shows whether Accessibility trust is granted.
 

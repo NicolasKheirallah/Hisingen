@@ -8,10 +8,8 @@ import SwiftUI
 /// telemetry.
 ///
 /// The estimate leads at the display tier: it is the one number a reader plugged in at a
-/// café actually came for. Power and delivered energy support it. The battery gauge with its
-/// particle flow stays exactly where it was; this strip is the sentence above it. Completion
-/// is acknowledged where it already was — the gauge pulse and the menu-bar glyph's settle —
-/// because one moment should own the ending.
+/// café actually came for. Power and delivered energy support it. Completion
+/// is acknowledged by the charge line and the menu-bar glyph, so this strip stays quiet.
 @MainActor
 struct ChargingSessionScene: View {
     let state: VehicleState

@@ -38,7 +38,7 @@ struct VehicleSoftwareCard: View {
     private var cardChangeAnimation: Animation? { reduceMotion ? nil : Motion.cardChange }
     /// Reduce Motion keeps the fade and drops the movement.
     private var cardTransition: AnyTransition {
-        reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top))
+        .hisDrop
     }
 
     private var rows: [KVRow] {
@@ -120,7 +120,7 @@ struct VehicleSoftwareCard: View {
             } label: {
                 Label(eventDismissed ? L10n.text("Restore software event") : L10n.text("Dismiss software event"), systemImage: eventDismissed ? "arrow.uturn.backward.circle" : "xmark.circle")
                     .hisType(.caption, weight: .medium)
-                    .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                    .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
             }
             .buttonStyle(.pressable)
             Text(eventDismissed ? L10n.text("This event is hidden from Needs Attention on this Mac.") : L10n.text("Dismissal is local and does not alter vehicle or Polestar backend data."))

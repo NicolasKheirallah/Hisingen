@@ -27,7 +27,7 @@ struct DesignRenderTests {
                 VStack(spacing: 8) {
                     RoundedRectangle(cornerRadius: HisingenTheme.cornerRadius)
                         .fill(palette.cardFill)
-                    RoundedRectangle(cornerRadius: HisingenTheme.gaugeRadius)
+                    Rectangle()
                         .fill(palette.accent)
                 }
                 .padding(12)

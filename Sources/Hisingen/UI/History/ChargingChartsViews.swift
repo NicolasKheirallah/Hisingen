@@ -30,7 +30,6 @@ struct ChargingCurveView: View {
     var sampleCoverage: Double? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var pulse = false
     @State private var isHovering = false
     /// The sample the VoiceOver sweep is reading; nil until the reader adjusts.
     @State private var axSampleIndex: Int? = nil
@@ -211,11 +210,7 @@ struct ChargingCurveView: View {
                         .hisType(.label, weight: .medium)
                         .foregroundStyle(.secondary)
                     if isLive {
-                        Circle()
-                            .fill(HisingenTheme.semanticGood)
-                            .frame(width: 5, height: 5)
-                            .opacity(pulse ? 1.0 : 0.45)
-                            .animation(Motion.resolve(Motion.livePulse), value: pulse)
+                        LiveDot(color: HisingenTheme.semanticGood)
                         Text(L10n.text("Live"))
                             .textCase(.uppercase)
                             .hisType(.nano, weight: .bold)
@@ -385,12 +380,6 @@ struct ChargingCurveView: View {
                     .onChange(of: currentPowerWatts) { _, _ in refreshGeometry(width: width, height: height) }
                     .onChange(of: effectiveTargetPct) { _, _ in refreshGeometry(width: width, height: height) }
                     .onChange(of: readyDate) { _, _ in refreshGeometry(width: width, height: height) }
-                    .onAppear {
-                        guard isLive, !reduceMotion else { return }
-                        // `resolve` keeps this honest even if the guard above ever changes:
-                        // under Reduce Motion the pulse has no animation to start.
-                        withAnimation(Motion.resolve(Motion.livePulse)) { pulse = true }
-                    }
                 }
                 .frame(height: curveHeight)
                 .padding(.vertical, 2)
@@ -552,17 +541,12 @@ struct ChargingCurveView: View {
                     .position(firstSocPoint)
 
                 ZStack {
-                    if isLive && !reduceMotion {
-                        Circle()
-                            .stroke(HisingenTheme.accent.opacity(pulse ? 0.0 : 0.65), lineWidth: 1.5)
-                            .frame(width: 16, height: 16)
-                            .scaleEffect(pulse ? 1.65 : 0.85)
-                    }
+                    if isLive { LiveDot(color: HisingenTheme.accent, size: 7.5, ring: true) }
                     Circle()
                         .fill(HisingenTheme.accent)
                         .overlay(Circle().stroke(HisingenTheme.highlightWhite.opacity(0.85), lineWidth: 1.2))
                         .frame(width: 7.5, height: 7.5)
-                        .shadow(color: HisingenTheme.accent.opacity(isLive ? (pulse ? 0.75 : 0.35) : 0.25), radius: isLive ? (pulse ? 5 : 2) : 2)
+                        .shadow(color: HisingenTheme.accent.opacity(isLive ? 0.5 : 0.25), radius: 2)
                 }
                 .position(lastSocPoint)
             }

@@ -360,9 +360,10 @@ final class MenuBarIconAnimator {
 
     @objc private func displaysDidWake() {
         displayAsleep = false
-        if let profile = currentState.pulseProfile, !reduceMotion, !frames.isEmpty {
-            restartTimer(interval: profile.tickInterval)
-        }
+        // A reading that arrived while the display slept has already dropped the frames, so the
+        // state is applied again rather than only restarting the timer.
+        guard let baseImage else { return }
+        apply(state: currentState, image: baseImage, reduceMotion: reduceMotion)
     }
 
     // MARK: Frame rendering

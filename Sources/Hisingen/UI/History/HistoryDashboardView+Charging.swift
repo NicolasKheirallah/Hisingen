@@ -142,20 +142,13 @@ extension HistoryDashboardView {
                     HistorySectionHeading(symbol: "chart.dots.scatter", title: L10n.text("Charging Curve"), color: HisingenTheme.semanticGood)
                     if selectedSession?.endedAt == nil {
                         HStack(spacing: 3) {
-                            Circle().fill(HisingenTheme.chartPositive)
-                                .frame(width: 5, height: 5)
-                                .opacity(curveLivePulse ? 1.0 : 0.45)
-                                .animation(Motion.resolve(Motion.livePulse), value: curveLivePulse)
+                            LiveDot(color: HisingenTheme.chartPositive)
                             Text(L10n.text("Live")).hisType(.nano, weight: .bold, design: .rounded)
                             .monospacedDigit()
                         }
                         .padding(.horizontal, 5).padding(.vertical, 2)
                         .background(HisingenTheme.semanticGood.opacity(0.15), in: RoundedRectangle(cornerRadius: 0))
                         .accessibilityLabel(L10n.text("Session in progress"))
-                        .onAppear {
-                            curveLivePulse = false
-                            withAnimation(Motion.resolve(Motion.livePulse)) { curveLivePulse = true }
-                        }
                     }
                     if let badgeColor = chargingTypeBadgeColor(chargingType) {
                         Text(chargingType.displayName)
@@ -269,7 +262,7 @@ extension HistoryDashboardView {
                 } ?? true)
                 if overlayPreviousSession, !previousSessionCurve.isEmpty {
                     previousSessionOverlayChart
-                        .transition(.opacity.combined(with: .move(edge: .top)))
+                        .transition(.hisDrop)
                 }
                 Text(L10n.text("Curves are drawn from locally recorded polls of vehicle telemetry, so resolution follows how often the vehicle reported while plugged in."))
                     .hisType(.micro).foregroundStyle(.secondary)

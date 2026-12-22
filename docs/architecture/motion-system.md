@@ -8,11 +8,11 @@ All durations and springs are defined in `Sources/Hisingen/UI/Motion.swift`. Vie
 
 | Group | Used for | Tokens |
 |---|---|---|
-| Interaction | Press, hover, tab change, theme change | `interaction`, `selection`, `flick`, `theme` |
-| State | The car or a card changed | `stateChange`, `cardChange`, `layout`, `refreshSweep` |
-| Entrance | Content appears | `entrance`, `materialize` |
+| Interaction | Press, hover, tab change, theme change, a value set by hand | `press`, `interaction`, `selection`, `tabChange`, `adjust`, `flick`, `theme` |
+| State | The car or a card changed | `stateChange`, `cardChange`, `layout`, `resize` |
+| Entrance | Content appears | `entrance`, `panelArrival` |
 | Telemetry | A new reading replaces an old one | `telemetry`, `progress` |
-| Ambient | A condition that continues, such as charging | `breath`, `livePulse`, `chargeGlow`, `spin` |
+| Ambient | A condition that continues, such as charging | `breath`, `livePulse`, `liveRing`, `chargeSweepCycle` |
 
 | Duration | Seconds |
 |---|---|
@@ -22,7 +22,7 @@ All durations and springs are defined in `Sources/Hisingen/UI/Motion.swift`. Vie
 | `large` | 0.50 |
 | `deliberate` | 0.66 |
 
-State springs are critically damped, so they do not overshoot. Ambient cycles last from 1.4 seconds (`spinCycle`) to 3.4 seconds (`breathCycle`) in the panel.
+State springs are critically damped, so they do not overshoot. `flick(velocity:from:to:)` starts a settle at the speed the pointer had when it let go, and is the only spring that may overshoot. `resize` is a bezier because AppKit animates the window and SwiftUI animates its content, and both have to follow the same curve. Ambient tokens name a full cycle, there and back. They last from 2.4 seconds (`livePulseCycle`) to 3.4 seconds (`breathCycle`) in the panel.
 
 A telemetry animation shows that a value was replaced. It must not suggest that Hisingen reads the car more often than it does.
 
@@ -41,7 +41,11 @@ Every state must also be readable without animation. Charging, for example, is s
 | Helper | Use |
 |---|---|
 | `hisTelemetryValue(_:reduceMotion:)` | Numbers that change with a new reading |
-| `hisAnimation(_:value:reduceMotion:)` | An animation that stops under Reduce Motion |
+| `CountingFigure` | A battery or range figure that counts to its next reading |
+| `hisAdjustedValue(_:reduceMotion:)` | A number the reader is changing with a control |
+| `.transition(.hisDrop)`, `.transition(.hisPop)` | A row or banner, and a chip or badge, arriving and leaving |
+| `LiveDot` | The dot beside something happening now |
+| `hisAnimation(_:value:)` | An animation that becomes a short crossfade under Reduce Motion |
 | `PressableButtonStyle` | Press and hover feedback for custom buttons |
 
 ## Menu bar icon
@@ -54,7 +58,17 @@ Every state must also be readable without animation. Charging, for example, is s
 
 ## Charging
 
-`ChargingParticleFlow` draws the moving energy in the gauge with a `CAEmitterLayer`. The fill moves with `progress`, and symbols use `breath`. The floating charging panel keeps its view between readings so that values can animate.
+`CountingFigure` animates from the number on screen to the new reading and draws it with `OdometerText`, whose wheels turn as a car's do: the tens move only while the ones pass from 9 to 0. `EnergyLine` fills with the same `CountPace`, so the figure and the line arrive together. `SeenFigureLedger` keeps the last value shown for each vehicle in memory, and drops it when the vehicle is removed.
+
+`ChargeSweep` runs the light along the charge line as a Core Animation layer, so the render server repeats it without redrawing the panel. Symbols use `breath`. The floating charging panel keeps its view between readings so that values can animate.
+
+## Direction
+
+A view that is leaving keeps the transition from the last time it was drawn. A direction stored in the transition therefore reaches the outgoing view one change late. `TabTravel` and `VehicleCrossover` hold the direction in a reference that both views read as they start to move.
+
+## Trackpad
+
+`DragGesture` reports a held mouse button only. `TrackpadSwipeReader` watches scroll events over the panel, and `TrackpadSwipeTracker` decides once per gesture whether it is a tab swipe, a pull to refresh or an ordinary scroll. Pull to refresh does not use the scroll view's own overscroll: macOS resists so strongly there that a 580 point pull moves the page 40 points.
 
 ## Adding an animation
 

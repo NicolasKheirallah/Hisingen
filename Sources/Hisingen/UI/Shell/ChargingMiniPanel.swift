@@ -13,6 +13,10 @@ final class ChargingMiniPanelController {
     /// cross-fades – new readings into place instead of the whole view being
     /// torn down and rebuilt on every refresh.
     private var host: NSHostingView<ChargingMiniPanelView>?
+    /// Bumped whenever the panel is shown or hidden, so a fade-out that was overtaken by a new
+    /// charge cannot finish by taking the panel away.
+    private var visibility = 0
+    private var isClosing = false
     private let preferences: PreferencesStore
 
     init(preferences: PreferencesStore) {
@@ -40,18 +44,22 @@ final class ChargingMiniPanelController {
             host.rootView = content
         } else {
             let host = NSHostingView(rootView: content)
+            // The window's height is animated below; left to itself the hosting view pins the
+            // window to its content and the change lands in one frame.
+            host.sizingOptions = []
             panel.contentView = host
             self.host = host
         }
         // Match the SwiftUI width so the frame never clips the content.
         let scaledWidth = ChargingMiniPanelView.width
-        let fittedHeight = max(panel.contentView?.fittingSize.height ?? 0, 92)
-        // Appearing and disappearing are the same transition in both directions: they used
-        // different curves at different durations, so dismissal did not retrace appearance, and
-        // neither consulted Reduce Motion in a file that checks it for the glyph twenty lines away.
+        let fittedHeight = max(NSHostingController(rootView: content)
+            .sizeThatFits(in: NSSize(width: scaledWidth, height: 0)).height.rounded(.up), 92)
         let reduceMotion = Motion.prefersReducedMotion
-        if !panel.isVisible {
-            panel.alphaValue = 0
+        if !panel.isVisible || isClosing {
+            visibility += 1
+            // Overtaking a fade-out continues from the opacity it had reached.
+            if !isClosing { panel.alphaValue = 0 }
+            isClosing = false
             let size = NSSize(width: scaledWidth, height: fittedHeight)
             if panel.frameAutosaveName.isEmpty || !panel.setFrameUsingName("ChargingMiniPanel") {
                 panel.setFrame(NSRect(origin: topRightPosition(for: size), size: size), display: true)
@@ -76,23 +84,29 @@ final class ChargingMiniPanelController {
         var frame = panel.frame
         frame.origin.y = max(panel.screen?.visibleFrame.minY ?? -.infinity, frame.maxY - height)
         frame.size.height = height
-        panel.setFrame(frame, display: true)
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Motion.prefersReducedMotion ? 0 : Motion.resizeDuration
+            context.timingFunction = Motion.resizeTimingFunction
+            panel.animator().setFrame(frame, display: true)
+        }
     }
 
     func close() {
-        guard let panel, panel.isVisible else { return }
+        guard let panel, panel.isVisible, !isClosing else { return }
+        isClosing = true
+        visibility += 1
+        let closing = visibility
         let reduceMotion = Motion.prefersReducedMotion
         NSAnimationContext.runAnimationGroup({ context in
-            context.duration = reduceMotion ? Motion.micro : Motion.standard
-            // The same curve the appearance uses, so dismissal retraces it rather than
-            // ease-in-easing-out over a different duration.
+            context.duration = reduceMotion ? Motion.micro : Motion.exitDuration
             context.timingFunction = reduceMotion
                 ? CAMediaTimingFunction(name: .linear)
                 : Motion.entranceTimingFunction
             panel.animator().alphaValue = 0
         }, completionHandler: { [weak self] in
             Task { @MainActor [weak self] in
-                self?.finishClosingPanel()
+                guard let self, self.visibility == closing else { return }
+                self.finishClosingPanel()
             }
         })
     }
@@ -105,15 +119,14 @@ final class ChargingMiniPanelController {
     }
 
     private func finishClosingPanel() {
+        isClosing = false
         panel?.orderOut(nil)
         panel?.alphaValue = 1
         // Release the SwiftUI tree with the panel.
         //
         // `host` is retained across telemetry updates on purpose, so SwiftUI diffs readings
-        // instead of rebuilding the view. But the charging breath is a `repeatForever` animation,
-        // and ordering the panel out left it running against an off-screen window: a charge that
-        // ended could leave a perpetual animation alive indefinitely. A closed panel has nothing
-        // to show, and `update` rebuilds the host on the next charge.
+        // instead of rebuilding the view. A closed panel has nothing to show, and `update`
+        // rebuilds the host on the next charge.
         host?.removeFromSuperview()
         host = nil
     }
@@ -187,10 +200,8 @@ private struct ChargingMiniPanelView: View {
             }
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 if let battery = readout.batteryPercentage {
-                    Text(String(format: "%.0f", locale: L10n.displayLocale, battery))
+                    CountingFigure(battery)
                         .hisType(size: 30, relativeTo: .title)
-                        .monospacedDigit()
-                        .hisTelemetryValue(battery, reduceMotion: reduceMotion)
                     Text("%")
                         .hisType(.subhead)
                         .foregroundStyle(HisingenTheme.inkMuted)
@@ -233,6 +244,9 @@ private struct ChargingMiniPanelView: View {
         .hisTextSize(PreferencesStore.shared.textSize)
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeightChange($0) }
+        // The surface fills the window rather than the content, so its edge travels with the
+        // window when a row comes or goes.
+        .frame(maxHeight: .infinity, alignment: .top)
         // Flat and square like the main panel: the canvas, a hairline edge, no material. The
         // NSPanel supplies the window shadow.
         .background(HisingenTheme.canvas)

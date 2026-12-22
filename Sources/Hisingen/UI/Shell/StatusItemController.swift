@@ -788,17 +788,16 @@ final class StatusItemController: NSObject {
         // Re-apply the resolved panel geometry so an open dropdown resizes live when
         // the user switches presets, drags a custom slider, or changes density.
         // (The SwiftUI frames react via @AppStorage on their own; this keeps the
-        // NSPopover window itself in sync.) The frame rides the same Motion.large
-        // pace as the SwiftUI relayout so window and content settle together
-        // instead of the window snapping while content springs.
+        // NSPopover window itself in sync.) Both take `Motion.resize`, so the window edge and
+        // the content inside it stay together.
         let layout = PanelLayout.resolve(from: preferences)
         let newSize = NSSize(width: layout.width, height: layout.height)
         // Every coalesced telemetry refresh lands here; most do not change the geometry, and an
         // animation group over an unchanged size still costs the popover a layout pass.
         guard popover.contentSize != newSize || hosting.preferredContentSize != newSize else { return }
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = Motion.large
-            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            context.duration = Motion.prefersReducedMotion ? 0 : Motion.resizeDuration
+            context.timingFunction = Motion.resizeTimingFunction
             context.allowsImplicitAnimation = true
             popover.contentSize = newSize
             hosting.preferredContentSize = newSize

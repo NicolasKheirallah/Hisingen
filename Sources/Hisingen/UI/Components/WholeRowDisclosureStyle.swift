@@ -44,7 +44,7 @@ struct WholeRowDisclosureStyle: DisclosureGroupStyle {
 
             if configuration.isExpanded {
                 configuration.content
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    .transition(.hisDrop)
             }
         }
     }

@@ -90,7 +90,7 @@ struct ScheduleEditorSheet: View {
                         Label(L10n.text("Start and end time cannot be the same."), systemImage: "exclamationmark.triangle.fill")
                             .hisType(.caption, weight: .medium)
                             .foregroundStyle(HisingenTheme.semanticWarning)
-                            .transition(.opacity.combined(with: .move(edge: .top)))
+                            .transition(.hisDrop)
                     }
                 }
                 .padding(16)

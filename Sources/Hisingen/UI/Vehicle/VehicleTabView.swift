@@ -43,7 +43,7 @@ struct VehicleTabView: View {
     private var features: FeatureSelection { preferences.features }
     private var cardChangeAnimation: Animation? { reduceMotion ? nil : Motion.cardChange }
     private var cardTransition: AnyTransition {
-        .asymmetric(insertion: .opacity.combined(with: .move(edge: .top)), removal: .opacity)
+        .hisDrop
     }
     private var warningsSignature: String {
         "\(error ?? "")|\(state.freshness.dataWarnings.joined())|\(displayedStateSummary.message)"

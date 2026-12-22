@@ -91,7 +91,7 @@ struct SettingsVehicleReferencesCard: View {
                                 )
                                 .datePickerStyle(.compact)
                                 .controlSize(.small)
-                                .transition(.opacity.combined(with: .move(edge: .top)))
+                                .transition(.hisDrop)
                             }
                         }
                         .padding(8)

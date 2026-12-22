@@ -166,7 +166,7 @@ struct PanelCustomSizeControls: View {
                         step: 20
                     )
                 }
-                .transition(.opacity.combined(with: .move(edge: .top)))
+                .transition(.hisDrop)
             }
         }
         .hisAnimation(Motion.layout, value: isEnabled)

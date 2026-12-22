@@ -79,6 +79,6 @@ struct DismissibleNoticeBanner: View {
         .padding(9)
         .padding(.leading, 2)
         .hisNotice(tint)
-        .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.opacity.combined(with: .scale(scale: 0.95)))
+        .transition(.hisPop)
     }
 }

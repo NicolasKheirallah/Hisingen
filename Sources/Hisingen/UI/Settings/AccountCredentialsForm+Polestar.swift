@@ -374,7 +374,7 @@ extension AccountCredentialsForm {
                             Text(polestarSaveButtonTitle)
                         }
                     }
-                    .transition(reduceMotion ? .opacity : .scale(scale: 0.85).combined(with: .opacity))
+                    .transition(.hisPop)
                     .id(showSavedFeedback)
                     .frame(maxWidth: .infinity)
                 }

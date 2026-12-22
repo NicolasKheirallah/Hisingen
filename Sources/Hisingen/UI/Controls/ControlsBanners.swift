@@ -76,7 +76,7 @@ struct ControlsBanners: View {
             Image(systemName: feedback.success ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                 .hisType(.title)
                 .foregroundStyle(feedback.success ? HisingenTheme.semanticGood : HisingenTheme.semanticWarning)
-                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
                 .hisAnimation(Motion.stateChange, value: feedback.success)
             VStack(alignment: .leading, spacing: 2) {
                 Text(feedback.title)
@@ -122,7 +122,7 @@ struct ControlsBanners: View {
         .padding(10)
         .padding(.leading, 2)
         .hisNotice(feedback.success ? HisingenTheme.semanticGood : HisingenTheme.semanticWarning)
-        .transition(.move(edge: .top).combined(with: .opacity))
+        .transition(.hisDrop)
         .accessibilityElement(children: .contain)
         .task(id: feedback.id) {
             guard feedback.success else { return }
@@ -150,7 +150,7 @@ struct ControlsBanners: View {
         .padding(10)
         .padding(.leading, 2)
         .hisNotice(HisingenTheme.semanticWarning)
-        .transition(.move(edge: .top).combined(with: .opacity))
+        .transition(.hisDrop)
         .accessibilityElement(children: .combine)
     }
 }
@@ -211,7 +211,7 @@ struct ControlsReprobeButton: View {
         .buttonStyle(.hisSecondary)
         .controlSize(.small)
         .help(L10n.text("Refreshes telemetry and re-probes the vehicle's capability set."))
-        .transition(.move(edge: .top).combined(with: .opacity))
+        .transition(.hisDrop)
     }
 }
 
@@ -243,9 +243,7 @@ extension ControlsCommandGate {
                 .padding(.horizontal, 5)
                 .padding(.vertical, 2)
                 .background(HisingenTheme.chipFill, in: RoundedRectangle(cornerRadius: 0))
-                .transition(Motion.prefersReducedMotion
-                    ? .opacity
-                    : .opacity.combined(with: .scale(scale: 0.95)))
+                .transition(.hisPop)
             }
         }
         .hisAnimation(Motion.interaction, value: isSending(command))

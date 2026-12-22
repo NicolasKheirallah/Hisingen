@@ -46,7 +46,7 @@ struct CommandReceiptChip: View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: appearance.symbol)
                 .foregroundStyle(appearance.color)
-                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(confirmationLabel)
@@ -86,6 +86,6 @@ struct CommandReceiptChip: View {
         }
         // Declared here so any host stack that animates insertions gets the
         // same drop-in the other vehicle cards use.
-        .transition(.move(edge: .top).combined(with: .opacity))
+        .transition(.hisDrop)
     }
 }

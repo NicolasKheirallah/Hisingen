@@ -86,7 +86,8 @@ struct HisingenContentView: View {
     @State private var settingsDestination: SettingsDestination?
     @State private var navigationRevision = 0
     private let tabSelection: Binding<TabRef>
-    @State private var refreshRotation: Double = 0
+    @State private var refreshRequest = 0
+    @State private var tabTravel = TabTravel()
     @State private var dismissedRetainedDataNotice: RetainedDataNoticeID?
     @State private var dismissedStaleReadingNotice: StaleReadingNoticeID?
     @State private var dismissedSignInNotice: String?
@@ -94,13 +95,13 @@ struct HisingenContentView: View {
     /// Per-frame gesture physics (scroll offset, pull, swipe). Lives in its own observable so
     /// drags do not re-run this shell body; see ``PanelGestureState``.
     @State private var gesture = PanelGestureState()
-    // MARK: Instrument layer state (material arrival)
+    // MARK: Instrument layer state
 
     /// A card reorder owns the pointer. Reported upward by ``TabCardStack`` through
     /// ``ReorderDragActiveKey``; while it lasts, the panel's own drag coordinator must stand
     /// down instead of reading the same movement as a swipe or a pull.
     @State private var reorderDragActive = false
-    /// The panel's material arrival: scale + opacity travel the entrance curve once per open.
+    /// The panel's own fade, once per open.
     @State private var hasMaterialized = false
     @State private var panelVisit = UUID()
     /// Drives ``EnvironmentValues/ambientMotionAllowed``. Starts true: the panel is built while the
@@ -289,7 +290,7 @@ struct HisingenContentView: View {
                 if tab == .settings {
                     settingsScreen
                         .id(preferences.vin.isEmpty ? activeVin : preferences.vin)
-                        .transition(.opacity)
+                        .transition(tabTravel.transition)
                 } else {
                     ScrollView(.vertical) {
                         ScrollViewReader { proxy in
@@ -330,7 +331,7 @@ struct HisingenContentView: View {
                                 // bar above and the footer below, so Tab never jumps from the
                                 // tab strip into the footer while cards are still unvisited.
                                 .focusSection()
-                                .animation(reduceMotion ? nil : Motion.interaction, value: tab)
+                                .hisAnimation(tabTravel.animation, value: tab)
                                 .hisAnimation(Motion.cardChange, value: activeVin)
                                 .hisAnimation(Motion.stateChange, value: noticeIdentity)
                                 .environment(\.scrollRevealAction) { target in
@@ -363,10 +364,19 @@ struct HisingenContentView: View {
                     } action: { _, offset in
                         gesture.scrollOffsetFromTop = offset
                     }
+                    .background {
+                        TrackpadSwipeReader(
+                            isEnabled: !reorderDragActive && !showCommandPalette,
+                            canPull: { gesture.scrollOffsetFromTop <= 0.5 },
+                            onSwipe: trackSwipe, onSwipeEnd: finishSwipe,
+                            onPull: trackPull, onPullEnd: finishPull
+                        )
+                    }
                     .simultaneousGesture(panelDragGesture)
                     .overlay(alignment: .top) {
                         PanelPullReadout(gesture: gesture, threshold: Self.pullThreshold)
                     }
+                    .transition(tabTravel.transition)
                 }
             } else {
                 placeholderView
@@ -379,11 +389,12 @@ struct HisingenContentView: View {
         .clipped()
         .accessibilityHidden(showCommandPalette)
         .overlay {
-            if showCommandPalette {
-                ZStack {
+            ZStack {
+                if showCommandPalette {
                     Color.black.opacity(0.24)
                         .ignoresSafeArea()
                         .onTapGesture { showCommandPalette = false }
+                        .transition(.opacity)
                     CommandPaletteView(
                         items: buildCommandPaletteItems(),
                         onSelect: { item in
@@ -395,8 +406,11 @@ struct HisingenContentView: View {
                     .padding(.horizontal, 14)
                     .padding(.top, 24)
                     .accessibilityAddTraits(.isModal)
+                    .transition(.hisDrop)
                 }
             }
+            // Summoned from the keyboard and typed into at once, so it is quick in and gone at once.
+            .hisAnimation(showCommandPalette ? Motion.press : nil, value: showCommandPalette)
         }
         .onReceive(NotificationCenter.default.publisher(for: .hisingenToggleCommandPalette)) { _ in
             showCommandPalette.toggle()
@@ -408,16 +422,16 @@ struct HisingenContentView: View {
         .foregroundStyle(HisingenTheme.ink, HisingenTheme.inkMuted, HisingenTheme.inkMuted)
         .background { HisingenTheme.popoverSurface }
         .opacity(hasMaterialized ? 1 : 0)
-        .hisAnimation(Motion.materialize, value: hasMaterialized)
+        .hisAnimation(Motion.panelArrival, value: hasMaterialized)
         .environment(\.panelVisitID, panelVisit)
         .environment(\.panelRefresh, panelRefresh)
         .disclosureGroupStyle(WholeRowDisclosureStyle())
         .hisTextSize(TextSize(rawValue: storedTextSize) ?? .standard)
         .onAppear { hasMaterialized = true }
         .onDisappear { PanelVisitHistory.shared.close(panelVisit) }
-        .animation(reduceMotion ? nil : Motion.layout, value: panelLayout)
-        .animation(reduceMotion ? nil : Motion.entrance, value: setupMode)
-        .animation(reduceMotion ? nil : Motion.entrance, value: signInRequired)
+        .animation(reduceMotion ? nil : Motion.resize, value: panelLayout)
+        .hisAnimation(Motion.entrance, value: setupMode)
+        .hisAnimation(Motion.entrance, value: signInRequired)
         .tint(HisingenTheme.accent)
         // Native controls and any text outside the ramp take the house face and scale with Dynamic Type.
         .font(.custom("HelveticaNeue", size: 13, relativeTo: .body))
@@ -436,7 +450,7 @@ struct HisingenContentView: View {
         .hisAnimation(Motion.theme, value: storedAppearanceMode)
         .id(preferences.interfaceLanguage.rawValue)
         // Ambient motion stops when the app is not frontmost. The panel can be kept open behind
-        // another window for hours, and the charging particle flow, the gauge breath and the fan
+        // another window for hours, and the charge line's light, the breathing symbols and the fan
         // all ran whether or not anyone could see them.
         .environment(\.ambientMotionAllowed, isAppActive)
         .environment(\.historyWorkspace, history)
@@ -453,7 +467,7 @@ struct HisingenContentView: View {
     }
 
     private var retainedDataTransition: AnyTransition {
-        reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.95))
+        .hisPop
     }
 
     // MARK: - Instrument layer: gestures
@@ -485,66 +499,93 @@ struct HisingenContentView: View {
                 }
                 switch gesture.dragAxis {
                 case .horizontal:
-                    gesture.swipeTranslation = dx
+                    trackSwipe(dx)
                 case .vertical:
-                    guard gesture.acceptsPull(translation: dy) else { return }
-                    let pulled = InstrumentMath.rubberBandDisplacement(overshoot: dy, dimension: 300)
-                    if pulled >= Self.pullThreshold, !gesture.pullArmed {
-                        gesture.pullArmed = true
-                        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-                    } else if pulled < Self.pullThreshold * 0.85, gesture.pullArmed {
-                        gesture.pullArmed = false
-                    }
-                    gesture.pullDistance = pulled
+                    trackPull(dy)
                 case nil:
                     break
                 }
             }
             .onEnded { value in
-                defer {
-                    gesture.dragAxis = nil
-                    gesture.pullArmed = false
-                    if gesture.pullDistance > 0 {
-                        // The pull was gesture-carried, so its return takes the flick spring
-                        // rather than a fixed fade.
-                        withAnimation(reduceMotion ? nil : Motion.flick) { gesture.pullDistance = 0 }
-                    }
-                }
-                if gesture.dragAxis == .horizontal {
-                    // The page leaves the pointer the way it arrived: on the flick spring,
-                    // from wherever the drag left it. Clearing the offset without an
-                    // animation read as a hard cut back to rest on every swipe that landed
-                    // where it started.
-                    withAnimation(reduceMotion ? nil : Motion.flick) { gesture.swipeTranslation = nil }
-                    let tabs = swipeTabs
-                    guard let current = tabs.firstIndex(of: currentTab),
-                          let target = InstrumentMath.projectedTab(
-                              currentIndex: current,
-                              count: tabs.count,
-                              translation: value.translation.width,
-                              releaseVelocity: value.velocity.width,
-                              pageWidth: swipePageWidth
-                          ),
-                          target != current else { return }
-                    NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-                    withAnimation(reduceMotion ? nil : Motion.flick) { select(tabs[target]) }
-                }
-                let releasePullDistance = gesture.pullDistanceAtRelease(translation: value.translation.height)
-                if gesture.dragAxis == .vertical, releasePullDistance > 0,
-                   InstrumentMath.pullRefreshShouldCommit(
-                       dragDistance: releasePullDistance,
-                       releaseVelocity: value.velocity.height,
-                       threshold: Self.pullThreshold
-                   ) {
-                    NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
-                    withAnimation(reduceMotion ? nil : Motion.refreshSweep) {
-                        refreshRotation += 360
-                    }
-                    onRefresh()
+                defer { gesture.dragAxis = nil }
+                switch gesture.dragAxis {
+                case .horizontal:
+                    finishSwipe(translation: value.translation.width, velocity: value.velocity.width)
+                case .vertical:
+                    finishPull(translation: value.translation.height, velocity: value.velocity.height)
+                case nil:
+                    break
                 }
             }
     }
 
+    /// Follows a downward pull from either the mouse or the trackpad.
+    private func trackPull(_ translation: CGFloat) {
+        guard gesture.acceptsPull(translation: translation) else { return }
+        let pulled = InstrumentMath.rubberBandDisplacement(overshoot: translation, dimension: 300)
+        if pulled >= Self.pullThreshold, !gesture.pullArmed {
+            gesture.pullArmed = true
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        } else if pulled < Self.pullThreshold * 0.85, gesture.pullArmed {
+            gesture.pullArmed = false
+        }
+        gesture.pullDistance = pulled
+    }
+
+    private func finishPull(translation: CGFloat, velocity: CGFloat) {
+        let distance = gesture.pullDistanceAtRelease(translation: translation)
+        let commits = distance > 0 && InstrumentMath.pullRefreshShouldCommit(
+            dragDistance: distance, releaseVelocity: velocity, threshold: Self.pullThreshold)
+        gesture.pullArmed = false
+        if gesture.pullDistance > 0 {
+            withAnimation(Motion.resolveCrossfade(Motion.flick)) { gesture.pullDistance = 0 }
+        }
+        guard commits else { return }
+        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+        requestRefresh()
+    }
+
+    private func requestRefresh() {
+        // A pull while the account is blocked or a refresh is running has nothing to start.
+        guard PanelRefreshStatus(signInRequired: signInRequired, diagnostics: diagnostics)
+            .reason(at: Date()) == nil else { return }
+        refreshRequest += 1
+        onRefresh()
+    }
+
+    /// Follows a swipe from either the mouse or the trackpad.
+    private func trackSwipe(_ translation: CGFloat) {
+        let tabs = swipeTabs
+        let destination = (tabs.firstIndex(of: currentTab) ?? 0) + (translation < 0 ? 1 : -1)
+        gesture.swipeHasDestination = tabs.indices.contains(destination)
+        gesture.swipeTranslation = translation
+    }
+
+    /// Lets the page go. It either springs home, or the next page pushes it out the way it was
+    /// already moving; both start at the speed the hand had.
+    private func finishSwipe(translation: CGFloat, velocity: CGFloat) {
+        let tabs = swipeTabs
+        let current = tabs.firstIndex(of: currentTab)
+        let target = current.flatMap {
+            InstrumentMath.projectedTab(currentIndex: $0, count: tabs.count, translation: translation,
+                                        releaseVelocity: velocity, pageWidth: swipePageWidth)
+        }
+        guard let current, let target, target != current else {
+            withAnimation(Motion.resolve(Motion.flick(velocity: velocity, from: translation, to: 0))) {
+                gesture.swipeTranslation = nil
+            }
+            return
+        }
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        let direction: CGFloat = target > current ? 1 : -1
+        let distance = direction * swipePageWidth
+        let push = Motion.flick(velocity: velocity * 0.35, from: 0, to: -distance)
+        tabTravel.prepare(distance: reduceMotion ? 0 : distance, animation: push, isPush: !reduceMotion)
+        withAnimation(Motion.resolve(push)) {
+            gesture.swipeTranslation = nil
+            select(tabs[target], prepared: true)
+        }
+    }
 
     private var planLink: ((TabItemID) -> Void)? {
         tabComposition.isVisible(.controls) ? { navigateToPlan($0) } : nil
@@ -615,7 +656,14 @@ struct HisingenContentView: View {
     /// a mode and a tab that can each be toggled are two switches for one light, and this UI has
     /// now broken twice from exactly that — once as "pressing Settings jumps to Info", and once
     /// as a gear that did nothing because the resolver refused `.settings`.
-    private func select(_ tab: TabRef) {
+    private func select(_ tab: TabRef, prepared: Bool = false) {
+        if !prepared, tab != currentTab {
+            // A click still says which way the row was travelled, over a shorter distance.
+            let order = tabComposition.visibleTabs(includingSettings: true)
+            let from = order.firstIndex(of: currentTab) ?? 0, to = order.firstIndex(of: tab) ?? 0
+            tabTravel.prepare(distance: reduceMotion || from == to ? 0 : (to > from ? 18 : -18),
+                              animation: Motion.tabChange)
+        }
         if tab == .settings, currentTab != .settings { settingsReturnTab = currentTab }
         clearNavigation(except: tab)
         selectedTab = tab
@@ -654,7 +702,7 @@ struct HisingenContentView: View {
                 placedExtras(for: tab, state: state)
             }
             .id(state.identity.vin)
-            .transition(.opacity)
+            .transition(tabTravel.transition)
 
         case .builtIn(.info):
             VStack(spacing: HisingenTheme.sectionSpacing) {
@@ -685,7 +733,7 @@ struct HisingenContentView: View {
                 placedExtras(for: tab, state: state)
             }
             .id(state.identity.vin)
-            .transition(.opacity)
+            .transition(tabTravel.transition)
 
         case .builtIn(.history):
             VStack(spacing: HisingenTheme.sectionSpacing) {
@@ -697,7 +745,7 @@ struct HisingenContentView: View {
                 placedExtras(for: tab, state: state)
             }
             .id(state.identity.vin)
-            .transition(.opacity)
+            .transition(tabTravel.transition)
 
         case .builtIn(.controls):
             VStack(spacing: HisingenTheme.sectionSpacing) {
@@ -724,7 +772,7 @@ struct HisingenContentView: View {
                     .id(navigationRevision)
                 placedExtras(for: tab, state: state)
             }
-            .transition(.opacity)
+            .transition(tabTravel.transition)
 
         case .builtIn(.settings):
             EmptyView()
@@ -754,7 +802,7 @@ struct HisingenContentView: View {
                 onOpenSession: sessionLink
             )
             .id(state.identity.vin)
-            .transition(.opacity)
+            .transition(tabTravel.transition)
         }
     }
 
@@ -897,7 +945,7 @@ struct HisingenContentView: View {
     /// slight scale grounds the entering surface; Reduce Motion keeps the
     /// crossfade and drops the movement.
     private var modeTransition: AnyTransition {
-        reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96))
+        .hisPop
     }
 
     /// Identity of the active retained-data notice, so its appearance and
@@ -1305,7 +1353,7 @@ struct HisingenContentView: View {
                 }
                 .buttonStyle(.hisSecondary)
                 .controlSize(.small)
-                .transition(.opacity.combined(with: .scale(scale: 0.95)))
+                .transition(.hisPop)
             }
             // No idle "Check for Updates" glyph here: beside Refresh it read as a second refresh
             // button. Checking lives in the status item's menu and Settings → Updates; the
@@ -1315,15 +1363,12 @@ struct HisingenContentView: View {
                 let reason = status.reason(at: context.date)
                 Button {
                     NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
-                    withAnimation(reduceMotion ? nil : Motion.refreshSweep) {
-                        refreshRotation += 360
-                    }
+                    refreshRequest += 1
                     onRefresh()
                 } label: {
-                    Image(systemName: "arrow.clockwise")
+                    RefreshGlyph(isRefreshing: diagnostics?.refreshInProgress == true, request: refreshRequest)
                         .hisType(.body, weight: .medium)
                         .foregroundStyle(HisingenTheme.inkMuted)
-                        .rotationEffect(.degrees(refreshRotation))
                         .frame(width: 28, height: 28)
                 }
                 .buttonStyle(.pressable)
