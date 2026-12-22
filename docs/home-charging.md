@@ -327,7 +327,7 @@ The planner shows the price curve and the cheapest window to reach your charge t
 - **Minimum charge:** below this level the car charges at once, at any price.
 - **Split Charging:** up to three windows of at least an hour each, when that costs less than one long window.
 
-**Auto-Start Charging in the Window** sends the charge command to the car when the window opens and ends it when the window closes, even if the car has not reached its target. It is off by default. The commands go only to the car the plan was made for. With ENTSO-E prices, you confirm auto-start again if you change the price zone.
+**Auto-Start Charging in the Window** runs on this Mac. Hisingen asks the car to start charging when the window opens and resume its own schedule when the window closes. The car may continue charging. Check the charger’s power reading to confirm whether charging stopped. It is off by default. The commands go only to the car the plan was made for. With ENTSO-E prices, you confirm auto-start again if you change the price zone.
 
 > [!IMPORTANT]
 > The planner runs on your Mac and cannot wake it. If the Mac is asleep when a window opens or closes, no command is sent. For charging that does not depend on the Mac, use a [plan](#plans) or a schedule stored on the charger.

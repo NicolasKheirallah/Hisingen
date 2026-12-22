@@ -2467,7 +2467,7 @@
 "One daily banner after %@ with the cheapest hour" = "Én daglig notifikation efter kl. %@ med den billigste time";
 "Auto-Start Charging in the Window" = "Start ladning automatisk i vinduet";
 "When the planned window opens, Hisingen sends the same start-charging command as the Controls tab, only while the vehicle is plugged in and below its charge limit. Requires the Charging Controls feature." = "Når det planlagte vindue åbner, sender Hisingen samme startkommando som Kontroller-fanen: kun når køretøjet er tilsluttet og under sin ladegrænse. Kræver funktionen Ladekontroller.";
-"Sends the start-charging command automatically while the window runs" = "Sender startkommandoen automatisk, mens vinduet varer";
+"This Mac must be awake with Hisingen open when each window starts and ends." = "Denne Mac skal være vågen med Hisingen åbent ved starten og slutningen af hvert tidsrum.";
 "Market Price Cost" = "Markedspriskostnad";
 "Charged at the actual spot price for each interval. Spot prices exclude taxes and grid fees, so this is lower than a full bill." = "Priset efter den faktiske spotpris for hvert interval. Spotpriser ekskluderer skatter og nettariffer, så denne er lavere end en hel regning.";
 "The cheap charging window runs %@." = "Det billige ladevindue varer %@.";
@@ -4148,7 +4148,7 @@
 "No timers reported." = "Ingen timere rapporteret.";
 "Save Current Location…" = "Gem aktuel placering…";
 // Added 2026-11-22: planner window-end stop and opt-in sleep prevention.
-"Charging stops when the window ends, so the car does not keep charging into the next, more expensive hours." = "Opladningen stopper, når ladevinduet slutter, så bilen ikke fortsætter med at lade i de næste, dyrere timer.";
+"At the end, Hisingen asks the car to resume its schedule. Charging may continue." = "Til sidst beder Hisingen bilen om at genoptage sin tidsplan. Opladningen kan fortsætte.";
 "Keep the Mac Awake for the Window" = "Hold Mac'en vågen i ladevinduet";
 "Holds a sleep assertion until the planned window ends, so Hisingen can send the start and stop commands. It cannot wake a Mac that is already asleep." = "Holder en søvnspærring, indtil det planlagte ladevindue slutter, så Hisingen kan sende start- og stopkommandoerne. En Mac, der allerede sover, kan ikke vækkes.";
 "Off by default. Keeps this Mac awake while a window is waiting or running; it cannot wake a sleeping Mac." = "Slået fra som standard. Holder denne Mac vågen, mens et ladevindue venter eller kører; en sovende Mac kan ikke vækkes.";
@@ -4892,3 +4892,5 @@
 "Cheapest period" = "Billigste periode";
 "Days, months and price levels" = "Dage, måneder og prisniveauer";
 "Against your usual use" = "Mod dit normale forbrug";
+"The car runs this timer even when this Mac sleeps." = "Bilen styrer timeren, selv når denne Mac er på vågeblus.";
+"The charger runs this timer even when this Mac sleeps." = "Laderen styrer timeren, selv når denne Mac er på vågeblus.";

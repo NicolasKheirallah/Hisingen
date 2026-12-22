@@ -2460,7 +2460,7 @@
 "One daily banner after %@ with the cheapest hour" = "%@ 이후 하루 한 번, 가장 저렴한 시간대를 알리는 배너";
 "Auto-Start Charging in the Window" = "지정 시간대에 자동 충전 시작";
 "When the planned window opens, Hisingen sends the same start-charging command as the Controls tab, only while the vehicle is plugged in and below its charge limit. Requires the Charging Controls feature." = "When the planned window opens, Hisingen sends the same start-charging command as the Controls tab: only while the vehicle is plugged in and below its charge limit. Requires the Charging Controls feature.";
-"Sends the start-charging command automatically while the window runs" = "시간대가 진행되는 동안 충전 시작 명령을 자동으로 보냅니다";
+"This Mac must be awake with Hisingen open when each window starts and ends." = "각 충전 시간대가 시작되고 끝날 때 Hisingen을 열어 두고 Mac이 잠자기 상태가 되지 않도록 하세요.";
 "Market Price Cost" = "시장 가격 비용";
 "Charged at the actual spot price for each interval. Spot prices exclude taxes and grid fees, so this is lower than a full bill." = "구간마다 실제 스팟 가격으로 계산합니다. 스팟 가격에는 세금과 망 이용료가 빠져 있어 실제 청구 금액보다 낮습니다.";
 "The cheap charging window runs %@." = "저렴한 충전 시간대는 %@입니다.";
@@ -4141,7 +4141,7 @@
 "No timers reported." = "보고된 타이머가 없습니다.";
 "Save Current Location…" = "현재 위치 저장…";
 // Added 2026-11-22: planner window-end stop and opt-in sleep prevention.
-"Charging stops when the window ends, so the car does not keep charging into the next, more expensive hours." = "충전은 시간대가 끝나면 중지되어, 차량이 다음의 더 비싼 시간대까지 계속 충전하지 않습니다.";
+"At the end, Hisingen asks the car to resume its schedule. Charging may continue." = "시간대가 끝나면 Hisingen이 차량에 예약 일정을 재개하도록 요청합니다. 충전이 계속될 수 있습니다.";
 "Keep the Mac Awake for the Window" = "시간대 동안 Mac을 깨어 있게 유지";
 "Holds a sleep assertion until the planned window ends, so Hisingen can send the start and stop commands. It cannot wake a Mac that is already asleep." = "계획된 시간대가 끝날 때까지 잠자기 방지를 유지하여 Hisingen이 시작 및 중지 명령을 보낼 수 있게 합니다. 이미 잠든 Mac은 깨울 수 없습니다.";
 "Off by default. Keeps this Mac awake while a window is waiting or running; it cannot wake a sleeping Mac." = "기본적으로 꺼져 있습니다. 충전 시간대를 기다리거나 진행하는 동안 이 Mac을 깨어 있게 유지하며, 잠든 Mac은 깨울 수 없습니다.";
@@ -4885,3 +4885,5 @@
 "Cheapest period" = "가장 저렴한 시간대";
 "Days, months and price levels" = "일, 월, 가격 수준";
 "Against your usual use" = "평소 사용량 대비";
+"The car runs this timer even when this Mac sleeps." = "이 Mac이 잠자기 상태여도 차량에서 타이머가 작동합니다.";
+"The charger runs this timer even when this Mac sleeps." = "이 Mac이 잠자기 상태여도 충전기에서 타이머가 작동합니다.";

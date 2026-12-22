@@ -22,6 +22,10 @@ struct NexBlueTimerSheet: View {
                 .hisType(.body)
                 .foregroundStyle(HisingenTheme.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
+            Text(L10n.text("The charger runs this timer even when this Mac sleeps."))
+                .hisType(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             PanelRule()
             Picker(L10n.text("Duration"), selection: $hours) {
                 ForEach(1...8, id: \.self) { hours in

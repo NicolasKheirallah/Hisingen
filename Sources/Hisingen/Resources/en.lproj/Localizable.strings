@@ -2557,7 +2557,7 @@
 "One daily banner after %@ with the cheapest hour" = "One daily banner after %@ with the cheapest hour";
 "Auto-Start Charging in the Window" = "Auto-Start Charging in the Window";
 "When the planned window opens, Hisingen sends the same start-charging command as the Controls tab, only while the vehicle is plugged in and below its charge limit. Requires the Charging Controls feature." = "When the planned window opens, Hisingen sends the same start-charging command as the Controls tab, only while the vehicle is plugged in and below its charge limit. Requires the Charging Controls feature.";
-"Sends the start-charging command automatically while the window runs" = "Sends the start-charging command automatically while the window runs";
+"This Mac must be awake with Hisingen open when each window starts and ends." = "This Mac must be awake with Hisingen open when each window starts and ends.";
 "Market Price Cost" = "Market Price Cost";
 "Charged at the actual spot price for each interval. Spot prices exclude taxes and grid fees, so this is lower than a full bill." = "Charged at the actual spot price for each interval. Spot prices exclude taxes and grid fees, so this is lower than a full bill.";
 "The cheap charging window runs %@." = "The cheap charging window runs %@.";
@@ -4161,7 +4161,7 @@
 "No timers reported." = "No timers reported.";
 "Save Current Location…" = "Save Current Location…";
 // Added 2026-11-22: planner window-end stop and opt-in sleep prevention.
-"Charging stops when the window ends, so the car does not keep charging into the next, more expensive hours." = "Charging stops when the window ends, so the car does not keep charging into the next, more expensive hours.";
+"At the end, Hisingen asks the car to resume its schedule. Charging may continue." = "At the end, Hisingen asks the car to resume its schedule. Charging may continue.";
 "Keep the Mac Awake for the Window" = "Keep the Mac Awake for the Window";
 "Holds a sleep assertion until the planned window ends, so Hisingen can send the start and stop commands. It cannot wake a Mac that is already asleep." = "Holds a sleep assertion until the planned window ends, so Hisingen can send the start and stop commands. It cannot wake a Mac that is already asleep.";
 "Off by default. Keeps this Mac awake while a window is waiting or running; it cannot wake a sleeping Mac." = "Off by default. Keeps this Mac awake while a window is waiting or running; it cannot wake a sleeping Mac.";
@@ -4901,3 +4901,5 @@
 "Cheapest period" = "Cheapest period";
 "Days, months and price levels" = "Days, months and price levels";
 "Against your usual use" = "Against your usual use";
+"The car runs this timer even when this Mac sleeps." = "The car runs this timer even when this Mac sleeps.";
+"The charger runs this timer even when this Mac sleeps." = "The charger runs this timer even when this Mac sleeps.";

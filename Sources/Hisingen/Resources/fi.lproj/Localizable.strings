@@ -2460,7 +2460,7 @@
 "One daily banner after %@ with the cheapest hour" = "Yksi päivittäinen ilmoitus klo %@ jälkeen halvimmalla tunnilla";
 "Auto-Start Charging in the Window" = "Käynnistä lataus automaattisesti ikkunassa";
 "When the planned window opens, Hisingen sends the same start-charging command as the Controls tab, only while the vehicle is plugged in and below its charge limit. Requires the Charging Controls feature." = "Kun suunniteltu ikkuna avautuu, Hisingen lähettää saman latauskäskyn kuin Ohjaus-välilehti: vain kun ajoneuvo on kytketty ja latausrajan alapuolella. Vaatii Latauksen ohjaus -toiminnon.";
-"Sends the start-charging command automatically while the window runs" = "Lähettää latauskäskyn automaattisesti ikkunan aikana";
+"This Mac must be awake with Hisingen open when each window starts and ends." = "Macin on oltava hereillä ja Hisingenin auki kunkin jakson alussa ja lopussa.";
 "Market Price Cost" = "Markkinahintakustannus";
 "Charged at the actual spot price for each interval. Spot prices exclude taxes and grid fees, so this is lower than a full bill." = "Laskettu kunkin jakson todellisella spot-hinnalla. Spot-hinnat eivät sisällä veroja tai siirtomaksuja, joten tämä on alhaisempi kuin kokonaislasku.";
 "The cheap charging window runs %@." = "Halpa latausikkuna kestää %@.";
@@ -4141,7 +4141,7 @@
 "No timers reported." = "Ajastimia ei ilmoitettu.";
 "Save Current Location…" = "Tallenna nykyinen sijainti…";
 // Added 2026-11-22: planner window-end stop and opt-in sleep prevention.
-"Charging stops when the window ends, so the car does not keep charging into the next, more expensive hours." = "Lataus pysähtyy latausikkunan päättyessä, jotta auto ei jatka lataamista seuraavien, kalliimpien tuntien aikana.";
+"At the end, Hisingen asks the car to resume its schedule. Charging may continue." = "Lopuksi Hisingen pyytää autoa palaamaan aikatauluunsa. Lataus voi jatkua.";
 "Keep the Mac Awake for the Window" = "Pidä Mac hereillä latausikkunan ajan";
 "Holds a sleep assertion until the planned window ends, so Hisingen can send the start and stop commands. It cannot wake a Mac that is already asleep." = "Pitää unen estoa yllä, kunnes suunniteltu latausikkuna päättyy, jotta Hisingen voi lähettää aloitus- ja pysäytyskomennot. Jo nukkuvaa Macia ei voi herättää.";
 "Off by default. Keeps this Mac awake while a window is waiting or running; it cannot wake a sleeping Mac." = "Oletuksena pois. Pitää tämän Macin hereillä, kun latausikkuna odottaa tai on käynnissä; nukkuvaa Macia ei voi herättää.";
@@ -4885,3 +4885,5 @@
 "Cheapest period" = "Halvin ajanjakso";
 "Days, months and price levels" = "Päivät, kuukaudet ja hintatasot";
 "Against your usual use" = "Verrattuna tavalliseen kulutukseen";
+"The car runs this timer even when this Mac sleeps." = "Ajastin toimii autossa myös tämän Macin nukkuessa.";
+"The charger runs this timer even when this Mac sleeps." = "Ajastin toimii laturissa myös tämän Macin nukkuessa.";

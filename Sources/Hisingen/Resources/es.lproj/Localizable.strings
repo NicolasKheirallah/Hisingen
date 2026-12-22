@@ -2460,7 +2460,7 @@
 "One daily banner after %@ with the cheapest hour" = "Un aviso diario después de las %@ con la hora más barata";
 "Auto-Start Charging in the Window" = "Inicio automático de la carga en la ventana";
 "When the planned window opens, Hisingen sends the same start-charging command as the Controls tab, only while the vehicle is plugged in and below its charge limit. Requires the Charging Controls feature." = "When the planned window opens, Hisingen sends the same start-charging command as the Controls tab: only while the vehicle is plugged in and below its charge limit. Requires the Charging Controls feature.";
-"Sends the start-charging command automatically while the window runs" = "Envía automáticamente el comando de inicio de carga mientras dura la ventana";
+"This Mac must be awake with Hisingen open when each window starts and ends." = "Este Mac debe estar activo con Hisingen abierto al inicio y al final de cada intervalo.";
 "Market Price Cost" = "Coste a precio de mercado";
 "Charged at the actual spot price for each interval. Spot prices exclude taxes and grid fees, so this is lower than a full bill." = "Cargado al precio spot real de cada intervalo. Los precios spot no incluyen impuestos ni peajes de red, así que es menor que una factura completa.";
 "The cheap charging window runs %@." = "La ventana de carga barata va de %@.";
@@ -4141,7 +4141,7 @@
 "No timers reported." = "No se han notificado temporizadores.";
 "Save Current Location…" = "Guardar ubicación actual…";
 // Added 2026-11-22: planner window-end stop and opt-in sleep prevention.
-"Charging stops when the window ends, so the car does not keep charging into the next, more expensive hours." = "La carga se detiene al terminar la ventana de carga, para que el coche no siga cargando durante las siguientes horas, más caras.";
+"At the end, Hisingen asks the car to resume its schedule. Charging may continue." = "Al final, Hisingen pide al coche que reanude su horario. La carga puede continuar.";
 "Keep the Mac Awake for the Window" = "Mantener el Mac despierto durante la ventana de carga";
 "Holds a sleep assertion until the planned window ends, so Hisingen can send the start and stop commands. It cannot wake a Mac that is already asleep." = "Mantiene una aserción de sueño hasta que termina la ventana de carga prevista, para que Hisingen pueda enviar los comandos de inicio y parada. No puede despertar un Mac que ya esté dormido.";
 "Off by default. Keeps this Mac awake while a window is waiting or running; it cannot wake a sleeping Mac." = "Desactivado de forma predeterminada. Mantiene este Mac despierto mientras una ventana de carga espera o está en curso; no puede despertar un Mac dormido.";
@@ -4885,3 +4885,5 @@
 "Cheapest period" = "Periodo más barato";
 "Days, months and price levels" = "Días, meses y niveles de precio";
 "Against your usual use" = "Frente a tu consumo habitual";
+"The car runs this timer even when this Mac sleeps." = "El coche ejecuta este temporizador aunque el Mac esté en reposo.";
+"The charger runs this timer even when this Mac sleeps." = "El cargador ejecuta este temporizador aunque el Mac esté en reposo.";

@@ -2460,7 +2460,7 @@
 "One daily banner after %@ with the cheapest hour" = "每天 %@ 后显示一条横幅，提示最便宜的时段";
 "Auto-Start Charging in the Window" = "在时段内自动开始充电";
 "When the planned window opens, Hisingen sends the same start-charging command as the Controls tab, only while the vehicle is plugged in and below its charge limit. Requires the Charging Controls feature." = "When the planned window opens, Hisingen sends the same start-charging command as the Controls tab：only while the vehicle is plugged in and below its charge limit. Requires the Charging Controls feature.";
-"Sends the start-charging command automatically while the window runs" = "时段运行期间自动发送开始充电指令";
+"This Mac must be awake with Hisingen open when each window starts and ends." = "每个时段开始和结束时，这台 Mac 必须处于唤醒状态，并保持 Hisingen 打开。";
 "Market Price Cost" = "市场电价成本";
 "Charged at the actual spot price for each interval. Spot prices exclude taxes and grid fees, so this is lower than a full bill." = "按各时段的实际现货价格计费。现货价格不含税费和电网费，因此低于完整账单金额。";
 "The cheap charging window runs %@." = "低价充电时段为 %@。";
@@ -4141,7 +4141,7 @@
 "No timers reported." = "未报告任何定时器。";
 "Save Current Location…" = "保存当前位置…";
 // Added 2026-11-22: planner window-end stop and opt-in sleep prevention.
-"Charging stops when the window ends, so the car does not keep charging into the next, more expensive hours." = "充电会在时段结束时停止，以免车辆在接下来更贵的时段继续充电。";
+"At the end, Hisingen asks the car to resume its schedule. Charging may continue." = "时段结束时，Hisingen 会请求车辆恢复原定计划。充电可能会继续。";
 "Keep the Mac Awake for the Window" = "在时段内保持 Mac 唤醒";
 "Holds a sleep assertion until the planned window ends, so Hisingen can send the start and stop commands. It cannot wake a Mac that is already asleep." = "在计划时段结束前保持睡眠阻止状态，以便 Hisingen 发送开始和停止指令。它无法唤醒已经进入睡眠的 Mac。";
 "Off by default. Keeps this Mac awake while a window is waiting or running; it cannot wake a sleeping Mac." = "默认关闭。在时段等待或进行期间保持此 Mac 唤醒；无法唤醒已经进入睡眠的 Mac。";
@@ -4885,3 +4885,5 @@
 "Cheapest period" = "最便宜时段";
 "Days, months and price levels" = "按日、按月和价格水平";
 "Against your usual use" = "与平时用量相比";
+"The car runs this timer even when this Mac sleeps." = "即使这台 Mac 处于睡眠状态，车辆仍会执行此定时计划。";
+"The charger runs this timer even when this Mac sleeps." = "即使这台 Mac 处于睡眠状态，充电器仍会执行此定时计划。";

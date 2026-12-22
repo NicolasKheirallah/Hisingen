@@ -77,7 +77,7 @@ struct PlannerAutoStartControl: View {
                             .hisType(.body, weight: .medium)
                         InformationButton(message: L10n.text("When the planned window opens, Hisingen sends the same start-charging command as the Controls tab, only while the vehicle is plugged in and below its charge limit. Requires the Charging Controls feature."))
                     }
-                    Text(L10n.text("Sends the start-charging command automatically while the window runs"))
+                    Text(L10n.text("This Mac must be awake with Hisingen open when each window starts and ends."))
                         .hisType(.caption)
                         .hisCaptionLeading()
                         .fixedSize(horizontal: false, vertical: true)
@@ -102,7 +102,7 @@ struct PlannerAutoStartControl: View {
             }
 
             if prefs.plannerAutoStartEnabled {
-                Text(L10n.text("Charging stops when the window ends, so the car does not keep charging into the next, more expensive hours."))
+                Text(L10n.text("At the end, Hisingen asks the car to resume its schedule. Charging may continue."))
                     .hisType(.caption)
                     .hisCaptionLeading()
                     .fixedSize(horizontal: false, vertical: true)
