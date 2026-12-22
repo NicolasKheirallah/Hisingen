@@ -12,7 +12,7 @@ struct SpinningFanView: View {
     private var shouldSpin: Bool { isSpinning && !reduceMotion && ambientMotionAllowed }
 
     var body: some View {
-        Image(systemName: "fan")
+        HisSymbol("fan")
             .hisSymbolSize(size)
             .foregroundStyle(color)
             .rotationEffect(.degrees(angle))

@@ -113,7 +113,7 @@ extension InfoTabView {
                             .fill(Color.primary.opacity(0.04))
                             .frame(height: 120)
                         VStack(spacing: 6) {
-                            Image(systemName: isInterior ? "carseat.left" : "car.side")
+                            HisSymbol(isInterior ? "carseat.left" : "car.side")
                                 .hisSymbolSize(38)
                                 .foregroundStyle(HisingenTheme.accent.opacity(0.7))
                             Text(isInterior ? L10n.text("Interior View") : L10n.text("Studio Render"))
@@ -203,7 +203,7 @@ extension InfoTabView {
             }
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: icon)
+                HisSymbol(icon)
                     .hisType(.micro)
                 Text(title)
                     .hisType(.caption, weight: isSelected ? .bold : .medium)

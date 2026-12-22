@@ -942,7 +942,7 @@ struct HisingenContentView: View {
             Button {
                 onSettings()
             } label: {
-                Image(systemName: "gearshape")
+                HisSymbol("gearshape")
                     .hisSymbolSize(15)
                     .foregroundStyle(HisingenTheme.ink)
                     .frame(minWidth: 34, minHeight: 44)
@@ -975,7 +975,7 @@ struct HisingenContentView: View {
                 } label: {
                     Group {
                         if iconsOnly {
-                            Image(systemName: tabComposition.symbol(for: tab))
+                            HisSymbol(tabComposition.symbol(for: tab))
                                 .hisSymbolSize(14)
                         } else {
                             Text(title)
@@ -1223,7 +1223,7 @@ struct HisingenContentView: View {
             }
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: brandIcon)
+                HisSymbol(brandIcon)
                     .hisType(.caption)
                 Text(currentTitle)
                     .hisType(.label, weight: .medium)

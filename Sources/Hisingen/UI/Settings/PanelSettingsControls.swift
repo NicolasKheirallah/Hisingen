@@ -35,7 +35,7 @@ struct SegmentedPresetRow<Option: PresetOptionDisplaying>: View {
                     }
                 } label: {
                     VStack(spacing: 4) {
-                        Image(systemName: option.symbol)
+                        HisSymbol(option.symbol)
                             .hisType(.heading, weight: isSelected ? .semibold : .regular)
                         Text(option.title)
                             .hisType(.caption, weight: isSelected ? .semibold : .regular)

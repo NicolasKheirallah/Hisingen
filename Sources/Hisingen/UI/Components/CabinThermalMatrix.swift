@@ -130,7 +130,7 @@ struct CabinThermalMatrix: View {
     private func heaterTile(title: String, level: Int?, symbol: String) -> some View {
         let active = (1...3).contains(level ?? 0)
         VStack(spacing: 4) {
-            Image(systemName: symbol)
+            HisSymbol(symbol)
                 .hisType(.heading)
                 .foregroundStyle(active ? HisingenTheme.semanticWarning : HisingenTheme.inkMuted)
             Text(title)

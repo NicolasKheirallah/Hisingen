@@ -233,7 +233,7 @@ struct SettingsNotificationsCard: View {
             }
         )
         HStack(spacing: 8) {
-            Image(systemName: "slider.horizontal.3")
+            HisSymbol("slider.horizontal.3")
                 .hisType(.label)
                 .foregroundStyle(.secondary)
                 .frame(width: 16)
@@ -591,7 +591,7 @@ struct SettingsNotificationsCard: View {
     /// with the rest.
     private var pluginReminderAutomationRow: some View {
         notificationRow(
-            symbol: "reminder",
+            symbol: "checklist",
             title: "Also Add to Reminders",
             detail: "Write a Reminder through macOS Reminders each time the plug-in alert fires",
             isOn: Binding(
@@ -640,7 +640,7 @@ struct SettingsNotificationsCard: View {
         label: @escaping (Int) -> String
     ) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: "slider.horizontal.3")
+            HisSymbol("slider.horizontal.3")
                 .hisType(.label)
                 .foregroundStyle(.secondary)
                 .frame(width: 16)

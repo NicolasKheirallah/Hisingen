@@ -10,7 +10,7 @@ struct SettingsVersionFooter: View {
         let buildNumber = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
         return VStack(spacing: 6) {
             HStack(spacing: 6) {
-                Image(systemName: "car")
+                HisSymbol("car")
                     .hisType(.caption, weight: .semibold)
                     .foregroundStyle(HisingenTheme.accent)
                 Text(L10n.text("Hisingen"))

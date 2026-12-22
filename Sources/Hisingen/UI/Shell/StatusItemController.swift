@@ -1,4 +1,5 @@
 import AppKit
+import HisingenGlyphs
 import ApplicationServices
 import SwiftUI
 @testable import HisingenDomain
@@ -142,8 +143,7 @@ final class StatusItemController: NSObject {
             // The first paint of every launch was the *offline* glyph, which asserts a
             // disconnection nothing has established yet. The resting glyph is the honest one until
             // a reading arrives; `MenuBarGlyph.resolve` decides from then on.
-            button.image = MenuBarGlyphImageProvider.shared.image(for: .normal)
-                ?? NSImage(systemSymbolName: "bolt.car", accessibilityDescription: L10n.text("Hisingen"))
+            button.image = MenuBarGlyphImageProvider.shared.image(for: .normal, level: nil)
             button.imagePosition = .imageLeft
             button.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
             button.target = self
@@ -585,26 +585,21 @@ final class StatusItemController: NSObject {
         )
     }
 
-    /// Builds the menu-bar image for the resolved glyph. The bundled Hisingen
-    /// artwork covers the EV states; combustion-only vehicles and hybrids with
-    /// the engine running keep their SF Symbols (fuel pump / engine), since the
-    /// custom set has no combustion glyphs. If the artwork is unavailable
-    /// (unbundled `swift run` from outside the repo), the SF-Symbol rendering
-    /// stands in so the menu bar is never blank.
+    /// Builds the menu-bar image for the resolved glyph. The line under the car is the battery, or
+    /// the tank for a car without one. A hybrid keeps the system's engine symbol while its engine
+    /// runs, because the family says nothing about an engine at this size.
     private func menuBarImage(for glyph: MenuBarGlyph, data: VehicleState?, stale: Bool) -> NSImage? {
-        let useSFSymbol = data?.powertrain.isCombustionOnly == true
-            || (data?.powertrain.isHybrid == true && data?.fuelSystem.isEngineRunning == true)
-        if !useSFSymbol, let image = MenuBarGlyphImageProvider.shared.image(
-            for: glyph,
-            tint: data.flatMap { menuBarTintColor(for: $0, glyph: glyph) }
-        ) {
+        let engineRunning = data?.powertrain.isHybrid == true && data?.fuelSystem.isEngineRunning == true
+        guard engineRunning, glyph == .normal || glyph == .pluggedIn else {
+            let image = MenuBarGlyphImageProvider.shared.image(
+                for: glyph,
+                level: data?.energy.batteryPercentage ?? data?.fuelSystem.levelPercent,
+                tint: data.flatMap { menuBarTintColor(for: $0, glyph: glyph) }
+            )
             return dimmed(image, when: stale)
         }
 
-        let iconName = useSFSymbol
-            ? Format.icon(for: data, includeConnection: preferences.features.contains(.chargingDetails))
-            : Format.symbolFallback(for: glyph)
-        var icon = NSImage(systemSymbolName: iconName, accessibilityDescription: L10n.text("Hisingen"))
+        var icon = NSImage(systemSymbolName: "engine.combustion", accessibilityDescription: L10n.text("Hisingen"))
         if preferences.tintMenuBarIcon, let data {
             let tintColor = HisingenTheme.menuBarBatteryTint(level: data.batteryLevel)
             if let configured = icon?.withSymbolConfiguration(.init(paletteColors: [tintColor])) {
@@ -617,7 +612,7 @@ final class StatusItemController: NSObject {
         return dimmed(icon, when: stale)
     }
 
-    /// Tint for the custom artwork when "Tint menu bar icon" is on – the same
+    /// Tint for the drawn glyphs when "Tint menu bar icon" is on – the same
     /// level the SF-Symbol path reads, plus orange for the warning glyph.
     private func menuBarTintColor(for data: VehicleState, glyph: MenuBarGlyph) -> NSColor? {
         guard preferences.tintMenuBarIcon else { return nil }
@@ -685,9 +680,7 @@ final class StatusItemController: NSObject {
     private func setStatusBarTitle(_ title: String, for data: VehicleState?) {
         guard let button = statusItem.button else { return }
         guard preferences.menuBarStyle == .lockAndBattery,
-              let symbolName = Format.lockStatusSymbol(for: data),
-              let isLocked = data?.exteriorStatus?.isLocked,
-              let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)
+              let isLocked = data?.exteriorStatus?.isLocked
         else {
             button.title = title.isEmpty ? "" : " " + title
             return
@@ -695,14 +688,8 @@ final class StatusItemController: NSObject {
 
         let color: NSColor = isLocked ? .secondaryLabelColor : .systemOrange
         let pointSize: CGFloat = isLocked ? 12 : 14
-        let symbol = image.withSymbolConfiguration(
-            NSImage.SymbolConfiguration(pointSize: pointSize, weight: .bold)
-                .applying(.init(paletteColors: [color]))
-        ) ?? image
-        symbol.isTemplate = false
-
         let attachment = NSTextAttachment()
-        attachment.image = symbol
+        attachment.image = (isLocked ? HisGlyph.lock : .unlock).menuImage(side: pointSize, tint: color)
         attachment.bounds = NSRect(x: 0, y: -2, width: pointSize, height: pointSize)
 
         let renderedTitle = NSMutableAttributedString(string: " ")

@@ -1,4 +1,5 @@
 import AppIntents
+import HisingenGlyphs
 import HisingenIntents
 import SwiftUI
 import WidgetKit
@@ -134,7 +135,7 @@ private struct WidgetActionRow: View {
                                              systemImage: String,
                                              label: String) -> some View {
         Button(intent: intent) {
-            Image(systemName: systemImage)
+            icon(systemImage)
                 .font(.system(size: 12, weight: .regular))
                 .frame(width: 26, height: 24)
                 .contentShape(Rectangle())
@@ -143,6 +144,16 @@ private struct WidgetActionRow: View {
         .foregroundStyle(WidgetPalette.ink(colorScheme))
         .background(WidgetPalette.controlFill(colorScheme))
         .accessibilityLabel(Text(label))
+    }
+
+    /// The app's own drawing where the family has one, so a lock looks the same here and in the panel.
+    @ViewBuilder
+    private func icon(_ name: String) -> some View {
+        if let glyph = HisGlyph(symbol: name) {
+            Image(systemName: "square").hidden().overlay { HisGlyphShape(glyph).fill() }
+        } else {
+            Image(systemName: name)
+        }
     }
 }
 

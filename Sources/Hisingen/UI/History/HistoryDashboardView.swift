@@ -819,7 +819,7 @@ struct HistoryDashboardView: View {
 
     func footnote(_ symbol: String, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 4) {
-            Image(systemName: symbol).hisType(.nano)
+            HisSymbol(symbol).hisType(.nano)
             .hisCaptionLeading()
             Text(text).hisType(.micro).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)

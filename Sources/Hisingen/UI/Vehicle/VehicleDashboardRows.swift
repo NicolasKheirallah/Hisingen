@@ -21,7 +21,7 @@ struct DashboardRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: symbol)
+            HisSymbol(symbol)
                 .hisType(.subhead, weight: .semibold)
                 .foregroundStyle(tint)
                 .frame(width: 20)
@@ -148,7 +148,7 @@ struct DepartureCheckDisclosure: View {
             }.padding(.top, 6)
         } label: {
             HStack(spacing: 10) {
-                Image(systemName: "calendar.badge.clock")
+                HisSymbol("calendar.badge.clock")
                     .hisType(.subhead, weight: .semibold)
                     .foregroundStyle(HisingenTheme.inkMuted)
                     .frame(width: 20)

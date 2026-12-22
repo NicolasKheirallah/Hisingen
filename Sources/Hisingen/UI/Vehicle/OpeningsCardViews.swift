@@ -46,14 +46,19 @@ struct OpeningChipView: View {
     private var symbol: String {
         if reading.state == .unknown { return "questionmark.circle" }
         switch reading.opening {
-        case .frontLeftDoor, .rearLeftDoor: return isOpen ? "door.left.hand.open" : "door.left.hand.closed"
-        case .frontRightDoor, .rearRightDoor: return isOpen ? "door.right.hand.open" : "door.right.hand.closed"
-        case .frontLeftWindow, .frontRightWindow, .rearLeftWindow, .rearRightWindow: return "window.vertical.closed"
-        case .hood: return "car.front.waves.up"
-        case .tailgate: return isOpen ? "car.side.rear.open" : "car.side"
-        case .chargeLid: return "powerplug"
-        case .fuelFlap: return "fuelpump"
-        case .sunroof: return "sun.max"
+        case .frontLeftDoor: return isOpen ? "his.doorFrontLeft" : "his.doorFrontLeftShut"
+        case .frontRightDoor: return isOpen ? "his.doorFrontRight" : "his.doorFrontRightShut"
+        case .rearLeftDoor: return isOpen ? "his.doorRearLeft" : "his.doorRearLeftShut"
+        case .rearRightDoor: return isOpen ? "his.doorRearRight" : "his.doorRearRightShut"
+        case .frontLeftWindow: return "his.windowFrontLeft"
+        case .frontRightWindow: return "his.windowFrontRight"
+        case .rearLeftWindow: return "his.windowRearLeft"
+        case .rearRightWindow: return "his.windowRearRight"
+        case .hood: return "his.hood"
+        case .tailgate: return isOpen ? "his.tailgateOpen" : "his.tailgate"
+        case .chargeLid: return "his.chargeLid"
+        case .fuelFlap: return "his.fuelFlap"
+        case .sunroof: return "his.sunroof"
         }
     }
 
@@ -70,10 +75,9 @@ struct OpeningChipView: View {
     }
 
     private var symbolView: some View {
-        Image(systemName: symbol)
+        HisSymbol(symbol)
             .hisType(.micro)
             .foregroundStyle(isOpen ? HisingenTheme.semanticWarning : HisingenTheme.inkMuted)
-            .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
             .frame(width: 12)
     }
 
@@ -704,7 +708,7 @@ struct LocationCardView: View {
 
                         if let weather, let temp = weather.temperatureCelsius {
                             HStack(spacing: 4) {
-                                Image(systemName: "cloud.sun")
+                                HisSymbol("cloud.sun")
                                     .hisType(.micro)
                                     .foregroundStyle(HisingenTheme.semanticWarning)
                                 Text(Format.temperature(celsius: temp, unit: preferences.temperatureUnit))

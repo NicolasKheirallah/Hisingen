@@ -59,7 +59,7 @@ extension InfoTabView {
                 rows.append(KVRow(L10n.text("Ventilation"), ventilation, symbol: "wind"))
             }
             if let main = climate.mainClimateRunningName {
-                rows.append(KVRow(L10n.text("Main Climate"), main, symbol: "thermostat"))
+                rows.append(KVRow(L10n.text("Main Climate"), main, symbol: "thermometer.medium"))
             }
             if let interior = climate.interiorTemperatureCelsius {
                 rows.append(KVRow(L10n.text("Cabin Temperature"),
@@ -437,7 +437,7 @@ extension InfoTabView {
         let isVolvo = (state.identity.modelName?.lowercased().contains("volvo") == true) || state.isVolvo
         let planTitle = warranty?.planName
         let brandColor = isVolvo ? HisingenTheme.volvoBlue : HisingenTheme.polestarAmber
-        let brandIcon = "shield.checkmark.fill"
+        let brandIcon = "checkmark.shield"
 
         return AnyView(Card {
             VStack(alignment: .leading, spacing: 10) {

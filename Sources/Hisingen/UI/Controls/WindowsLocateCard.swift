@@ -93,7 +93,7 @@ struct WindowsLocateCard: View {
             }
             if permits(.honkHorn) {
                 VehicleCommandButton(
-                    title: L10n.text("Honk Horn"), symbol: "speaker.wave.2",
+                    title: L10n.text("Honk Horn"), symbol: "horn",
                     command: .honkHorn, gate: gate
                 )
             }
@@ -122,7 +122,7 @@ struct WindowsLocateCard: View {
             symbol = "questionmark.circle"
             color = HisingenTheme.inkMuted
         }
-        return Label(text, systemImage: symbol)
+        return Label(text, hisSymbol: symbol)
             .hisType(.body)
             .foregroundStyle(color)
             .fixedSize(horizontal: false, vertical: true)

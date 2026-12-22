@@ -15,7 +15,7 @@ struct NotificationToggleRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: symbol)
+            HisSymbol(symbol)
                 .hisType(.body)
                 .foregroundStyle(.secondary)
                 .frame(width: 16)

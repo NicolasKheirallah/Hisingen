@@ -172,9 +172,9 @@ extension HistoryDashboardView {
                 if let session {
                     HStack(spacing: 8) {
                         Label(session.place.displayName,
-                              systemImage: session.place == .home ? "house" : "bolt.car")
+                              hisSymbol: session.place == .home ? "house" : "ev.charger")
                         if !preferences.privacyRedactionEnabled, let name = session.locationName, !name.isEmpty {
-                            Label(name, systemImage: "mappin.and.ellipse")
+                            Label(name, hisSymbol: "mappin.and.ellipse")
                         }
                     }
                     .hisType(.micro, weight: .medium)
@@ -602,7 +602,7 @@ extension HistoryDashboardView {
             .map { Format.currency($0.amount, symbol: $0.currency) }
         let added = (session.endSoc ?? session.startSoc) - session.startSoc
         return HStack(spacing: 8) {
-            Image(systemName: selectedSessionID == session.id ? "chart.dots.scatter" : "bolt.circle")
+            HisSymbol(selectedSessionID == session.id ? "chart.dots.scatter" : "bolt.circle")
                 .hisType(.body)
                 .foregroundStyle(selectedSessionID == session.id ? HisingenTheme.accent : .secondary)
             VStack(alignment: .leading, spacing: 2) {

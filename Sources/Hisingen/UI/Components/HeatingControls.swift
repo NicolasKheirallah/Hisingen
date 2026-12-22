@@ -61,7 +61,7 @@ struct HeatingLevelControl: View {
                 .foregroundStyle(.secondary)
 
             HStack(spacing: 3) {
-                Image(systemName: symbol)
+                HisSymbol(symbol)
                     .hisType(.body)
                     .foregroundStyle(tint)
                     .accessibilityHidden(true)
@@ -102,7 +102,7 @@ struct HeatingLevelControl: View {
         Button {
             step(delta)
         } label: {
-            Image(systemName: symbol)
+            HisSymbol(symbol)
                 .hisType(.micro, weight: .bold)
                 .frame(width: 20, height: 24)
                 .contentShape(Rectangle())

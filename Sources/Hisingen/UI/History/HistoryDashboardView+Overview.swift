@@ -132,7 +132,7 @@ extension HistoryDashboardView {
                     Spacer()
                     if state.powertrain.hasCombustionEngine && !draws(.historyRecentFills) {
                         Button { showFuelSheet = true } label: {
-                            Label(L10n.text("Add Fuel"), systemImage: "drop")
+                            Label(L10n.text("Add Fuel"), hisSymbol: "his.fillUp")
                                 .hisType(.caption, weight: .medium)
                         }
                         .buttonStyle(.pressable)
@@ -174,7 +174,7 @@ extension HistoryDashboardView {
                 if let serviceProjection, serviceProjection.projectedDate != nil
                     || serviceProjection.projectedOdometerKm != nil {
                     HStack(spacing: 5) {
-                        Image(systemName: "wrench.and.screwdriver")
+                        HisSymbol("wrench.and.screwdriver")
                             .hisType(.caption).foregroundStyle(HisingenTheme.accent)
                         Text(serviceProjection.projectedDate.map {
                             L10n.format("Next service projected around %@",
@@ -199,7 +199,7 @@ extension HistoryDashboardView {
                         ? costPerKm
                         : costPerKm / UnitConversion.milesPerKilometer
                     HStack(spacing: 5) {
-                        Image(systemName: "speedometer")
+                        HisSymbol("speedometer")
                             .hisType(.caption).foregroundStyle(HisingenTheme.accent)
                         Text(L10n.format("Lifetime charging cost ≈ %@ per %@",
                                          Format.currency(perUnit, symbol: preferences.currencySymbol, decimals: 3),
@@ -436,7 +436,7 @@ extension HistoryDashboardView {
     /// surface the 2026 grammar retired; the columns separate on hairlines instead.
     func metric(_ title: String, _ value: String, _ symbol: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Image(systemName: symbol).hisType(.caption).foregroundStyle(HisingenTheme.accent)
+            HisSymbol(symbol).hisType(.caption).foregroundStyle(HisingenTheme.accent)
             Text(value)
                 .hisType(.body, weight: .bold, design: .rounded).lineLimit(1)
                 .minimumScaleFactor(0.9)

@@ -9,6 +9,7 @@
 | `Sources/Hisingen/Services/` | Everything that reaches the network, disk or system. See below. |
 | `Sources/Hisingen/UI/` | AppKit shell and SwiftUI views, grouped as `Shell`, `Vehicle`, `Controls`, `History`, `Info`, `Settings`, `Components` and `Theme` |
 | `Sources/Hisingen/Resources/` | Assets and translations |
+| `Sources/HisingenGlyphs/` | The icon family, as Core Graphics outlines shared by the app and the widget |
 | `Sources/HisingenIntents/` | Intents and the snapshot format shared with the widget |
 | `Sources/HisingenWidget/` | Widget and Control Center extension |
 | `Tests/` | Swift tests and sanitized fixtures |
@@ -45,7 +46,7 @@ HisingenSupport   Sources/Hisingen/Support    imports nothing from the app
       ↑
 HisingenDomain    Sources/Hisingen/Domain     imports Support only
       ↑
-Hisingen          App/, CLI/, Services/, UI/  imports Domain and Support (and HisingenIntents)
+Hisingen          App/, CLI/, Services/, UI/  imports Domain and Support (and HisingenGlyphs, HisingenIntents)
 ```
 
 What follows from that:

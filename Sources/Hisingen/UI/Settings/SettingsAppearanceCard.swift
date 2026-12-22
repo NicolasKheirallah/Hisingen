@@ -308,7 +308,7 @@ struct SettingsAppearanceCard: View {
                 .hisType(.label, weight: .medium)
                 .foregroundStyle(.secondary)
             HStack(spacing: 4) {
-                Image(systemName: preferences.activeBrand == .polestar ? "bolt.car" : "car")
+                HisSymbol(preferences.activeBrand == .polestar ? "bolt.car" : "car")
                     .hisType(.caption)
                     .foregroundStyle(HisingenTheme.accent)
                 Text(previewTitle)
@@ -452,19 +452,13 @@ struct SettingsAppearanceCard: View {
                 .hisType(.label, weight: .medium)
                 .foregroundStyle(.secondary)
             HStack(spacing: 4) {
-                if let glyphImage = MenuBarGlyphImageProvider.shared.image(for: .charging) {
-                    Image(nsImage: glyphImage)
-                        .renderingMode(.template)
-                        .frame(width: 16, height: 16)
-                        .foregroundStyle(preferences.tintMenuBarIcon ? HisingenTheme.semanticGood : Color.primary)
-                } else {
-                    Image(systemName: Format.icon(for: previewSample))
-                        .hisType(.caption)
-                        .foregroundStyle(preferences.tintMenuBarIcon ? HisingenTheme.semanticGood : Color.primary)
-                }
+                Image(nsImage: MenuBarGlyphImageProvider.shared.image(
+                    for: .charging, level: previewSample.energy.batteryPercentage))
+                    .renderingMode(.template)
+                    .foregroundStyle(preferences.tintMenuBarIcon ? HisingenTheme.semanticGood : Color.primary)
                 if preferences.menuBarStyle == .lockAndBattery,
                    let lockSymbol = Format.lockStatusSymbol(for: previewSample) {
-                    Image(systemName: lockSymbol)
+                    HisSymbol(lockSymbol)
                         .hisType(.body, weight: .bold)
                         .foregroundStyle(HisingenTheme.semanticWarning)
                 }
@@ -529,7 +523,7 @@ struct SettingsAppearanceCard: View {
                         binder.notify(.presentation)
                     } label: {
                         HStack(spacing: 5) {
-                            Image(systemName: mode.symbol)
+                            HisSymbol(mode.symbol)
                                 .hisType(.label, weight: isModeSelected ? .semibold : .regular)
                             Text(mode.title)
                                 .hisType(.label, weight: isModeSelected ? .semibold : .regular)
@@ -588,7 +582,7 @@ struct SettingsAppearanceCard: View {
                             binder.notify(.presentation)
                         } label: {
                             HStack(spacing: 5) {
-                                Image(systemName: angle.symbol)
+                                HisSymbol(angle.symbol)
                                     .hisType(.label, weight: isAngleSelected ? .semibold : .regular)
                                 Text(angle.title)
                                     .hisType(.label, weight: isAngleSelected ? .semibold : .regular)
@@ -799,7 +793,7 @@ struct SettingsAppearanceCard: View {
                     .hisType(.label, weight: .medium)
                     .foregroundStyle(.secondary)
                 HStack(spacing: 4) {
-                    Image(systemName: contentDensity.symbol)
+                    HisSymbol(contentDensity.symbol)
                         .hisType(.caption)
                         .foregroundStyle(HisingenTheme.accent)
                     Text(contentDensity.subtitle)
