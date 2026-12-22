@@ -26,8 +26,8 @@ Xcode asks for them through the `SWIFT_ENABLE_EMIT_CONST_VALUES` build setting, 
    Current SwiftPM writes a `builtin-SwiftDriver -- …/swiftc … @…SwiftFileList` line; older
    toolchains write `swift-frontend` directly. The command is normalized and cached per module and
    dependency graph, so a clean checkout pays for it once.
-2. Replay the frontend invocation in the same batch shape SwiftPM uses — `-filelist` plus
-   `-output-filelist`, one object per source — with `-const-gather-protocols-file` and
+2. Replay the frontend invocation in the same batch shape SwiftPM uses (`-filelist` plus
+   `-output-filelist`, one object per source), with `-const-gather-protocols-file` and
    `-emit-const-values-path` added, writing the objects into a throwaway directory. A captured
    `swiftc` driver command is first expanded with `-###`; the original response-file argument is
    replaced by this build's source list. Direct `swift-frontend` commands retain the `-Onone`
@@ -51,7 +51,7 @@ still runs, and Shortcuts then lists nothing.
 either the app or the extension, so a missing bundle cannot ship silently.
 `REQUIRE_APPINTENTS=false` opts out for a deliberate build.
 
-## Facts worth keeping
+## Constraints
 
 - The protocol list must use **unqualified** names (`AppIntent`, not `AppIntents.AppIntent`), and it
   is JSON (`["AppIntent","AppShortcutsProvider"]`). A newline list is rejected as malformed.
@@ -66,7 +66,7 @@ either the app or the extension, so a missing bundle cannot ship silently.
 - `--metadata-file-list` is for dynamic dependencies; `--static-metadata-file-list` is for static
   ones. SwiftPM target dependencies are static.
 
-## What this unblocks
+## What depends on the metadata
 
 - **Interactive widget buttons** have the extension-side metadata they need: the vehicle
   status widget's lock, unlock, start-climate and refresh buttons name the shared intents from

@@ -1,100 +1,57 @@
 # Native macOS updater
 
-Hisingen uses Sparkle 2.10.1 for direct macOS distribution. `UpdateService` is the isolated
-application boundary: Sparkle parses the feed, verifies signatures, drives the native window,
-installs safely, and relaunches. Vehicle/API services have no updater dependencies.
+Hisingen for macOS updates itself with [Sparkle](https://sparkle-project.org) 2.10.1. `UpdateService` is the only part of the app that uses it. Homebrew users can update with Homebrew instead. Windows is described in [Windows releases](windows/RELEASES.md).
 
-## Audit of the retired updater
+## What the user sees
 
-The retired `UpdateChecker` read only `CFBundleShortVersionString`, queried GitHub Releases
-REST every 24 hours, compared semver tags, saved an available marketing version in defaults,
-and sent people to a GitHub release page to download and replace a DMG. It did not authenticate
-the downloaded archive. The previous workflow built a universal app, signed/notarized when
-credentials happened to be present, produced DMG/zip artifacts, and uploaded them to GitHub.
-The GitHub API/manual-install flow is now removed.
+Hisingen checks once a day by default and does not download automatically. Both are settings. Sparkle's window shows the new version, date, size and release notes, with **Install and Relaunch**, **Later** and **Skip This Version**. It opens from the application menu, the context menu and the update badge.
 
-## User experience and version handling
+An update replaces only the app. Settings, accounts, Keychain items and history are stored elsewhere and are kept.
 
-Sparkle’s standard macOS driver supplies Hisingen identity, current/new version, release date,
-Markdown release notes, archive size, progress, cancellation, **Install and Relaunch**, **Later**,
-and **Skip This Version**. The application menu, menu-bar context menu, and update badge bring
-that native window forward; normal updates do not open GitHub.
+## Versions
 
-Automatic checks run daily by default. Automatic downloading is off by default; both settings
-are in Hisingen Settings. Stable uses Sparkle’s default channel. A later beta opt-in can return
-`beta` from `allowedChannels(for:)`, while stable clients retain the empty/default set and never
-receive prerelease entries.
-
-`CFBundleShortVersionString` is the display version; the monotonically increasing integer
-`CFBundleVersion` is what Sparkle compares. The release preparation workflow increments every
-build. This correctly orders `1.3.9 → 1.4.0`, `1.4.0 (5) → 1.4.0 (6)`, `1.4.0 → 1.4.1`, and
-`1.9.0 → 1.10.0`.
-
-## Bundle packaging
-
-Sparkle is pinned to version `2.10.1`. `make app` resolves the framework from the completed
-Swift build, copies it into `Hisingen.app/Contents/Frameworks`, and links the executable with
-the `@executable_path/../Frameworks` runtime search path before signing the bundle.
-
-`Scripts/verify-updater.mjs configuration` validates public-key injection and rejects malformed
-keys. Artifact validation mounts the DMG and runs the bundled `--ci-smoke-test` path to check
-framework loading and required resources without starting normal account or persistence work.
+`CFBundleShortVersionString` is the version shown to users. Sparkle compares `CFBundleVersion`, an integer that the release process increases for every build. All releases use the default channel, and there is no beta channel.
 
 ## Security model
 
-`SUPublicEDKey` is an Ed25519 public key injected only into distributable bundles.
-`SURequireSignedFeed` and `SUVerifyUpdateBeforeExtraction` require a signed HTTPS appcast,
-signed release notes, and a valid archive signature before extraction. Sparkle additionally
-uses macOS code-signing checks on the replacement application. `UpdateService` logs only
-non-secret operational errors in the `io.kheirallah.hisingen` / `updates` log category.
+| Protection | How it works |
+|---|---|
+| Signed feed and notes | `SURequireSignedFeed` requires a valid Ed25519 signature on the HTTPS appcast and the release notes |
+| Signed archive | `SUVerifyUpdateBeforeExtraction` checks the archive's signature before it is unpacked |
+| Embedded key | `SUPublicEDKey` is added to distributable builds only |
+| Apple signing | Sparkle checks the code signature of the new app. Releases are signed with Developer ID and notarized. |
 
-Production releases fail if Developer ID, notarization credentials, Sparkle public/private key,
-or the pinned Sparkle-tools SHA-256 is missing. CI uses hardened runtime and timestamps, then
-notarizes/staples and validates app and DMG with `codesign`, `spctl`, and `stapler`.
+`Scripts/verify-updater.mjs` checks the feed, archive and notes against the key inside the final app before publication. It also compares lengths, version, build and addresses. Its self-tests confirm that changed files are rejected.
 
-The public key must decode to exactly 32 bytes. CI passes the temporary private-key export
-directly to Sparkle's `generate_appcast --ed-key-file`; it is never bundled with the application
-or imported into a keychain. Before publication, the independent verifier parses the XML and
-cryptographically verifies the feed, archive and complete notes bytes against the final embedded
-key. It checks signed lengths, expected version/build, HTTPS asset URLs, and agreement between
-the archive plist and final bundle. Self-tests reject tampered inputs.
+## Packaging
+
+`make app` copies `Sparkle.framework` into `Contents/Frameworks` and signs the bundle. `verify-updater.mjs configuration` rejects a public key that is not exactly 32 bytes. The smoke test in release validation confirms that the framework loads. See [Building and validating](operations/build.md).
 
 ## Release operation
 
-One-time maintainer setup:
+The release workflow signs the app archive, creates the appcast and notes, verifies them, publishes the GitHub release and then deploys the feed to GitHub Pages. It fails if a signing or notarization credential is missing. See [Releases](operations/releases.md).
 
-1. Run Sparkle `bin/generate_keys` on a secure Mac. Retain the private-key export securely.
-2. Add the `SUPublicEDKey` value as Actions secret `SPARKLE_PUBLIC_ED_KEY`. Export the
-   private key with `generate_keys -x sparkle-private.key`, then store that exported file
-   verbatim as `SPARKLE_PRIVATE_ED_KEY`. The export already contains Sparkle's base64 text;
-   do not base64-encode it a second time. CI derives the corresponding public key
-   and fails before publication unless it exactly matches `SPARKLE_PUBLIC_ED_KEY`.
-   Set repository variable `SPARKLE_TOOLS_SHA256` to the SHA-256 of `Sparkle-2.10.1.tar.xz`.
-3. Enable GitHub Pages. The Pages build serves `site/updates/appcast.xml` at the
-   `SUFeedURL` embedded in the application. Pages also serves `site/oauth-callback.html`,
-   which is Volvo's registered HTTPS OAuth redirect. Both files are live dependencies of the
-   shipped app, so `pages.yml` verifies each one is present before deploying.
+Pages serves two files that installed apps depend on: `site/updates/appcast.xml`, the address in `SUFeedURL`, and `site/oauth-callback.html`, used for Volvo sign-in. `pages.yml` checks that both exist before it deploys.
 
-For every version tag CI tests, builds, signs/notarizes/staples, packages the app zip and DMG,
-generates a signed appcast and signed Markdown notes, verifies a complete draft release, and
-publishes immutable assets (the DMG, `Hisingen.app.zip` and `SHA256SUMS`; the feed and notes are
-served from Pages). It passes the verified feed artifact to the reusable Pages workflow
-and waits for the deployed bytes to match. Checkpoints preserve artifact identity for retries;
-release preparation uses a pull request rather than directly updating main.
+Release notes come from the changelog section for the exact version. A missing or empty section stops the release.
 
-The changelog entry may use the dated form `## [1.2.4] - 2026-08-28`. Extraction selects only
-the exact tagged version and stops at the next release heading; a missing or empty section fails
-the release before publication.
+### Setting up the signing key
+
+This is needed once for a repository.
+
+1. Run Sparkle's `bin/generate_keys` on a secure Mac.
+2. Store the public key as the secret `SPARKLE_PUBLIC_ED_KEY`.
+3. Export the private key with `generate_keys -x sparkle-private.key` and store the file's contents as `SPARKLE_PRIVATE_ED_KEY`. It is already base64, so do not encode it again. Keep an offline copy and delete the exported file.
+4. Set the repository variable `SPARKLE_TOOLS_SHA256` to the SHA-256 of `Sparkle-2.10.1.tar.xz`.
+
+CI stops if the two keys do not match. Installed apps trust the key they contain, so a new key needs a migration release.
 
 ## Failure behavior
 
-Network loss, rate limiting, timeout, invalid feed, absent asset, interrupted/corrupt download,
-signature/code-signing failure, permission failure, unusual location, concurrent request, app
-exit, and relaunch failure leave the installed version usable. Sparkle presents a clear native
-error for user-initiated work and performs atomic-safe replacement only after verification.
-Hisingen preferences, accounts, Keychain credentials, notification settings, charge history,
-and local data are outside the app bundle and are not removed by an update.
+If the network, feed, download, signature or installation fails, the installed version stays in place. Sparkle shows an error when the user started the check. `UpdateService` changes a check that is in progress to failed and offers a retry. A late error does not replace the state of an update that was already found or downloaded.
 
-When Sparkle aborts a manual check, `UpdateService` changes only an in-progress `.checking`
-state to `.failed`, which clears the progress indicator and offers retry. An abort callback that
-arrives after an available update or a later download/install state does not overwrite that state.
+Errors are logged under the `updates` category without secrets.
+
+## Audit of the retired updater
+
+Early releases used `UpdateChecker`, which compared version tags from the GitHub Releases API once a day and sent the user to a download page. It did not authenticate the downloaded archive. Sparkle replaced it for that reason, and the old code has been removed.

@@ -1,20 +1,16 @@
-# Volvo API
+# Volvo
 
-Unlike Polestar, this is built on Volvo's **official, documented** Connected Vehicle API v2, Energy API v2, and Location API v1, accessed through the Volvo Developer Portal, which requires each user to register their own free application (Client ID, Client Secret, VCC API Key). Volvo On Call, the legacy consumer API, was shut down by Volvo in 2025 and is not used here at all.
+Hisingen uses Volvo's documented Connected Vehicle API v2, Energy API v2 and Location API v1. A release build includes Hisingen's own Volvo application, and a user can enter the client ID, client secret and API key of their own instead. Hisingen does not use the older Volvo On Call API.
 
 Source: `Services/API/VolvoAPI.swift`, `VolvoModels.swift`, `VolvoServiceError.swift`.
 
-> **See also: `docs/api/volvo-backend-map.md`**: internal-only, not published in this repository.
-> Holds real captured payload samples and the full Volvo ID scope/grant-type catalog (broader
-> than what Hisingen actually requests); everything Hisingen implements is covered here instead.
-
 ## Host and gateway
 
-Everything goes through one host, `api.volvocars.com`, behind Volvo's API gateway (`vcc-api-key` header) plus an OAuth2 Bearer token from `volvoid.eu.volvocars.com`. There is no undocumented/internal endpoint in use; every call in `VolvoAPI.swift` targets a product family (`connected-vehicle`, `energy`, `location`) that Volvo documents and gates behind a Developer Portal subscription.
+Everything goes through one host, `api.volvocars.com`, behind Volvo's API gateway (`vcc-api-key` header) plus an OAuth2 bearer token. Every call belongs to a product that Volvo documents: `connected-vehicle`, `energy` or `location`.
 
 ## Authentication
 
-See [authentication.md](authentication.md#volvo-oauth2-pkce-with-a-redirect-uri-bridge) for the full flow, including why a GitHub Pages bridge page is involved. The normal sign-in requests `openid` plus the Connected Vehicle and Energy read scopes. Volvo's approval-gated `conve:lock`, `conve:unlock`, `conve:engine_start_stop`, `conve:honk_flash`, and `location:read` scopes are requested only after the user enables **Approved Volvo permissions** in Settings and signs in again.
+See [authentication.md](authentication.md#volvo) for the flow and the callback page. The normal sign-in requests `openid` plus the Connected Vehicle and Energy read scopes. Volvo's approval-gated `conve:lock`, `conve:unlock`, `conve:engine_start_stop`, `conve:honk_flash`, and `location:read` scopes are requested only after the user enables **Approved Volvo permissions** in Settings and signs in again.
 
 ## Vehicle discovery
 
@@ -42,14 +38,14 @@ See [authentication.md](authentication.md#volvo-oauth2-pkce-with-a-redirect-uri-
 | Command accessibility | `GET /connected-vehicle/v2/vehicles/{vin}/command-accessibility` | Whether commands are currently deliverable and why not (`NO_INTERNET`, `POWER_SAVING_MODE`, `CAR_IN_USE`) | `availability`, including the provider reason |
 | Command list | `GET /connected-vehicle/v2/vehicles/{vin}/commands` | Exact commands exposed for this VIN | Runtime probes for locks, reduced guard, climate, honk/flash, and engine start |
 | Climate commands | `POST .../commands/climatization-start|stop` | Command result only; no live activity, cabin temperature or setpoint resource | Remote commands only; `climateStatus` remains unavailable |
-| Remote commands | `POST /connected-vehicle/v2/vehicles/{vin}/commands/{action}` | — | See below |
+| Remote commands | `POST /connected-vehicle/v2/vehicles/{vin}/commands/{action}` | Command result | See [Remote commands](#remote-commands) |
 
 The fuel endpoint is fetched for combustion and hybrid vehicles. The test suite includes sanitized
 fixtures for fuel, brakes, light warnings, engine status, and the command list. The command list is fetched
 when any remote feature is enabled so controls are based on exact VIN support rather than a
-model-wide guess.
+model-wide assumption.
 
-A 2026-08 sweep against one production vehicle checked the resources above. On that vehicle, `/environment`, `/climatization-status`, `/status`, `/battery`, `/position`,
+A sweep in August 2026 against one production vehicle checked the resources above. On that vehicle, `/environment`, `/climatization-status`, `/status`, `/battery`, `/position`,
 `/software`, `/ota` returned 404; Energy API v1 (`/energy/v1/...`) and the
 Extended Vehicle API return HTTP 410 Gone; and `/location/v1` returns 403 because this
 application is not entitled to the Location API product (requesting `location:read` also makes
@@ -63,11 +59,11 @@ Model name → `VehicleModelFamily` is substring matching in `VehicleCapabilitie
 
 ## Vehicle images
 
-Both fields live inside the single vehicle-details response (`GET /connected-vehicle/v2/vehicles/{vin}` → `images: { exteriorImageUrl, interiorImageUrl }`), unlike Polestar which needs a second, separately-authenticated call. There is no angle/camera-position variant of either; each is exactly one fixed studio photo.
+Both fields live inside the single vehicle-details response (`GET /connected-vehicle/v2/vehicles/{vin}` → `images: { exteriorImageUrl, interiorImageUrl }`), unlike Polestar which needs a second, separately-authenticated call. Each is one fixed studio photo without other angles.
 
-- **`exteriorImageUrl`**: one exterior render. Fetched by `VolvoAPI.fetchCarImage(vin:imageUrlString:)`, cached bare-VIN-keyed (`CarImageCache.shared.save(bytes, for: vin)`, no angle). Since there's only ever one URL, Settings' angle picker (`CarRenderAngle`, Polestar-only concept) has nothing to switch between for Volvo; the UI hides that picker for this brand rather than showing four buttons that would all display the same photo.
+- **`exteriorImageUrl`**: one exterior render. Fetched by `VolvoAPI.fetchCarImage(vin:imageUrlString:)`, cached by VIN without an angle. Since there's only ever one URL, Settings' angle picker (`CarRenderAngle`, Polestar-only concept) has nothing to switch between for Volvo, so the UI hides it for Volvo.
 - **`interiorImageUrl`**: one cabin render, fetched by the analogous `fetchInteriorImage(vin:imageUrlString:)`, cached under a separate `"<VIN>_interior"` key so it doesn't collide with the exterior entry.
-- **Volvo's own documentation disagrees with itself on the interior field's key name.** The Connected Vehicle API v2 [endpoint reference page](https://developer.volvocars.com/apis/connected-vehicle/v2/endpoints/vehicle/) shows a real (non-placeholder) example response using `"interiorImageUrl"`: an actual `cas.volvocars.com/image/vbsnext-v4/interior/...` CDN URL, clearly copied from a genuine API response. But the same API version's [OpenAPI/Specification page](https://developer.volvocars.com/apis/connected-vehicle/v2/specification/) defines the `Images` schema with `"internalImageUrl"` instead; both pages captured the same day (archived 2025-12-17), so this isn't a stale-vs-current version mismatch, just an inconsistency in Volvo's own docs. `VolvoModels.swift`'s `Images` struct decodes both key names defensively (custom `init(from:)`, preferring `interiorImageUrl` and falling back to `internalImageUrl`) rather than betting on either being the one Volvo's backend actually ships, following the same defensive-decoding philosophy already used elsewhere for Volvo (see below).
+- **Two names for the interior field.** The Connected Vehicle API v2 [endpoint reference page](https://developer.volvocars.com/apis/connected-vehicle/v2/endpoints/vehicle/) uses `"interiorImageUrl"` in its example response. The [OpenAPI/Specification page](https://developer.volvocars.com/apis/connected-vehicle/v2/specification/) defines the `Images` schema with `"internalImageUrl"` (both pages as archived on 2025-12-17). `VolvoModels.swift` accepts either and prefers `interiorImageUrl`.
 
 ## Capabilities
 
@@ -121,18 +117,17 @@ message via `failureReason`; `VEHICLE_IN_SLEEP` is phrased as retryable and `UNK
 a failure. Accepted/delivered/completed outcomes are preserved, and Volvo's staged unlock
 response (`readyToUnlock` plus `readyToUnlockUntil`) is handled without falsely changing the
 visible lock state. Successful and failed provider attempts are written to the local command
-audit with duration. Connected Vehicle API v2 commands are synchronous; Hisingen does not call
-the removed legacy sent-command status endpoints.
+audit with duration. Connected Vehicle API v2 commands are synchronous, so there is no status
+endpoint to poll.
 
 Command POSTs are throttled locally (`throttleCommandDispatch`, one per 6 s) to stay inside
 Volvo's documented 10-requests-per-minute limit on the invocation endpoints.
 
-Concurrency: single-in-flight-per-VIN via `remoteCommandsInFlight`, same pattern as the refresh path.
-
+`remoteCommandsInFlight` allows one command per VIN at a time.
 
 ## Defensive decoding
 
-Volvo's response envelope is inconsistent across endpoints/versions in practice: some return `{"data": {...}}`, others return the object at the root; some fields are wrapped (`{"value": ..., "timestamp"/"updatedAt": ...}`), others are bare scalars. `VolvoEnvelope<Payload>` and `VolvoField<Value>` both defensively decode either shape, validated against `volvo-vehicle-details-partial.json` (a bare-root fixture) and a dedicated "wrapped vs. bare scalar" decode test. This is not something Volvo's documentation guarantees; it's an empirical accommodation.
+Volvo's response envelope varies between endpoints. Some return `{"data": {...}}`, others return the object at the root; some fields are wrapped (`{"value": ..., "timestamp"/"updatedAt": ...}`), others are bare scalars. `VolvoEnvelope<Payload>` and `VolvoField<Value>` decode either shape, validated against `volvo-vehicle-details-partial.json` (a bare-root fixture) and a dedicated "wrapped vs. bare scalar" decode test. Volvo does not document this variation.
 
 ## Relevant tests
 

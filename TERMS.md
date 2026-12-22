@@ -1,6 +1,6 @@
 # Hisingen Terms of Use
 
-*Last updated: 2026-08-18*
+*Last updated: 2026-12-22*
 
 These Terms of Use apply to official builds of **Hisingen**, a free and open-source native macOS application maintained by Nicolas Kheirallah.
 
@@ -18,7 +18,7 @@ The application running on your Mac communicates directly with the relevant serv
 
 Vehicle information is fetched from the manufacturer and processed locally on your Mac. It is not routed through a Hisingen server because no such server exists.
 
-Some optional features may communicate directly with other services, as described in [PRIVACY.md](docs/security/privacy.md).
+Some optional features may communicate directly with other services, as described in [PRIVACY.md](PRIVACY.md).
 
 ## 2. Open-Source Licence
 
@@ -165,6 +165,10 @@ Volvo authentication may also use a static GitHub Pages redirect page to pass th
 
 This static page is not a Hisingen backend, relay or application server. It does not process vehicle telemetry on behalf of Hisingen.
 
+### Home charging, electricity and alert services
+
+If you connect them, Hisingen communicates directly with a home charger service, Home Assistant, an electricity supplier, a house meter, an electricity-price or grid-carbon service, or a phone alert service. [PRIVACY.md](PRIVACY.md) lists each one and what it receives.
+
 These services operate independently and are subject to their own terms and privacy practices.
 
 ## 11. Remote Vehicle Controls
@@ -185,7 +189,7 @@ Depending on the vehicle, functionality can include operations such as:
 * starting or stopping an engine where supported; and
 * performing other vehicle functions exposed by the applicable manufacturer service.
 
-Some functionality is not implemented because no documented API exists for it. All other APIs are documented.
+Some functionality is not implemented because the manufacturer's services do not offer it. Polestar remote commands use interfaces that are not documented for third parties, as described in section 5.
 
 Remote commands have real-world effects.
 

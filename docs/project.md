@@ -1,55 +1,32 @@
 # About Hisingen
 
-## Project history
+## History
 
-Hisingen started from a pretty simple frustration: I was sitting at my Mac and wanted to check or control something on the car without having to reach for my phone.
+Hisingen began with a small frustration: I was at my Mac, wanted to check something on the car, and had to go and find my phone.
 
-The name **Hisingen** comes from Gothenburg, where both Volvo and Polestar have strong roots, and reflects where the project itself comes from as well.
+The name comes from an island in Gothenburg, the city where both Volvo and Polestar have their roots.
+
+[Nicolas Kheirallah](https://github.com/NicolasKheirallah) maintains the project. Thank you to everyone who tests it on cars and configurations I don't have.
 
 ## Credits
 
-Hisingen is maintained by [Nicolas Kheirallah](https://github.com/NicolasKheirallah).
+- [Polaris](https://github.com/simonbusborg/polaris) by Simon Busborg. Early Polestar code came from Polaris through an AI coding assistant, and the small protobuf helper set is still identical to it. Thank you to Simon for raising it in [issue 33](https://github.com/NicolasKheirallah/Hisingen/issues/33).
+- [pypolestar](https://github.com/pypolestar/pypolestar) and [polestar_api](https://github.com/pypolestar/polestar_api/) by Tuen Lee and contributors, whose work on the Polestar services made much of this possible.
+- [unofficial-polestar-api](https://github.com/kildahldev/unofficial-polestar-api), an independent client. Hisingen checked gRPC field meanings against it and uses the same app-version values.
+- [Sparkle](https://github.com/sparkle-project/Sparkle) for signed updates.
+- [Open-Meteo](https://open-meteo.com/) for weather data (CC BY 4.0).
+- [Elpriset just nu.se](https://www.elprisetjustnu.se/) for Swedish spot prices.
 
-Thanks as well to everyone testing the app on different cars and configurations. Real-world feedback is one of the most useful ways to improve Hisingen, especially when vehicle behaviour differs between models in ways that aren't obvious from documentation alone.
+Copyright notices and licence texts are in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md), which also ships inside the app.
 
-### Functionality adapted from other projects
+## Direction
 
-* **[Polaris](https://github.com/simonbusborg/polaris)** by Simon Busborg. Early Polestar code
-  came from Polaris through an AI coding assistant, and the small protobuf helper set is still
-  identical to it. Thank you to Simon for raising it in
-  [#33](https://github.com/NicolasKheirallah/Hisingen/issues/33).
-* **[pypolestar](https://github.com/pypolestar/pypolestar)** and
-  **[polestar_api](https://github.com/pypolestar/polestar_api/)** by Tuen Lee and
-  contributors. Their reverse engineering of the Polestar backend made much of this possible.
-* **[unofficial-polestar-api](https://github.com/kildahldev/unofficial-polestar-api)** is an
-  independent Polestar client. Hisingen cross-checked gRPC field meanings against it and uses the
-  same app-version values.
-* **[Sparkle](https://github.com/sparkle-project/Sparkle)** handles signed in-app updates.
-* **[Open-Meteo](https://open-meteo.com/)** supplies the weather data (CC BY 4.0) and
-  **[Elpriset just nu.se](https://www.elprisetjustnu.se/)** the Swedish spot prices.
+Testing on real cars decides most priorities. See the [open issues](https://github.com/NicolasKheirallah/Hisingen/issues), or [propose a feature](https://github.com/NicolasKheirallah/Hisingen/issues/new?template=feature_request.md).
 
-Copyright notices and license texts are in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md),
-which also ships inside the app bundle.
+Hisingen is a desktop app. The macOS version is the main one, and a [Windows version](../Windows/README.md) is in development. The project will not:
 
-## Competitive position (unvalidated hypotheses)
-
-As of 2026-12-10 no external competitor benchmarking has been done for this document.
-The differentiators the project claims, to be validated before they are relied on as
-strategy, are: one garage across Polestar and Volvo in a menu-bar app; direct pairing
-with NexBlue, Easee and Zaptec alongside Home Assistant plans that run while the Mac
-sleeps; spot-price charging planning with grid-tariff presets; confirmation-gated widget
-and Control Center commands; and export depth (GPX, mileage reports, handover packs).
-Treat each claim as a hypothesis until a dated comparison against current alternatives
-supports it.
-
-## Roadmap & non-goals
-
-Development direction is driven by real-world testing feedback; see [open issues](https://github.com/NicolasKheirallah/Hisingen/issues) and propose features with the [feature request template](https://github.com/NicolasKheirallah/Hisingen/issues/new?template=feature_request.md).
-
-Things Hisingen deliberately will not do:
-
-* run any Hisingen cloud service, account or middleman server
-* include analytics or advertising SDKs
-* provide live tracking; location is the latest reported position only
-* ship iOS or Android companions; this is a macOS menu bar app
-* present controls a vehicle cannot actually perform
+- run a cloud service or require an account
+- include analytics or advertising
+- offer live tracking
+- ship an iOS or Android app
+- show controls that a car cannot perform

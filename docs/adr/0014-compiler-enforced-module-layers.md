@@ -77,7 +77,7 @@ from a layer once nothing imports it with `@testable`.
 - `Domain/HomeCharging/HomeChargingPairing.swift` imports `Network` for address parsing. It is a
   system framework with no UI, but it is the one non-Foundation import left in Domain.
 - Two files in the same module cannot share a basename with this build backend, which is why
-  `Services/Coordination/ProviderCommandCatalog.swift` became `RemoteCommandExecuting.swift`.
+  `Domain/ProviderCommandCatalog.swift` became `RemoteCommandExecuting.swift`.
 - The App Intents metadata step (`Scripts/appintents-compile-consts.py`) used to walk
   `Sources/Hisingen` for the module's sources. It now reads them from the compile command's file
   list, because the directory also holds the two library targets' files.

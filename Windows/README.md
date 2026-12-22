@@ -31,7 +31,7 @@ python scripts/sync-shell-resources.py --check
 
 That entry point is shared by Windows CI and Release. It runs the payload negative tests, a locked
 restore and NuGet audit, formatting, the x64 Release build and contract suites, the x64 single-file
-smoke checks, a locked ARM64 build and SPDX SBOM generation. It deliberately uses fixture
+smoke checks, a locked ARM64 build and SPDX SBOM generation. It uses fixture
 configuration, so ignored provider files and production credentials cannot enter release payloads.
 
 The PowerShell build lane takes an exclusive lock in the Git common directory. It is shared by native Windows worktrees. Use `-WaitSeconds 1800` to queue a command. Run the existing `Scripts/build-lane.sh` for macOS builds.
