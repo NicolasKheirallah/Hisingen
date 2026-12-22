@@ -54,6 +54,6 @@ repeat can start.
 Standalone publication is an allowlisted single file; MSIX publication is conditional on production
 certificate, publisher, timestamp and App Installer configuration. Package staging accepts only an
 allowlisted payload, compares packed and unpacked bytes and validates package identity and activation.
-ARM64 remains a compile-only architecture until the release policy is deliberately changed with
+ARM64 remains a compile-only architecture until the release policy is changed with
 physical-device evidence. See [RELEASES.md](RELEASES.md) and
 [HARDWARE-VALIDATION.md](HARDWARE-VALIDATION.md).

@@ -2,7 +2,7 @@
 
 `Services/Persistence/Keychain.swift`.
 
-## What's stored, and where
+## Stored items
 
 | Item | Keychain account | Service |
 |---|---|---|
@@ -45,8 +45,7 @@ can try again.
 
 - **Easee and Perific passwords:** a password saved by an earlier version is used once more, to get
   the token that replaces it.
-- **Unused portal token:** `polestar-dataportal-token`, which nothing reads any more, is deleted once.
-
+- **Unused portal token:** `polestar-dataportal-token`, which nothing reads, is deleted once.
 - **Polestar password:** `Preferences.migrateLegacyPassword()`, run once at every launch before anything else, reads an old plaintext `polestar_password` `UserDefaults` key; if present and Keychain doesn't already have a password, it's moved into Keychain. The `UserDefaults` key is removed only after the Keychain read/write path succeeds; a Keychain failure retains the legacy value so migration can be retried.
 - **Polestar email:** the `Preferences.email` and `PreferencesStore.email`
   getters migrate the legacy `polestar_email` `UserDefaults` value into the
@@ -59,7 +58,7 @@ can try again.
 
 Every write uses `kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`.
 
-**This is deliberate, and README.md/TERMS.md now say so.** `AfterFirstUnlockThisDeviceOnly` is weaker than `WhenUnlockedThisDeviceOnly` in one specific way: it only requires the device to have been unlocked *once since the last restart*, not that it be unlocked *at the moment of access*, so a background refresh can read these items while the screen is locked. That is precisely why it is used: a menu-bar app whose whole job is polling vehicle state on a timer cannot do that under `WhenUnlocked`, which would fail every refresh with the screen locked and force a re-authentication prompt on every wake. Both levels are `ThisDeviceOnly` (excluded from iCloud Keychain sync, never leaves the device via Apple's sync). The public-facing docs previously claimed the stricter level; they were corrected to match the code rather than the code tightened to match them.
+An item is readable once the Mac has been unlocked after a restart, including while the screen is locked later. Hisingen refreshes on a timer, and the stricter `WhenUnlockedThisDeviceOnly` would make each refresh fail while the screen is locked. `ThisDeviceOnly` keeps the items out of iCloud Keychain.
 
 ## In-memory cache
 
@@ -93,7 +92,7 @@ has changed.
 
 `KeychainError.status(OSStatus)` wraps any Security-framework failure other than "item not found" (`errSecItemNotFound`, which is treated as a normal empty-read, not an error). `VehicleServiceError.map` converts any `KeychainError` into the generic `.secureStorage` case, surfaced to the user as "Hisingen couldn't update its protected Keychain session."
 
-## What's deliberately *not* in the Keychain
+## What is not in the Keychain
 
 - Vehicle telemetry, capability observations, and charging history: stored in the local SQLite database via `VehicleStateStore`, never Keychain (they aren't credentials).
 - The Volvo Client ID: a public OAuth client identifier, stored in `Preferences`/`UserDefaults`.

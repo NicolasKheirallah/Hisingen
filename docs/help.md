@@ -1,110 +1,91 @@
-# Help with Hisingen
+# Help
 
-[Troubleshooting](#troubleshooting) · [Known limitations](#known-limitations) · [Report an issue](#support) · [Documentation](README.md)
+[Common questions](#common-questions) · [Troubleshooting](#troubleshooting) · [Known limitations](#known-limitations) · [Report an issue](#report-an-issue)
 
-## FAQ
+## Common questions
 
-**Do I need a Hisingen account?**
-No. There is no Hisingen account, no subscription and no middleman server.
+### Do I need a Hisingen account?
 
-**What do I need to connect a Volvo?**
-Sign in with Volvo ID. Hisingen supplies the default developer credentials. [Volvo setup](install.md#volvo-setup)
+No. There is no Hisingen account, subscription or server. You sign in with your Polestar ID or Volvo ID.
 
-**Is Hisingen affiliated with Polestar or Volvo?**
-No. It's independent open-source software. See the [Disclaimer](../README.md#disclaimer).
+### Does it cost anything?
 
-**Can using Hisingen affect my vehicle account?**
-The Volvo integration uses APIs designed for third-party developers. The Polestar integration uses undocumented interfaces, which means it can break without notice and may be viewed by the provider as a terms-of-service matter. Treat Polestar remote controls as experimental and use at your own discretion.
+No. Hisingen is open source under the MIT licence, and you can [build it yourself](operations/build.md).
 
-**How fresh is the vehicle data?**
-Hisingen displays the latest readings it has received. Check the last-updated time in the app.
+### Is Hisingen affiliated with Polestar or Volvo?
 
-**Does Hisingen update while my Mac is asleep?**
-The app refreshes while your Mac is awake. A submitted Home Assistant plan or a timer saved to NexBlue can still run from the charger integration. [Home charging](home-charging.md)
+No. It is independent software. See the [disclaimer](../README.md#disclaimer).
 
-**Where is my data stored?**
-Vehicle history lives on your Mac and credentials live in the macOS Keychain. [Privacy](using-hisingen.md#privacy)
+### Can it affect my vehicle account?
 
-**Can I mix Polestar and Volvo cars in one garage?**
-Yes. History and caches are kept per vehicle, and each brand has its own sign-in.
+The Volvo integration uses Volvo's developer API. The Polestar ID connection uses services that Polestar has not documented for third parties. They can change without notice, and Polestar may consider their use a breach of its terms. Polestar's Developer Portal is a documented, read-only alternative. See [Polestar setup](install.md#polestar-setup).
 
-**Is Hisingen free?**
-Yes, MIT-licensed open source. [Build it yourself](operations/build.md) if you prefer.
+### Where does my data go?
+
+History stays on your Mac and credentials stay in the macOS Keychain. Two features that are on by default send the car's position to other services: **Vehicle Location** sends coordinates to Apple for the address, and **Vehicle Weather** sends rounded coordinates to Open-Meteo. You can turn off either one in Settings. See [Privacy](using-hisingen.md#privacy).
+
+### How current are the readings?
+
+Hisingen shows the latest reading the car has sent to its provider. Select the time under the vehicle name to see how old each one is.
+
+### Does it work while the Mac is asleep?
+
+No. Refreshes, notifications and automations need the Mac awake. A [Home Assistant plan](home-charging.md#plans) or a schedule stored on the charger keeps running without the Mac.
+
+### Can I have a Polestar and a Volvo together?
+
+Yes. Each brand has its own sign-in, and each car keeps its own history.
 
 ## Troubleshooting
 
-### The car is showing old information
+### Readings are old
 
-Parked or sleeping cars can stop sending fresh telemetry. Hisingen keeps the last useful
-reading and shows when the car reported it.
+A parked car can stop reporting. Hisingen keeps the last reading and shows its age.
 
-### A feature is missing
+### A feature or control is missing
 
-Not every model exposes the same online functionality.
+1. Check that the feature is on under **Settings → Features**, and its card under **Settings → Tabs & Cards**.
+2. Open the capabilities card on the **Car** tab to see whether the car supports it.
+3. For a remote control, check the [authorization steps](remote-controls.md#authorize-commands) for your brand.
 
-Availability can depend on:
+### Polestar stopped updating
 
-* vehicle model
-* model year
-* vehicle software
-* region
-* account
-* provider service
-* API permissions (mainly relevant when using your own Volvo developer application)
+Install the [latest release](https://github.com/NicolasKheirallah/Hisingen/releases/latest), then look for a matching [open issue](https://github.com/NicolasKheirallah/Hisingen/issues). Polestar can change its services without notice.
 
-### Polestar suddenly stopped updating
+### Volvo sign-in fails
 
-The interfaces used by the Polestar integration aren't a supported public third-party API and can change.
+1. Install the [latest release](https://github.com/NicolasKheirallah/Hisingen/releases/latest).
+2. Complete the sign-in in the browser window. Allow pop-ups if the browser blocks it.
+3. Select *Remember me* on Volvo's page.
+4. If you use your own developer application, check the client ID, client secret, VCC API key, enabled API products and permissions. The [callback URL](install.md#use-your-own-developer-application) must match exactly.
+5. Try again later in case Volvo's service is down.
 
-Check the [latest release](https://github.com/NicolasKheirallah/Hisingen/releases/latest) and [existing issues](https://github.com/NicolasKheirallah/Hisingen/issues) first.
+### A home charger does not connect
 
-### Volvo sign-in isn't working
+See [Home charging troubleshooting](home-charging.md#troubleshooting).
 
-If you're using the built-in default credentials:
+### macOS asks for the Keychain password
 
-* make sure you're running the [latest release](https://github.com/NicolasKheirallah/Hisingen/releases/latest)
-* complete sign-in in the browser window that opens; allow pop-ups if your default browser blocks them
-* try again later; temporary gateway issues on Volvo's side do happen
-
-If you're using your own developer application, check that:
-
-* Client ID is correct
-* Client Secret is correct
-* VCC API Key is correct
-* the required API products are enabled
-* the callback URL matches exactly
-* the application has the permissions required for the feature you're trying to use
-
-### A remote control isn't available
-
-Make sure the feature is enabled, then check whether your car and account support the command.
-The command guide lists the permissions and sign-in steps for each brand. [Remote controls](remote-controls.md)
+A build signed with a different identity from the one that saved the credentials triggers this prompt. Install the released app. If you build from source, see [Keychain](security/keychain.md#updates-and-authorization-prompts).
 
 ## Known limitations
 
-Hisingen depends on vehicle services it doesn't control.
+- Polestar's services can change without notice.
+- Volvo's API coverage differs between cars, regions and developer applications.
+- Some Polestar fields are decoded without documentation, and a few are unconfirmed.
+- Location is the last position the car reported.
+- Energy and cost figures from the car's readings are estimates. A paired charger supplies measured energy.
+- A provider can accept a command before the car carries it out. Do not rely on Hisingen for safety or for anything with a deadline.
 
-* Polestar's vehicle interfaces can change without notice.
-* Volvo API availability varies between vehicles, regions and Developer applications.
-* A recognized vehicle model doesn't mean every feature has been tested on every model year.
-* Parked or sleeping vehicles can report older data.
-* Some information simply isn't exposed by every vehicle.
-* Location is the latest reported position, not guaranteed live tracking.
-* Vehicle-based charging energy and costs are estimates. A paired charger can supply measured energy.
-* Some Polestar fields are decoded from the app's published protobuf schema and captured frames,
-  not from documentation. A few are unconfirmed, and anything Hisingen cannot name is kept as a
-  raw field you can inspect on the Car tab under Unwired Backend Fields.
-* The Polestar Android app version Hisingen reports to the app-backend endpoint has to stay
-  current, or that discovery source answers 426. Hisingen then stands down for a day and falls
-  back to the main discovery source.
-* A cloud service can accept a remote command before the physical vehicle completes it.
-* Experimental remote functionality shouldn't be relied on for safety-critical or time-critical use.
+## Report an issue
 
-## Support
+Look through the [existing issues](https://github.com/NicolasKheirallah/Hisingen/issues) first, then choose a form:
 
-* Found a bug? → [bug report template](https://github.com/NicolasKheirallah/Hisingen/issues/new?template=bug_report.md)
-* Missing a feature? → [feature request template](https://github.com/NicolasKheirallah/Hisingen/issues/new?template=feature_request.md)
-* Tested Hisingen with an unusual model, year or region? → [vehicle compatibility template](https://github.com/NicolasKheirallah/Hisingen/issues/new?template=vehicle_compatibility.md); this is one of the most useful contributions there is
-* Security issue? → [responsible disclosure via SECURITY.md](../SECURITY.md)
+| What you have | Where to send it |
+|---|---|
+| A bug | [Bug report](https://github.com/NicolasKheirallah/Hisingen/issues/new?template=bug_report.md) |
+| A feature request | [Feature request](https://github.com/NicolasKheirallah/Hisingen/issues/new?template=feature_request.md) |
+| A result from a model, year or region | [Vehicle compatibility](https://github.com/NicolasKheirallah/Hisingen/issues/new?template=vehicle_compatibility.md) |
+| A security vulnerability | [Private report](../SECURITY.md). Do not open a public issue |
 
-Please check the [Troubleshooting](#troubleshooting) section and [existing issues](https://github.com/NicolasKheirallah/Hisingen/issues) before opening a new one.
+Remove the VIN, registration, email address, location and any tokens before you post.

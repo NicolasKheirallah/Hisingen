@@ -1,9 +1,8 @@
 # Data sources and field mappings
 
-This section shows where each part of the app gets its data and which backend call carries each
-command. Volvo uses documented developer APIs. Everything Polestar-side below was reverse
-engineered, can change without notice, and is not endorsed by Polestar. Where a mapping is not
-confirmed, the table says so.
+Where each reading comes from and which call carries each command. Volvo's APIs and the Polestar
+Developer Portal are documented. The other Polestar services were reverse engineered, can change
+without notice and are not endorsed by Polestar. The tables mark mappings that are not confirmed.
 
 ## Hosts
 
@@ -17,11 +16,10 @@ confirmed, the table says so.
 | Polestar | `cnepmob.volvocars.com` | Returns the C3 gRPC host. Looked up again every 12 hours, keeping the last working host if the lookup fails |
 | Polestar | C3 host from discovery | Vehicle-state reads, remote commands, software updates |
 | Polestar | `api.pccs-prod.plstr.io` | Charging settings: reads and writes |
-| Volvo | `volvoid.eu.volvocars.com` | Sign-in (OAuth 2 with PKCE) |
+| Volvo | `auth.volvocars.com`, `volvoid.eu.volvocars.com` | Sign-in (OAuth 2 with PKCE). The client ID decides which one. |
 | Volvo | `api.volvocars.com` | Connected Vehicle, Energy and Location APIs |
 
-Weather comes from Open-Meteo and Swedish spot prices from Elpriset just nu.se. See
-[Privacy](../using-hisingen.md#privacy).
+[System context](../architecture/system-context.md) lists the hosts that are not vehicle providers.
 
 
 ## Polestar: what is read, and from where
@@ -45,9 +43,9 @@ Weather comes from Open-Meteo and Swedish spot prices from Elpriset just nu.se. 
 | GraphQL `getCarImages` | Car renders |
 | GraphQL app-backend `vdms.getVehiclesInformation` | Extra discovery data for the garage |
 
-The charging-settings services run on the PCCS host. The rest run on the C3 host. The
-`charging/is-at-charge-location` read is no longer used: the backend answered
-`DATA_NOT_AVAILABLE` on every call.
+The charging-settings services run on the PCCS host. The rest run on the C3 host. Hisingen
+does not call `charging/is-at-charge-location`, because the backend answered `DATA_NOT_AVAILABLE`
+on every call.
 
 **Developer Portal REST.** `POST /token` issues a client-credentials token. `GET /v1/vehicles`
 discovers vehicles. Under `/v1/vehicles/{vin}/telemetry/`: `availability`, `battery`, `odometer`,
@@ -128,7 +126,7 @@ Legacy charging status values 7 and 8 mean smart charging paused and done, and f
 preferred when present. Seat intensities use a different scale from the Developer Portal's 0 to 3
 levels, and Hisingen converts between them. Unknown enum values and unsupported wire types stay
 raw instead of becoming a known value. Decoded tags that no control uses appear on the Car tab under
-"Unwired Backend Fields", and most `GetMyCars` tags now show under "Backend Reporting" instead.
+"Unwired Backend Fields". Most `GetMyCars` tags appear under "Backend Reporting".
 
 
 ## Volvo: what is read
@@ -173,7 +171,7 @@ minute. Every documented failure value maps to a specific message, and a sleepin
 as retryable. Everything not in this table is not available through the public API.
 
 
-## How a control gets enabled
+## How a control is enabled
 
 Hisingen separates what it knows how to request, what a model is expected to support, and what
 the provider reports for this exact car. A control appears only when all three allow it. The

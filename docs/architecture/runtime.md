@@ -1,69 +1,58 @@
-# Runtime Flow
+# Runtime flow
 
-## Application launch
+## Launch
 
-`main.swift` runs `MainActor.assumeIsolated { ... }`, constructs `NSApplication.shared`, assigns `AppDelegate` as its delegate, sets `app.setActivationPolicy(.accessory)` (no Dock icon; this is an `LSUIElement` app), and calls `app.run()`.
+`main.swift` creates `NSApplication`, assigns `AppDelegate`, sets the `.accessory` activation policy so no Dock icon appears, and starts the run loop. `applicationDidFinishLaunching(_:)` then works in this order:
 
-`AppDelegate.applicationDidFinishLaunching(_:)` then runs, in this order:
+1. `VehicleStateStore.activate()` removes expired cache rows.
+2. The main menu and the Services provider are installed.
+3. Preference migrations run. They come before the appearance is applied, so a migrated appearance takes effect on the same launch.
+4. The retention and backup timers start.
+5. `StatusItemController`, the notifier callbacks, `CommandCoordinator` and the automation controllers are created and connected.
+6. `VehicleSessionController` is created. It shows the stored snapshot and resumes the session.
 
 ```mermaid
 sequenceDiagram
-    participant OS as macOS
     participant AD as AppDelegate
-    participant SC as StatusItemController
+    participant VS as VehicleSessionController
     participant RC as RefreshCoordinator
-    participant KC as Keychain / Preferences
-    participant API as activeProvider (Polestar or Volvo)
+    participant SM as SessionManager
+    participant API as Active provider
+    participant UI as StatusItemController
 
-    OS->>AD: applicationDidFinishLaunching
-    AD->>AD: installMainMenu()
-    AD->>KC: Preferences.migrateLegacyPassword()
-    AD->>SC: construct StatusItemController, wire closures
-    AD->>RC: construct RefreshCoordinator(api: activeProvider, stateStore)
-    AD->>AD: construct VehicleSessionController: wire one typed RefreshCoordinatorEvent channel
-    AD->>KC: read cached VIN + nickname, show initial CarSummary if any
-    AD->>SC: render(cached snapshot, authenticated: hasResumableSession)
-    AD->>OS: applyLaunchAtLogin() via SMAppService
-    AD->>AD: checkForUpdatesIfEnabled()
-    AD->>KC: resumeStoredSession(): read stored refresh token / Volvo bundle
-    AD->>RC: refreshCoordinator.start(...) (if a session can be resumed)
-    RC->>API: authenticate / restoreSession
-    API-->>RC: cars, then vehicle state (or error)
-    RC-->>AD: onEvent(.sessionEstablished / .state / .diagnostics)
-    AD->>SC: render(data:error:authenticated:)
-    AD->>AD: cacheDormantBrandSnapshot(): pull last snapshot for the *other* brand
-    AD->>OS: setupURLEventHandling(): register hisingen:// Apple Event handler
+    AD->>VS: create and start
+    VS->>UI: render the stored snapshot
+    VS->>RC: start(preferredVIN)
+    RC->>SM: restore the session
+    SM->>API: restoreSession, or password sign-in for Polestar
+    API-->>RC: vehicles, then vehicle state or an error
+    RC-->>VS: sessionEstablished, state, diagnostics
+    VS->>UI: render the live state
 ```
 
-Notes on that sequence:
+The stored snapshot is drawn first so the menu bar has content before the network answers. `SessionManager.restore` prefers the stored token and falls back to a stored Polestar password only after an authentication failure. Volvo needs its developer credentials and a session token, and uses the built-in developer keys when the user has not entered their own.
 
-- **The UI renders twice before real data arrives.** Once immediately with whatever `VehicleStateStore` has cached for the active VIN (so the menu bar never shows a blank icon), then again once `RefreshCoordinator` produces a live `VehicleState`.
-- **Stored-session resume goes through `SessionManager`.** The session controller starts the coordinator with a preferred VIN. The coordinator delegates credential resolution and provider configuration to `SessionManager.restore`, which is also used by connection tests and dormant-brand scans. A Polestar token can restore without an email; password authentication requires both. Volvo requires its developer credentials and session token, with built-in developer keys used when no override exists.
-- **If no session can be resumed**, `RefreshCoordinator` never starts and `HisingenContentView` renders `WelcomeSignInView` instead of the tab bar.
-- **`cacheDormantBrandSnapshot()`** exists so that if the user has both a Polestar and a Volvo session stored, switching brands shows the other brand's last-known snapshot immediately instead of a blank/loading state.
+## Conditions that change the flow
 
-## What changes under different conditions
-
-| Condition | What happens differently |
+| Condition | Result |
 |---|---|
-| **No valid session** | `resumeStoredSession()` returns early, `RefreshCoordinator` is constructed but never `start()`-ed, UI shows `WelcomeSignInView`. |
-| **Account has multiple vehicles** | `PolestarAPI`/`VolvoAPI` discovery returns `[CarSummary]` with more than one entry; `StatusItemController.cars` gets all of them, the footer vehicle switcher and multi-car chip strip appear, `RefreshCoordinator.selectCar(vin:)` handles switching (see [refresh-system.md](refresh-system.md#vehicle-switching)). |
-| **Selected vehicle is asleep** | The provider still returns a `VehicleState` (from cached/backend-cached data), but `VehicleState.isStale(at:)` returns true once `dataTimestamp` (vehicle-reported time, not fetch time) is old enough. The UI dims the menu-bar icon and shows a "Vehicle asleep" freshness string. See [data-flow.md](data-flow.md#freshness). |
-| **One optional API is unavailable** | Both providers wrap each optional field fetch (`optionalCapability`/`optional`) so a single failing endpoint degrades only that field (`unavailableFeatures` on `VehicleState` records which) while the rest of the refresh still succeeds. See [capabilities.md](capabilities.md). |
-| **Cached telemetry exists** | `RefreshCoordinator.start`/`selectCar` show `stateStore.snapshot(for: vin)` synchronously before the first network round-trip completes, and `VehicleState.mergingLastKnown(from:features:)` fills gaps in every subsequent fetch from the last good value per enabled feature. |
+| No session can be resumed | The panel shows the sign-in view instead of the tabs. |
+| The account has several vehicles | The vehicle switcher appears, and `RefreshCoordinator.selectCar(vin:)` handles the change. See [Vehicle switching](refresh-system.md#vehicle-switching). |
+| The vehicle is asleep | The provider returns its last data. `VehicleState.isStale(at:)` compares the vehicle's own timestamp, and the UI marks the reading as old. See [Freshness](data-flow.md#freshness). |
+| One optional endpoint fails | Only that field is affected. The snapshot lists it in `unavailableFeatures`. See [Capabilities](capabilities.md). |
+| A stored snapshot exists | It is shown before the first response, and later fetches fill their gaps from the last good value. See [Merging](data-flow.md#merging). |
 
-## UI bridging
+## UI bridge
 
-`StatusItemController` (AppKit) and the SwiftUI view tree are connected through one stable observable root:
+`StatusItemController` connects AppKit to SwiftUI through one observed model:
 
 ```
-StatusItemController.render(data:error:authenticated:diagnostics:)
-  → stores the new state on `self`
-  → refreshPopoverIfNeeded()
-      → if popover.isShown: update PopoverViewModel.Snapshot
-      → SwiftUI invalidates only the dependent view hierarchy
+StatusItemController.render(...)
+  → builds one PanelDisplay value
+  → PanelModel.update(_:)
+  → SwiftUI re-evaluates the views that depend on it
 ```
 
-The `NSPopover`'s `contentViewController` is an `NSHostingController<PopoverRootView>` built once per panel session. Telemetry refreshes mutate its `PopoverViewModel` instead of replacing `rootView`. The Settings "window" is not a separate `NSWindow`; it is the same popover with a `settingsMode` value in the snapshot, so `HisingenContentView` swaps to `SettingsView` without reconstructing the hosting controller.
+The panel's `NSHostingController` holds a `PopoverRootView`, which observes the `PanelModel`. A refresh updates the model and leaves the hosting controller in place. Settings is a mode of the same panel, not a window. The detached dashboard window has a `PanelModel` of its own.
 
-See [architecture/components.md](components.md#ui-uiswift) and [architecture/state-management.md](state-management.md) for what state lives where in this chain.
+`PanelActions` carries the user's actions back to the shell. It is fixed when the model is created and is never part of a display update.

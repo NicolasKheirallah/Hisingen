@@ -40,8 +40,8 @@ Only the intended release tag is pushed; unrelated local tags are not published.
 
 ## Release window
 
-The release pull request starts from the main commit that passed CI. `main` no longer
-requires a pull request to be on its latest tip, so unrelated merges do not force another
+The release pull request starts from the main commit that passed CI. `main` does not
+require a pull request to be on its latest tip, so unrelated merges do not force another
 release-branch run. Auto Release still merges a newer tested `main` when that changes
 the release contents or notes, and conflicts remain explicit.
 
@@ -104,8 +104,8 @@ the DMG, the app archive and the checksums that cover both. The feed and notes a
 served from Pages beside the feed, and the manifest stays in the run artifact. Publication
 removes any other asset from the draft and refuses to publish if one remains. The release
 body opens with a "Verify your download" section (checksum, attestation, signature and
-notarization commands). Pages consumes the same-run verified
-site artifact; it no longer needs the release bot to commit an appcast onto main.
+notarization commands). Pages uses the verified site artifact from
+the same run.
 The Pages deployment verifies served callback/feed bytes and referenced release
 assets over HTTPS. Homebrew hashes the published DMG and refuses a cask downgrade.
 Missing Homebrew credentials fail preflight instead of silently skipping a channel.
@@ -201,9 +201,8 @@ credential material; the protection script does not retrieve or print it.
 | `SPARKLE_TOOLS_SHA256` | Repository variable holding the pinned Sparkle tools archive digest. |
 | `HOMEBREW_TAP_TOKEN` | Token with write access to the Homebrew tap. |
 
-The workflow checks required configuration before its production build. Do not
-change the signing key pair casually: installed clients trust their embedded
-public key, so rotation needs a compatible updater migration.
+The workflow checks required configuration before its production build. Installed
+apps trust the public key they contain, so a new signing key needs a migration release.
 
 ## Data protection keychain
 
@@ -248,5 +247,4 @@ optional. Volvo requires `HISINGEN_TEST_VOLVO_CLIENT_ID`,
 `HISINGEN_TEST_VOLVO_REFRESH_TOKEN`; its VIN is optional. If the identity provider
 rotates a refresh token, refresh the environment secret through the account's
 approved credential process. Disposable runner persistence does not update a saved
-GitHub secret. The hosted workflow has not recorded a run yet: treat its
-first execution as the credentials check itself, not as a settled pipeline. Tests clean their local account state even after failure.
+GitHub secret. The hosted workflow has not recorded a run, so the first one also tests the credentials. Tests clean their local account state even after failure.

@@ -1,64 +1,42 @@
-# Development Workflow
+# Development workflow
 
-A sensible process for changing Hisingen, proportionate to a small, single-maintainer open-source project, not enterprise process for its own sake.
+How a change moves from idea to pull request. [CONTRIBUTING.md](../../CONTRIBUTING.md) has the contribution rules, and [Getting started](getting-started.md) covers setup.
 
-```
-Understand the feature/API you're changing
-        │ : read the relevant api/*.md or domain/*.md doc first;
-        │    if the behavior you're seeing disagrees with the doc,
-        │    the code is the source of truth: fix the doc after
-        ▼
-Update architecture/domain docs if the change affects them
-        │ : e.g. a new AppFeature, a new VehicleCapability,
-        │    a new external service
-        ▼
-Implement the provider-side change
-        │ : DTO, decode, capability wiring, error mapping
-        │    (see adding-a-feature.md for the exact sequence)
-        ▼
-Add or update a fixture
-        │ : sanitized JSON in Tests/HisingenTests/Fixtures/
-        │    (see testing/fixtures.md)
-        ▼
-Add or update tests
-        │ : decode test against the fixture, plus any
-        │    behavior test (merge logic, capability resolution, etc.)
-        ▼
-Update the UI if the change is user-visible
-        │ : new card/toggle, capability-gated visibility
-        ▼
-Update documentation
-        │ : the specific doc(s) this change affects, not a
-        │    wholesale rewrite
-        ▼
-Run full validation
-        make doctor && make test && make app
-```
+1. Read the page for the area you will change. If it disagrees with the code, the code is correct, and the page needs a fix in the same pull request.
+2. Make the provider or domain change. See [Adding a vehicle feature](adding-a-feature.md) for the order.
+3. Add or update a sanitized fixture in `Tests/HisingenTests/Fixtures/`, and a test for the behaviour.
+4. Update the interface, if users see the change.
+5. Update the documentation and add a [changelog fragment](../../changelog.d/README.md).
+6. Validate locally.
 
-## Before you start
+## Local validation
 
-Read the specific doc for the area you're touching, not just this workflow page: [api/polestar.md](../api/polestar.md)/[api/volvo.md](../api/volvo.md) for provider work, [architecture/capabilities.md](../architecture/capabilities.md) for anything capability-related, [domain/vehicle.md](../domain/vehicle.md) for the shared model. This documentation set is meant to save you from re-deriving behavior from scratch; if it's wrong or missing something you needed, that's worth fixing as part of your change, not just working around silently.
-
-## Local validation, exactly what CI runs
+Install the pre-commit hook once in each clone:
 
 ```bash
-make hooks    # once per clone: the pre-commit gate
-make doctor
-swift build
-swift test --disable-xctest --enable-swift-testing --skip Live --no-parallel
-make app
+make hooks
 ```
 
-`make hooks` links `Scripts/hooks/pre-commit` into `.git/hooks`. Hooks are per clone, so a fresh checkout needs it once, and re-running it after a hook change is harmless. The hook runs only the checks the staged files can affect: a string used through `L10n` with no key in the English table, an unkeyed user-facing literal, localization key parity, and Markdown links. It takes about two seconds; `HISINGEN_SKIP_HOOKS=1 git commit …` bypasses it once, and CI runs the same checks regardless.
+The hook checks what the staged files can affect: localization keys, untranslated text and Markdown links. It takes about two seconds. `HISINGEN_SKIP_HOOKS=1 git commit` skips it once, and CI runs the same checks.
 
-If a check finds a literal that genuinely cannot gain a key yet, `node Scripts/verify-l10n-usage.mjs --update-baseline` records it in `Scripts/l10n-usage-baseline.json`. That baseline may only shrink; the update refuses to add a key it has not seen before, so a new literal has to be keyed instead of waived.
+Before you open a pull request, run the full local CI:
 
-Complete concurrency checking and the Swift 6 language mode are declared in `Package.swift`, so a plain `swift build` catches actor-isolation mistakes, no extra flags. CI runs the build-and-test matrix on `macos-15` (the deployment target); running it locally first is still worth it rather than finding out from CI. See [operations/ci.md](../operations/ci.md).
+```bash
+make ci
+```
 
-## Commit/PR expectations
+`make ci` runs the portable checks, the build, the deterministic tests and packaging. For a quicker check while you work, run a single suite:
 
-There's no enforced commit-message format beyond what's visible in `git log` (conventional-ish: `feat(area): summary`, `fix(area): summary`). No required PR template, no mandatory code-owner review beyond the single maintainer. Keep changes scoped: this codebase deliberately keeps provider-specific logic out of shared layers (see [architecture/providers.md](../architecture/providers.md)); a PR that blurs that boundary is worth a second look before merging.
+```bash
+sh Scripts/build-lane.sh run --wait 1800 -- env HISINGEN_BUILD_CONFIGURATION=fixture sh Scripts/test.sh --skip Live --no-parallel --filter VehicleCapabilityTests
+```
 
-## When you find something wrong while working
+The build lane stops several worktrees on one Mac from compiling at the same time. See [Sharing a machine](../operations/build.md#sharing-a-machine).
 
-If you discover the code and this documentation disagree, or you find a real bug adjacent to what you're working on, prefer fixing/documenting it as a small separate note (or a `technical-debt.md` entry) rather than silently working around it; that's how [architecture/technical-debt.md](../architecture/technical-debt.md) got built in the first place: honest findings from reading the implementation, not a wishlist.
+If text in the interface cannot have a translation key yet, `node Scripts/verify-l10n-usage.mjs --update-baseline` updates the baseline of known exceptions. It only removes entries, so new text always needs a key.
+
+## Pull requests
+
+Keep each pull request to one change. Commit subjects follow `feat(area): summary` or `fix(area): summary`. CI must pass before a merge. See [Continuous integration](../operations/ci.md).
+
+Report unrelated problems in an issue, or add them to [Technical debt](../architecture/technical-debt.md). Do not fix them in the same pull request.
