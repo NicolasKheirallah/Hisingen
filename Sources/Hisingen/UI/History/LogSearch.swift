@@ -175,7 +175,7 @@ extension HistoryDashboardView {
 }
 
 @MainActor
-private struct LogSearchSheet: View {
+struct LogSearchSheet: View {
     let vin: String
     let truncated: Bool
     let loading: Bool

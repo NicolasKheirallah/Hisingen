@@ -8,7 +8,7 @@
 
 Hisingen is a native macOS menu bar app for Polestar and Volvo cars. It shows charge, range, lock state and vehicle warnings, sends remote commands the car supports, and keeps charging and trip history on your Mac. It connects directly to the vehicle provider: there is no Hisingen account and no Hisingen server.
 
-[Download for macOS](https://github.com/NicolasKheirallah/Hisingen/releases/latest/download/Hisingen.dmg) · [Product tour](docs/product-tour.md) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md) · [Support](#support)
+[Download for macOS](https://github.com/NicolasKheirallah/Hisingen/releases/latest/download/Hisingen.dmg) · [Feature guide](docs/features.md) · [Product tour](docs/product-tour.md) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md) · [Support](#support)
 
 <p align="center">
   <img src="assets/screenshots/now.png" width="560" alt="Hisingen Now tab showing a sample Polestar 2 at 72% battery with 308 km of estimated range, outside temperature, and controls for locks, climate and charging">
@@ -42,7 +42,7 @@ The Windows app does not yet have a signed installer or an update feed, and its 
 
 ## Features
 
-What you see depends on the model, model year, region, account and connected services. Hisingen checks what each car reports and shows a missing reading as unknown.
+What you see depends on the model, model year, region, account and connected services. Hisingen checks what each car reports and shows a missing reading as unknown. The [feature guide](docs/features.md) explains every feature, with screenshots.
 
 ### Vehicle status
 
@@ -50,31 +50,98 @@ What you see depends on the model, model year, region, account and connected ser
 - Check doors, windows, locks, tyre warnings, service intervals, software status and the last reported parking location. Each reading keeps its own timestamp.
 - Keep Polestar and Volvo cars in one garage, with separate history for each vehicle.
 
+<details>
+<summary>Screenshots: charging, openings and the widget</summary>
+
+<img src="assets/screenshots/now-charging-dark.png" width="560" loading="lazy" alt="Now tab in dark mode while the car charges and the cabin heats">
+
+<img src="assets/screenshots/tour/car-openings-and-tyres.png" width="560" loading="lazy" alt="Diagram of doors and openings with tyre status">
+
+<img src="assets/screenshots/guide/widget.png" width="361" loading="lazy" alt="Desktop widget for a sample Polestar 2 at 72% while charging">
+
+</details>
+
 ### Remote commands
 
 - Start or stop cabin climate, lock or unlock, and honk or flash the lights. Compatible Volvos add engine start and stop. Compatible Polestars add windows, tailgate, cabin cleaning, charge limits and schedules.
 - Run several commands in order as a routine, and see whether the car confirmed each one.
+- Run commands at a set time, when the car arrives or leaves, or when the battery, cable or electricity price changes.
 - Send commands from Apple Shortcuts, the [command line](docs/remote-controls.md#command-line), the widget or, on macOS 26 or later, Control Center. Widget and Control Center commands always ask for confirmation in the app.
 
 Remote commands are off until you enable them. Polestar commands use undocumented interfaces and should be treated as experimental. The [remote controls guide](docs/remote-controls.md) lists every command by brand and the authorization it needs.
+
+<details>
+<summary>Screenshots: controls, routines and automations</summary>
+
+<img src="assets/screenshots/tour/car-controls.png" width="560" loading="lazy" alt="Remote controls for locks, windows and locating the car">
+
+<img src="assets/screenshots/tour/plan-routine-editor.png" width="380" loading="lazy" alt="Routine editor with an ordered list of commands">
+
+<img src="assets/screenshots/guide/automations.png" width="560" loading="lazy" alt="Automation settings with a weekday climate schedule, a departure trigger and battery and cable triggers">
+
+</details>
 
 ### Home charging and electricity prices
 
 - Pair a NexBlue, Easee or Zaptec charger directly, or connect one through Home Assistant. See wall power and delivered energy, start or pause charging, and import completed sessions.
 - Find a cheaper charging window from Swedish spot prices, ENTSO-E prices for supported European zones, or the prices of a connected Tibber home. ENTSO-E requires your own free token.
+- Have the car ready by a set time, keep a minimum charge, and split charging over several cheap windows.
 - Include grid tariffs and idle fees in session costs.
 
 A timer saved to a NexBlue charger, or a plan run by the Home Assistant component, continues while the Mac sleeps. The [home charging guide](docs/home-charging.md#what-works-where) lists supported countries and chargers.
+
+<details>
+<summary>Screenshots: planner, charger and solar forecast</summary>
+
+<img src="assets/screenshots/tour/plan-price-planner.png" width="560" loading="lazy" alt="Charging Planner with an hourly price curve and the cheapest window">
+
+<img src="assets/screenshots/guide/planner-rules.png" width="560" loading="lazy" alt="Planner rules: Ready By at 07:00, a 30% minimum charge and split charging">
+
+<img src="assets/screenshots/tour/easee-charging.png" width="560" loading="lazy" alt="Easee charger card while charging">
+
+<img src="assets/screenshots/guide/solar-forecast.png" width="440" loading="lazy" alt="Solar forecast with hourly bars and estimated panel output">
+
+</details>
 
 ### History and reports
 
 - Review charging sessions, detected trips, fuel fill-ups, energy use and costs over any period.
 - Follow estimated battery health, tyre pressure, odometer and warnings over time.
-- Export CSV, XLSX, GPX or JSON, a monthly mileage report, or a handover pack when you sell the car.
+- Export CSV, XLSX, GPX or JSON, a mileage log with places and reasons, or a handover pack when you sell the car.
 
 Costs, trips and battery health derived from vehicle readings are estimates, and the app labels them that way. A paired charger can supply measured energy.
 
-The [card and settings reference](docs/card-reference.md) describes every screen in the app.
+<details>
+<summary>Screenshots: log, trips and reports</summary>
+
+<img src="assets/screenshots/log.png" width="560" loading="lazy" alt="Log tab with an overview of the selected period">
+
+<img src="assets/screenshots/tour/log-trips.png" width="560" loading="lazy" alt="Detected trips marked as business or private">
+
+<img src="assets/screenshots/guide/mileage-log.png" width="460" loading="lazy" alt="Mileage log export with a rate per distance">
+
+<img src="assets/screenshots/guide/period-report.png" width="560" loading="lazy" alt="Monthly period report for a sample car">
+
+</details>
+
+### Notifications and customisation
+
+- Get alerts for charging, warnings, an unlocked car, rain with open windows and electricity prices. You can also send them to your phone through ntfy or Home Assistant.
+- Choose or create a theme, and arrange tabs, cards and quick controls.
+- Back up your history to a folder every week.
+
+<details>
+<summary>Screenshots: phone alerts, themes and backup</summary>
+
+<img src="assets/screenshots/guide/phone-alerts.png" width="560" loading="lazy" alt="Phone alerts set up with ntfy">
+
+<img src="assets/screenshots/create-theme.png" width="400" loading="lazy" alt="Theme editor with accent and background colours">
+
+<img src="assets/screenshots/guide/automatic-backup.png" width="560" loading="lazy" alt="Automatic weekly backup settings">
+
+</details>
+
+The [card and settings reference](docs/card-reference.md) lists every card and Settings page.
 
 ## Vehicle compatibility
 
@@ -110,6 +177,7 @@ Read the [privacy policy](PRIVACY.md), [security overview](docs/security/overvie
 | If you want to | Read |
 | --- | --- |
 | Install the app and connect a car | [Installation and account setup](docs/install.md) |
+| See what each feature does, with screenshots | [Feature guide](docs/features.md) |
 | Set up notifications, shortcuts, themes and backups | [Using Hisingen](docs/using-hisingen.md) |
 | Pair a charger or plan around electricity prices | [Home charging](docs/home-charging.md) |
 | Resolve a sign-in problem or a stale reading | [Help and known limitations](docs/help.md) |
