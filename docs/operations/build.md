@@ -81,8 +81,8 @@ language tables, and the extension's own `Metadata.appintents`. See
 [widgets-and-controls.md](../development/widgets-and-controls.md) for what the extension
 does and does not ship.
 
-Signing is two steps on purpose: the `.appex` signs first with
-`Resources/HisingenWidget.entitlements`, then the app signs with
+The bundle is signed in two steps. The `.appex` is signed first with
+`Resources/HisingenWidget.entitlements`, then the app with
 `Resources/Hisingen.entitlements`, both without `--deep`, because `codesign --deep` applies
 every signing option to all nested content and would stamp the app's entitlements over the
 extension's. Sparkle arrives ad-hoc signed, so a Developer ID build re-signs each of its

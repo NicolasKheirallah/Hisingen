@@ -1,8 +1,10 @@
-# Polestar Data Portal
+# Polestar Developer Portal
 
-Hisingen supports the owner-authorized, read-only EU Data Act M2M API in addition to
-the consumer vehicle-cloud integration. Data access depends on permission for the selected
-vehicle. Remote commands use the separate consumer connection. [Polestar Data Notice](https://www.polestar.com/global/legal/data-compliance/data-notice/)
+Polestar's documented, read-only API gives owners access to their vehicle data under the EU Data
+Act. The owner creates a client in the portal and grants it permission for each vehicle. Hisingen
+can use this connection for reading. Remote commands and software status use the
+[consumer connection](polestar.md). See the
+[Polestar Data Notice](https://www.polestar.com/global/legal/data-compliance/data-notice/).
 
 ## Data used by Hisingen
 
@@ -39,7 +41,5 @@ path alone for an hour.
 - After a failed cleaning cycle (`lastCycleValid: false`) the air quality figures are zero because
   nothing was measured.
 
-Charge location presence comes from matching permitted vehicle location to the saved
-charge locations. The app uses the consumer connection for software update status and
-for supported remote actions. See [Polestar consumer integration](polestar.md) and
-[authentication](authentication.md).
+Hisingen decides whether the car is at a saved charge location by comparing the car's position
+with the saved ones.

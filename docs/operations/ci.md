@@ -129,8 +129,8 @@ kept in `build.log` even when the build fails before tests start, and the log ma
 discover and run stages with elapsed seconds.
 
 `security.yml` runs Swift CodeQL on main pushes, on its weekly schedule, and by manual
-dispatch. Pull requests no longer run this advisory macOS job because it competed
-with required CI for the same scarce runners. Its fixture build uses the same pinned Xcode
+dispatch. Pull requests do not run this advisory job, because it would compete
+with required CI for macOS runners. Its fixture build uses the same pinned Xcode
 and enforces an automated TRAP-file extraction floor so silent extractor drops fail fast.
 CodeQL is advisory
 to publication unless its result is explicitly added to the repository policy;
@@ -144,7 +144,7 @@ the release. Dependabot tracks pinned Actions and Swift dependencies and waits s
 before proposing it; security updates skip that wait. A bump that moves a pinned version breaks
 `check-third-party-notices.py` by design: run it with `--fix` on the branch, then confirm the
 package's license and notice texts did not change. The package
-now includes Sparkle and gRPC/NIO dependencies; see Package.resolved and the
+includes Sparkle and gRPC/NIO dependencies; see Package.resolved and the
 third-party notices for the resolved set.
 
 Source hygiene checks selected committed changes as well as local edits. Its

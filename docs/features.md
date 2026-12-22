@@ -268,7 +268,7 @@ Schedules, places and triggers can run a saved routine instead of one command. C
 
 <img src="../assets/screenshots/guide/automations.png" width="560" loading="lazy" alt="Automation settings with a weekday climate schedule, a departure trigger and battery and cable triggers">
 
-[Automation rules](remote-controls.md)
+[Automation rules](automation.md)
 
 ## History
 
@@ -409,7 +409,7 @@ The desktop widget shows charge, range, charging and the next departure for a ca
 | `hisingen://` links | Open views or send commands from other tools, always with a confirmation |
 | `hisingen cli` | List cars and send commands from a terminal |
 
-[Shortcuts and links](using-hisingen.md) · [Command line](remote-controls.md#command-line)
+[Shortcuts and links](automation.md) · [Command line](remote-controls.md#command-line)
 
 ### Permissions
 

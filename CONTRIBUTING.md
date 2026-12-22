@@ -1,10 +1,10 @@
 # Contributing to Hisingen
 
-Thank you for wanting to help! Bug reports, pull requests and, especially, real-world vehicle testing are all welcome.
+Thank you for helping. Bug reports, pull requests and results from testing on your own car are all welcome.
 
 ## Ways to contribute
 
-* **Test with your vehicle.** Different cars, model years, regions and software versions don't always behave the same way. Testing on vehicles that aren't already well covered is one of the most useful contributions there is. Use the [vehicle compatibility template](https://github.com/NicolasKheirallah/Hisingen/issues/new?template=vehicle_compatibility.md).
+* **Test with your vehicle.** Different cars, model years, regions and software versions don't always behave the same way. Results from cars that are not already well covered are especially useful. Use the [vehicle compatibility template](https://github.com/NicolasKheirallah/Hisingen/issues/new?template=vehicle_compatibility.md).
 * **Report bugs** with the [bug report template](https://github.com/NicolasKheirallah/Hisingen/issues/new?template=bug_report.md).
 * **Propose features** with the [feature request template](https://github.com/NicolasKheirallah/Hisingen/issues/new?template=feature_request.md).
 * **Improve code or documentation** through pull requests.
@@ -25,7 +25,7 @@ make ci       # run the same validation CI performs
 make app      # build releases/Hisingen.app
 ```
 
-`make hooks` installs the tracked pre-commit gate in `Scripts/hooks/`. It runs the checks the staged files can affect — a string used through `L10n` with no key in the English table, an unkeyed user-facing literal, localization key parity, and Markdown links — so a problem shows up at commit time instead of in review or CI. It costs about two seconds. Bypass one commit with `HISINGEN_SKIP_HOOKS=1 git commit …` when the commit intentionally leaves a check red.
+`make hooks` installs the tracked pre-commit gate in `Scripts/hooks/`. It runs the checks that the staged files can affect: a string used through `L10n` with no key in the English table, an unkeyed user-facing literal, localization key parity, and Markdown links. It takes about two seconds. Bypass one commit with `HISINGEN_SKIP_HOOKS=1 git commit …` when the commit intentionally leaves a check red.
 
 Normal CI and the deterministic test suite never need access to a real Polestar or Volvo account. Without `.env.secrets`, build-time credential injection emits empty placeholders and the project compiles cleanly; live integration testing is kept separate and opt-in.
 
@@ -41,7 +41,7 @@ Before submitting a change:
 4. Add or update tests where practical.
 5. Keep vehicle behaviour tied to what the individual car supports (capability-aware, no model-wide guesses).
 6. Don't commit real credentials, access tokens, secrets or full VINs.
-7. Keep detailed implementation documentation under `/docs` rather than growing the root README indefinitely.
+7. Keep detailed implementation documentation under `/docs` and keep the root README short.
 8. Run `Scripts/check-docs-links.py` if you changed documentation links, and `Scripts/check-localization.py` if you touched user-facing strings.
 
 ## Code style notes

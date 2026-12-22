@@ -6,7 +6,7 @@ Because the application handles manufacturer authentication, vehicle telemetry, 
 
 **Please report security vulnerabilities privately. Do not open a public GitHub issue for a vulnerability that could expose credentials, personal data, vehicle information, or remote-control functionality.**
 
-## Reporting a Vulnerability
+## Reporting a vulnerability
 
 Use [GitHub Security Advisories](https://github.com/NicolasKheirallah/Hisingen/security/advisories/new) to report vulnerabilities privately.
 
@@ -41,9 +41,9 @@ Do **not** include real:
 
 Use clearly fake or sanitized values instead.
 
-If reproducing the issue genuinely requires sensitive information, describe that requirement in the private advisory first rather than attaching the secret.
+If reproducing the issue requires sensitive information, describe that requirement in the private advisory first rather than attaching the secret.
 
-## Security Model
+## Security model
 
 Hisingen is a local macOS application.
 
@@ -51,11 +51,11 @@ Vehicle data is requested directly from Polestar or Volvo by the application run
 
 Hisingen does not operate a backend through which vehicle traffic, credentials, telemetry, or remote commands are relayed.
 
-Security reports that show Hisingen unintentionally breaking this boundary are considered particularly important.
+Reports that show Hisingen breaking this boundary have priority.
 
-Sensitive authentication material retained by the application is stored using the macOS Keychain. Other application state and limited vehicle information may be persisted locally where required for normal operation.
+Sensitive authentication material retained by the application is stored using the macOS Keychain. Vehicle history and other application state are stored locally in a SQLite database and macOS preferences. See [data retention](docs/data-retention.md).
 
-## In Scope
+## In scope
 
 ### Authentication and credentials
 
@@ -133,8 +133,9 @@ This includes Hisingen's use of:
 * Volvo Cars services;
 * Apple geocoding services;
 * Open-Meteo;
-* GitHub Releases; and
-* the static GitHub Pages redirect used during Volvo authentication.
+* GitHub Releases;
+* the static GitHub Pages redirect used during Volvo authentication; and
+* the home charger, Home Assistant, electricity, house-meter and phone alert services a user connects.
 
 A report is especially relevant if Hisingen sends credentials, VINs, precise location information, vehicle telemetry, or other sensitive information to a service that does not need it.
 
@@ -193,7 +194,7 @@ and the workflows under:
 
 `.github/workflows/`
 
-## Vendor Vulnerabilities
+## Vendor vulnerabilities
 
 A vulnerability that exists entirely within Polestar, Volvo Cars, Apple, GitHub, Open-Meteo, or another third-party service should normally be reported directly to that provider.
 
@@ -208,7 +209,7 @@ However, please report it to Hisingen as well if the Hisingen implementation:
 
 Finding an undocumented manufacturer endpoint is not by itself a Hisingen security vulnerability.
 
-## Out of Scope
+## Out of scope
 
 The following are generally outside the scope of this policy:
 
@@ -224,7 +225,7 @@ Physical access is **not automatically out of scope**.
 
 For example, a vulnerability that allows an attacker with limited local access to extract protected credentials, bypass macOS authentication, or perform a protected remote command may still be relevant.
 
-## Responsible Testing
+## Responsible testing
 
 Security research must be performed only against systems, accounts, Macs, and vehicles that you own or are explicitly authorized to test.
 
@@ -240,7 +241,7 @@ Please avoid:
 
 If testing could cause a physical vehicle action, use the least disruptive method available.
 
-## Supported Versions
+## Supported versions
 
 Security fixes are provided for the **latest published Hisingen release**.
 
@@ -248,7 +249,7 @@ Before reporting an issue found in an older version, please verify that it is st
 
 Reports concerning the current development branch are also welcome when the affected code has not yet been released.
 
-## Credential Exposure and Rotation
+## Credential exposure and rotation
 
 Secrets used to build or operate Hisingen must never be committed to the repository, included in release artifacts, written to build logs, or included in diagnostic archives.
 
@@ -273,7 +274,7 @@ No fixed response or remediation deadline is promised because Hisingen is an ind
 
 Where appropriate, confirmed vulnerabilities may be documented through a GitHub Security Advisory and associated with a fixed release.
 
-## Security Updates
+## Security updates
 
 Security fixes may be released as part of normal Hisingen releases or as dedicated security releases where the issue warrants it.
 
