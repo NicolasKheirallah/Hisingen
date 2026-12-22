@@ -17,11 +17,17 @@ struct PullToRefreshOverlay: View {
         min(1, max(0, pullDistance / threshold))
     }
 
+    /// Three quarters of a turn, wound up as the pull approaches the threshold.
+    private var windUp: Angle {
+        guard !reduceMotion else { return .zero }
+        return Angle(degrees: -270 * Double(1 - progress))
+    }
+
     var body: some View {
         HStack(spacing: 5) {
             Image(systemName: "arrow.clockwise")
                 .hisType(.caption, weight: .semibold)
-                .rotationEffect(.degrees(reduceMotion ? 0 : -270 * (1 - progress)))
+                .rotationEffect(windUp)
             Text(progress >= 1 ? L10n.text("Release to refresh") : L10n.text("Pull to refresh"))
                 .hisType(.caption, weight: .medium)
         }
