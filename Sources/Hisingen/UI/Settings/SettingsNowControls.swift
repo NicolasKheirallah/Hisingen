@@ -136,7 +136,7 @@ struct SettingsNowControls: View {
                         .foregroundStyle(HisingenTheme.ink)
                         .accessibilityHidden(true)
                     Spacer()
-                    Image(systemName: nowControlSymbol(control))
+                    HisSymbol(nowControlSymbol(control))
                         .hisSymbolSize(13)
                         .foregroundStyle(selected ? HisingenTheme.ink : HisingenTheme.inkMuted)
                         .accessibilityHidden(true)

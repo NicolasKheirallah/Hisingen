@@ -271,7 +271,7 @@ struct DualEnergyGauge: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 3) {
-                    Image(systemName: isCharging ? "bolt" : "battery.100percent")
+                    HisSymbol(isCharging ? "bolt" : "battery.100percent")
                         .hisType(.micro)
                         .foregroundStyle(batteryColor)
                     Text(L10n.text("Battery"))
@@ -298,7 +298,7 @@ struct DualEnergyGauge: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 3) {
-                    Image(systemName: "fuelpump")
+                    HisSymbol("fuelpump")
                         .hisType(.micro)
                         .foregroundStyle(fuelColor)
                     Text(L10n.text("Fuel"))

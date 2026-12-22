@@ -22,7 +22,7 @@ struct ReminderActionRow: View {
                     inFlight = false
                 }
             } label: {
-                Label(L10n.text(title), systemImage: "reminder")
+                Label(L10n.text(title), systemImage: "checklist")
                     .hisType(.caption, weight: .medium)
             }
             .buttonStyle(.hisSecondary)

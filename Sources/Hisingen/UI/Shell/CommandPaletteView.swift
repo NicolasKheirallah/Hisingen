@@ -70,7 +70,7 @@ struct CommandPaletteView: View {
                                     onSelect(item)
                                 } label: {
                                     HStack(spacing: 8) {
-                                        Image(systemName: item.symbol)
+                                        HisSymbol(item.symbol)
                                             .frame(width: 16)
                                             .foregroundStyle(index == selectedIndex ? HisingenTheme.accent : HisingenTheme.inkMuted)
                                             .accessibilityHidden(true)

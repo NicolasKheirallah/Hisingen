@@ -45,7 +45,7 @@ struct HeaderIcon: View {
     let symbol: String
 
     var body: some View {
-        Image(systemName: symbol)
+        HisSymbol(symbol)
             .hisSymbolSize(14)
             .foregroundStyle(HisingenTheme.ink)
             .frame(width: 28, height: 32)

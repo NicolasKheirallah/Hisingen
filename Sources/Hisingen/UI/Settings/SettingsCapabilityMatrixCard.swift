@@ -160,7 +160,7 @@ struct SettingsCapabilityMatrixCard: View {
 
     private func degradedNotice(symbol: String, text: String) -> some View {
         HStack(alignment: .top, spacing: 6) {
-            Image(systemName: symbol)
+            HisSymbol(symbol)
                 .hisType(.caption)
                 .foregroundStyle(HisingenTheme.semanticWarning)
             Text(text)

@@ -62,7 +62,7 @@ struct CardHeader: View {
                     .accessibilityHidden(true)
             } else if isSemantic || isPulsing {
                 // Polestar headings are words alone; a symbol stays only when it carries state.
-                Image(systemName: symbol)
+                HisSymbol(symbol)
                     .foregroundStyle(isSemantic || isPulsing ? color : HisingenTheme.inkMuted)
                     .hisType(.body)
                     // A quiet breath, not a throb: a ~6 % swell on a slow cycle.

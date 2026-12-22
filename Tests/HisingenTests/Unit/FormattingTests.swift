@@ -373,17 +373,10 @@ struct FormattingTests {
     }
 
     @Test
-    func testTypedChargingStateAndIcons() {
+    func testTypedChargingState() {
         #expect(ChargingState(apiValue: "CHARGING_STATUS_V2_SMART_CHARGING") == .smartCharging)
         #expect(ChargingState(apiValue: "CHARGING_STATUS_CHARGING").isActivelyCharging)
         #expect(!(ChargingState(apiValue: "CHARGING_STATUS_IDLE").isActivelyCharging))
-        #expect(Format.icon(for: vehicle(state: .charging, connection: .connected)) == "bolt.car.fill")
-        #expect(Format.icon(for: vehicle(state: .idle, connection: .connected)) == "bolt.car")
-        #expect(Format.icon(for: vehicle(state: .idle, connection: .disconnected)) == "car")
-        #expect(Format.icon(
-            for: vehicle(state: .charging, connection: .connected), includeConnection: false
-        ) == "car")
-        #expect(Format.icon(for: nil) == "car")
     }
 
     @Test

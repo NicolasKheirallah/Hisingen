@@ -12,7 +12,7 @@ struct Pill: View {
     var body: some View {
         HStack(spacing: 4) {
             if let symbol {
-                Image(systemName: symbol)
+                HisSymbol(symbol)
                     .hisType(.micro, weight: .semibold)
                     .accessibilityHidden(true)
             }

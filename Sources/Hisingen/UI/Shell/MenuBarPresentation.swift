@@ -139,12 +139,9 @@ extension MenuBarIconState {
 // MARK: - Which artwork is shown
 
 /// The concrete menu-bar artwork matching `MenuBarIconState`. The state machine
-/// decides *priority*; this picks the bundled PNG that draws it.
-///
-/// Artwork lives in `Sources/Hisingen/Resources/menubar-hisingen-*.png` – white
-/// car-front glyphs with colored accents on transparency, downscaled from the
-/// `icons/` originals. They are rendered as template images (alpha mask), so
-/// macOS adapts them to light/dark menu bars automatically.
+/// decides *priority*; this names the drawing, and `MenuBarGlyph+Drawing.swift`
+/// holds it. Glyphs are template images (alpha mask), so macOS adapts them to
+/// light and dark menu bars.
 enum MenuBarGlyph: String, CaseIterable, Sendable {
     case normal
     case pluggedIn = "plugged-in"
@@ -153,8 +150,6 @@ enum MenuBarGlyph: String, CaseIterable, Sendable {
     case climateActive = "climate-active"
     case warning
     case offline
-
-    var resourceName: String { "menubar-hisingen-\(rawValue)" }
 
     /// The artwork for a set of signals, mirroring `MenuBarIconState.resolve`'s
     /// priority (warning → charging → completion → climate → connected → normal).
@@ -194,72 +189,46 @@ enum MenuBarGlyph: String, CaseIterable, Sendable {
     }
 }
 
-/// Loads and caches the bundled menu-bar glyphs. Images are cached per
-/// (glyph, tint) so the same `NSImage` instance is handed out across telemetry
-/// renders – `MenuBarIconAnimator` fingerprints image identity to decide when
-/// its pulse frames need rebuilding, so stable instances mean zero rebuilds.
+/// Draws and caches the menu-bar images. They are cached per (glyph, level, tint)
+/// so the same `NSImage` instance is handed out across telemetry renders –
+/// `MenuBarIconAnimator` fingerprints image identity to decide when its pulse
+/// frames need rebuilding, so stable instances mean zero rebuilds.
 @MainActor
 final class MenuBarGlyphImageProvider {
     static let shared = MenuBarGlyphImageProvider()
 
-    /// Menu-bar point size for the artwork; pixel reps stay at 128 px so retina
-    /// screens downsample rather than upscale.
-    private static let pointSize: CGFloat = 18
-
     private var cache: [String: NSImage] = [:]
 
     /// Template image for a glyph (adapts to light/dark menu bars), or a
-    /// solid-color composite when `tint` is provided (then `isTemplate = false`,
-    /// matching the legacy SF-Symbol tint behavior).
-    func image(for glyph: MenuBarGlyph, tint: NSColor? = nil) -> NSImage? {
-        let key = "\(glyph.rawValue)|\(tint?.description ?? "template")"
+    /// solid-color drawing when `tint` is provided (then `isTemplate = false`).
+    ///
+    /// - Parameter level: battery or fuel percentage for the charge line. Rounded to the half
+    ///   point one Retina pixel covers, so a new reading only makes a new image when the drawing
+    ///   would differ.
+    func image(for glyph: MenuBarGlyph, level: Double?, tint: NSColor? = nil) -> NSImage {
+        let steps = Double(MenuBarGlyph.chargeLine.width) * 2
+        let step = glyph == .offline ? nil : level.map { (min(max($0, 0), 100) / 100 * steps).rounded() }
+        let key = "\(glyph.rawValue)|\(step.map { String(Int($0)) } ?? "none")|\(tint?.description ?? "template")"
         if let cached = cache[key] { return cached }
 
-        guard let image = loadedImage(for: glyph) else { return nil }
-        image.size = NSSize(width: Self.pointSize, height: Self.pointSize)
-        image.accessibilityDescription = L10n.text("Hisingen")
-        if let tint {
-            let tinted = Self.tinted(image, with: tint)
-            tinted.accessibilityDescription = image.accessibilityDescription
-            cache[key] = tinted
-            return tinted
+        let outline = glyph.outline
+        let filled = glyph.filledLine(level: step.map { $0 / steps * 100 })
+        let ink = tint ?? .black
+        // The handler runs at the display's own scale, so the drawing stays sharp on every screen.
+        let image = NSImage(size: MenuBarGlyph.canvas, flipped: true) { _ in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            ink.withAlphaComponent(MenuBarGlyph.trackAlpha).setFill()
+            context.fill(MenuBarGlyph.chargeLine)
+            ink.setFill()
+            context.fill(filled)
+            context.addPath(outline)
+            context.fillPath()
+            return true
         }
-        image.isTemplate = true
+        image.accessibilityDescription = L10n.text("Hisingen")
+        image.isTemplate = tint == nil
         cache[key] = image
         return image
-    }
-
-    private func loadedImage(for glyph: MenuBarGlyph) -> NSImage? {
-        let name = glyph.resourceName
-        // Bundled .app: resources sit both at the bundle root and inside the
-        // nested SwiftPM resource bundle the Makefile copies.
-        if let nested = Bundle.main.path(forResource: "Hisingen_Hisingen", ofType: "bundle"),
-           let url = Bundle(path: nested)?.url(forResource: name, withExtension: "png") {
-            return NSImage(contentsOf: url)
-        }
-        if let url = Bundle.main.url(forResource: name, withExtension: "png") {
-            return NSImage(contentsOf: url)
-        }
-        // Unbundled `swift run`: fall back to the working copy.
-        for path in [
-            "Sources/Hisingen/Resources/\(name).png",
-            "icons/hisingen-\(glyph.rawValue).png"
-        ] where FileManager.default.fileExists(atPath: path) {
-            return NSImage(contentsOfFile: path)
-        }
-        return nil
-    }
-
-    /// Replaces the glyph's color with a flat tint, keeping its alpha shape.
-    private static func tinted(_ image: NSImage, with color: NSColor) -> NSImage {
-        let size = image.size
-        let result = NSImage(size: size)
-        result.lockFocus()
-        image.draw(in: NSRect(origin: .zero, size: size))
-        color.set()
-        NSRect(origin: .zero, size: size).fill(using: .sourceAtop)
-        result.unlockFocus()
-        return result
     }
 }
 

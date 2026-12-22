@@ -96,7 +96,7 @@ struct AccessControlsCard: View {
             symbol = "questionmark.circle"
             color = HisingenTheme.inkMuted
         }
-        return Label(text, systemImage: symbol)
+        return Label(text, hisSymbol: symbol)
             .hisType(.body)
             .foregroundStyle(color)
             .fixedSize(horizontal: false, vertical: true)

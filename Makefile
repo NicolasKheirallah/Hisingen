@@ -128,6 +128,7 @@ app: $(if $(SKIP_BUILD),,build)
 	cp Resources/Info.plist $(APP)/Contents/Info.plist
 	sh Scripts/configure-updater.sh $(APP)/Contents/Info.plist
 	cp Resources/Hisingen.icns $(APP)/Contents/Resources/Hisingen.icns
+	sh Scripts/compile-app-icon.sh $(APP)/Contents
 	cp Resources/Hisingen.sdef $(APP)/Contents/Resources/Hisingen.sdef
 	cp LICENSE THIRD_PARTY_NOTICES.md $(APP)/Contents/Resources/
 	@case "$(IDENTITY)" in *"Developer ID"*) test -f "$(SPARKLE_LICENSE)" || { echo "error: Sparkle LICENSE not found for a Developer ID build" >&2; exit 1; } ;; esac

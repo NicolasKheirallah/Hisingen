@@ -92,7 +92,7 @@ struct ExceptionsCard: View {
         // (underscores softened) rather than dropped, so a fault never renders as a healthy cabin.
         if features.contains(.climateStatus), let errors = state.climateStatus?.errors, !errors.isEmpty {
             let joined = errors.map { $0.replacingOccurrences(of: "_", with: " ").capitalized }.joined(separator: ", ")
-            rows.append(KVRow(L10n.text("Climate System"), joined, symbol: "fan.badge.angled.exclamationmark", warning: true))
+            rows.append(KVRow(L10n.text("Climate System"), joined, symbol: "exclamationmark.triangle.fill", warning: true))
         }
         if features.contains(.climateStatus), let warnings = state.climateStatus?.climateWarnings {
             let names = warnings.compactMap(VehicleClimateStatus.climateWarningName)

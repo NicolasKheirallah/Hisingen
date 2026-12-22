@@ -25,7 +25,7 @@ struct HisingenEmptyState<Actions: View>: View {
 
     var body: some View {
         ContentUnavailableView {
-            Label(title, systemImage: symbol)
+            Label(title, hisSymbol: symbol)
         } description: {
             if let message {
                 Text(message)

@@ -168,7 +168,7 @@ private struct ChargeRail: View {
                         )
                         .clipShape(RoundedRectangle(cornerRadius: 0))
                     }
-                Image(systemName: "bolt")
+                HisSymbol("bolt")
                     .hisType(.micro)
                     .foregroundStyle(HisingenTheme.accent)
             }

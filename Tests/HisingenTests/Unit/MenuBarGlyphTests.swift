@@ -1,12 +1,11 @@
-import Foundation
+import AppKit
 import Testing
 @testable import Hisingen
 @testable import HisingenDomain
 @testable import HisingenSupport
 
-/// Which bundled Hisingen artwork the menu bar shows for a set of signals –
-/// the drawable half of `MenuBarIconState`'s priority machine. The PNGs
-/// themselves are judged on screen; this covers the logic that picks them.
+/// Which drawing the menu bar shows for a set of signals – the drawable half of
+/// `MenuBarIconState`'s priority machine – and what each drawing must hold to.
 @Suite
 struct MenuBarGlyphTests {
 
@@ -83,11 +82,34 @@ struct MenuBarGlyphTests {
     }
 
     @Test
-    func everyGlyphHasADistinctResourceAndAnSFFallback() {
-        let resources = Set(MenuBarGlyph.allCases.map(\.resourceName))
-        #expect(resources.count == MenuBarGlyph.allCases.count)
+    func everyStateHasItsOwnDrawingInsideTheCanvas() {
+        var drawings: [CGPath] = []
         for glyph in MenuBarGlyph.allCases {
-            #expect(!(Format.symbolFallback(for: glyph).isEmpty), "\(glyph) SF fallback")
+            let outline = glyph.outline
+            #expect(!outline.isEmpty, "\(glyph)")
+            #expect(CGRect(origin: .zero, size: MenuBarGlyph.canvas).contains(outline.boundingBoxOfPath), "\(glyph)")
+            #expect(!drawings.contains(outline), "\(glyph) repeats another state")
+            drawings.append(outline)
         }
+    }
+
+    @Test
+    func theChargeLineFillsWithTheLevelAndStaysEmptyWhenTheLevelIsUnknown() {
+        let full = MenuBarGlyph.chargeLine
+        #expect(MenuBarGlyph.normal.filledLine(level: 50).width == full.width / 2)
+        #expect(MenuBarGlyph.charging.filledLine(level: 140) == full)
+        #expect(MenuBarGlyph.normal.filledLine(level: nil).isEmpty)
+        #expect(MenuBarGlyph.offline.filledLine(level: 80).isEmpty)
+    }
+
+    @MainActor
+    @Test
+    func aReadingThatDrawsTheSameLineReusesTheImage() {
+        let provider = MenuBarGlyphImageProvider()
+        let image = provider.image(for: .charging, level: 60)
+        #expect(provider.image(for: .charging, level: 60.4) === image)
+        #expect(provider.image(for: .charging, level: 65) !== image)
+        #expect(image.isTemplate)
+        #expect(!provider.image(for: .charging, level: 60, tint: .systemGreen).isTemplate)
     }
 }

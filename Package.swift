@@ -72,6 +72,12 @@ let package = Package(
             name: "HisingenIntents",
             path: "Sources/HisingenIntents"
         ),
+        // The icon family: Core Graphics outlines the app and the widget both fill, so a lock is the
+        // same lock on every surface. Imports nothing from the app.
+        .target(
+            name: "HisingenGlyphs",
+            path: "Sources/HisingenGlyphs"
+        ),
         // Layer 0: stateless helpers (localization, formatting, units, CSV/XLSX, PKCE, VIN).
         // Imports nothing from the app.
         .target(
@@ -95,6 +101,7 @@ let package = Package(
         .executableTarget(
             name: "Hisingen",
             dependencies: [
+                "HisingenGlyphs",
                 "HisingenIntents",
                 "HisingenDomain",
                 "HisingenSupport",
@@ -109,6 +116,7 @@ let package = Package(
             name: "HisingenTests",
             dependencies: [
                 "Hisingen",
+                "HisingenGlyphs",
                 "HisingenDomain",
                 "HisingenSupport",
                 // The widget and the app register the same intent types, so the suites that
@@ -140,7 +148,7 @@ let package = Package(
             // Scripts/generate-widget-appintents-metadata.sh. The Edit-sheet car picker also uses
             // a `WidgetConfigurationIntent`, which resolves inside this extension process and so
             // needs no metadata of its own.
-            dependencies: ["HisingenIntents"],
+            dependencies: ["HisingenGlyphs", "HisingenIntents"],
             path: "Sources/HisingenWidget"
         ),
         .testTarget(

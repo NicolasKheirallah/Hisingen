@@ -52,12 +52,12 @@ struct ChargeTargetProjection: View {
                         Text(L10n.format("+%@ range", Format.distance(km: range, unit: distanceUnit)))
                             .hisType(.micro, weight: .medium)
                     } icon: {
-                        Image(systemName: "gauge.with.needle")
+                        HisSymbol("gauge.with.needle")
                             .hisType(.micro)
                     }
                 }
                 if projection.capacityIsDerived {
-                    Image(systemName: "circle.questionmark")
+                    Image(systemName: "questionmark.circle")
                         .hisType(.nano)
                         .foregroundStyle(.tertiary)
                         .accessibilityLabel(L10n.text("Capacity derived from the car's available-energy reading"))
