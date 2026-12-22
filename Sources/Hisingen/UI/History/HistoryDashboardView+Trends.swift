@@ -603,7 +603,7 @@ extension HistoryDashboardView {
                     ForEach(visibleCommands) { record in
                         let outcome = auditOutcome(record.status)
                         HStack(alignment: .top, spacing: 6) {
-                            Image(systemName: outcome.symbol)
+                            HisSymbol(outcome.symbol)
                                 .foregroundStyle(outcome.color)
                                 .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 2) {

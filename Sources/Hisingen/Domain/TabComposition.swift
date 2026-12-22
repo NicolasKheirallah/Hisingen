@@ -25,7 +25,7 @@ enum BuiltInTab: String, CaseIterable, Codable, Hashable, Sendable, Identifiable
         switch self {
         case .vehicle: return "bolt.car"
         case .controls: return "calendar.day.timeline.left"
-        case .history: return "chart.xyaxis.line"
+        case .history: return "chart.bar"
         case .info: return "car.side"
         case .settings: return "gearshape"
         }
@@ -113,11 +113,11 @@ struct CustomTab: Identifiable, Hashable, Codable, Sendable {
     /// Glyphs a reader can pick for their tab. All are symbols the app already draws with, so
     /// a custom tab cannot introduce an icon that is missing on an older macOS.
     static let symbolChoices: [String] = [
-        "square.grid.2x2", "bolt.car", "car.side", "bolt.fill", "batteryblock",
-        "thermometer.medium", "location.fill", "chart.xyaxis.line", "chart.pie.fill",
-        "powerplug.fill", "lock.fill", "fan", "wind", "road.lanes", "gauge.with.needle",
-        "wrench.and.screwdriver", "shield.lefthalf.filled", "star.fill",
-        "leaf.fill", "speedometer", "calendar", "clock", "mappin.and.ellipse"
+        "square.grid.2x2", "bolt.car", "car.side", "bolt", "batteryblock",
+        "thermometer.medium", "location", "chart.xyaxis.line", "chart.pie",
+        "powerplug", "lock", "fan", "wind", "road.lanes", "gauge.with.needle",
+        "wrench.and.screwdriver", "shield.lefthalf.filled", "star",
+        "leaf", "speedometer", "calendar", "clock", "mappin.and.ellipse"
     ]
 }
 

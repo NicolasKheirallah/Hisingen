@@ -1,4 +1,5 @@
 import AppKit
+import HisingenGlyphs
 @testable import HisingenDomain
 @testable import HisingenSupport
 
@@ -270,8 +271,7 @@ extension StatusItemController {
                     action: #selector(contextToggleTailgate),
                     target: target
                 )
-                tailgateItem.image = NSImage(systemSymbolName: tailgateIsOpen ? "car.side" : "car.side.rear.open",
-                                            accessibilityDescription: nil)
+                tailgateItem.image = (tailgateIsOpen ? HisGlyph.tailgate : .tailgateOpen).menuImage()
             }
 
             // Trunk unlock if supported

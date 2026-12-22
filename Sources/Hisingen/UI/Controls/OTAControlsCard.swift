@@ -222,10 +222,9 @@ struct OTAControlsCard: View {
 
     private func otaStatusRow(symbol: String, tint: Color, text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: symbol)
+            HisSymbol(symbol)
                 .hisType(.body)
                 .foregroundStyle(tint)
-                .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
                 .accessibilityHidden(true)
             Text(text)
                 .hisType(.body)
@@ -243,7 +242,7 @@ struct OTAControlsCard: View {
         prominent: Bool
     ) -> some View {
         let label = HStack(spacing: 5) {
-            Image(systemName: symbol)
+            HisSymbol(symbol)
             Text(title)
             gate.sendingOverlay(command)
         }

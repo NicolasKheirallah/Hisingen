@@ -73,7 +73,7 @@ struct SettingsChargingFeesCard: View {
 
     private func ruleRow(_ rule: ChargingOverstayRule) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: rule.scope == .charger ? "powerplug" : "mappin.and.ellipse")
+            HisSymbol(rule.scope == .charger ? "powerplug" : "mappin.and.ellipse")
                 .hisType(.body)
                 .foregroundStyle(.secondary)
                 .frame(width: 16)

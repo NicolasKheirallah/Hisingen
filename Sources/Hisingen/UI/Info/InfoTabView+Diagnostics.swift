@@ -390,7 +390,7 @@ extension InfoTabView {
             rows.append(KVRow(L10n.text("Network"), network, symbol: "dot.radiowaves.up.forward"))
         }
         if let bars = connectivity?.signalBars, (0...4).contains(bars) {
-            rows.append(KVRow(L10n.text("Signal"), "\(bars)/4", symbol: "signalbars"))
+            rows.append(KVRow(L10n.text("Signal"), "\(bars)/4", symbol: "antenna.radiowaves.left.and.right"))
         }
         if let strength = connectivity?.signalStrength,
            !strength.isEmpty, strength != L10n.text("Unknown") {

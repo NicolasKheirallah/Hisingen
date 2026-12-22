@@ -40,7 +40,7 @@ enum PanelSize: String, CaseIterable, Codable, Sendable {
         switch self {
         case .compact: return "arrow.down.right.and.arrow.up.left"
         case .standard: return "rectangle"
-        case .large: return "rectangle.portrait.arrow.up.and.down"
+        case .large: return "rectangle.portrait"
         case .wide: return "rectangle.landscape.rotate"
         case .grand: return "arrow.up.left.and.arrow.down.right"
         }
@@ -246,12 +246,12 @@ enum CarRenderAngle: Int, CaseIterable, Codable, Sendable {
 
     var symbol: String {
         switch self {
-        case .frontThreeQuarter: return "car.side.front.open.fill"
-        case .frontDirect: return "car.front.waves.up.fill"
-        case .sideProfile: return "car.side.fill"
-        case .rearThreeQuarter: return "car.side.rear.open.fill"
-        case .rearProfile: return "car.rear.and.tire.marks"
-        case .overhead: return "car.top.door.front.left.open.fill"
+        case .frontThreeQuarter: return "his.viewFrontQuarter"
+        case .frontDirect: return "his.viewFront"
+        case .sideProfile: return "his.viewSide"
+        case .rearThreeQuarter: return "his.viewRearQuarter"
+        case .rearProfile: return "his.viewRear"
+        case .overhead: return "his.viewTop"
         }
     }
 }

@@ -18,7 +18,7 @@ struct ChargeLocationEditorSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Image(systemName: "mappin.and.ellipse")
+                HisSymbol("mappin.and.ellipse")
                     .foregroundStyle(HisingenTheme.accent)
                 Text(L10n.text("Save Charge Location"))
                     .hisType(.subhead, weight: .bold)

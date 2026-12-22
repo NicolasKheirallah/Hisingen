@@ -271,7 +271,7 @@ struct ChargingControlsCard: View {
     /// Saying so keeps a queued number from reading as one the car already has.
     private func pendingSyncLine(_ queuedValue: String) -> some View {
         HStack(spacing: 4) {
-            Image(systemName: "clock.badge.clock")
+            Image(systemName: "hourglass")
                 .hisType(.micro)
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
@@ -402,7 +402,7 @@ struct ChargingControlsCard: View {
                     gate.send(.startChargingOverride)
                 } label: {
                     HStack(spacing: 4) {
-                        Image(systemName: "bolt")
+                        HisSymbol("bolt")
                         Text(L10n.text("Charge Now")).hisType(.label, weight: .medium)
                         gate.sendingOverlay(.startChargingOverride)
                     }
@@ -482,7 +482,7 @@ struct ChargingControlsCard: View {
                     Label {
                         Text(chargeLocationPresenceText(presence))
                     } icon: {
-                        Image(systemName: "mappin.and.ellipse")
+                        HisSymbol("mappin.and.ellipse")
                     }
                     .hisType(.caption, weight: .medium)
                     .foregroundStyle(.secondary)

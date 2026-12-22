@@ -22,7 +22,7 @@ struct VehicleCommandButton: View {
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 } icon: {
-                    Image(systemName: symbol)
+                    HisSymbol(symbol)
                         .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
                 }
                 .hisType(.body, weight: isPrimary ? .semibold : .regular)

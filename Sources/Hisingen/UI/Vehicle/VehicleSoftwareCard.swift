@@ -75,7 +75,7 @@ struct VehicleSoftwareCard: View {
                 if updateInstallable {
                     Divider().opacity(HisingenTheme.dividerOpacity)
                     HStack {
-                        Image(systemName: "arrow.down.circle").foregroundStyle(HisingenTheme.accent)
+                        HisSymbol("arrow.down.circle").foregroundStyle(HisingenTheme.accent)
                         Text(L10n.format("Version %@ is ready to install in Controls.", software.latestAvailableVersion ?? software.version ?? "–"))
                             .hisType(.caption, weight: .medium).foregroundStyle(HisingenTheme.ink)
                     }

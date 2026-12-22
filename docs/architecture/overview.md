@@ -1,6 +1,6 @@
 # Architecture overview
 
-Hisingen is one macOS process. Its SwiftPM targets are layered: `HisingenSupport`, `HisingenDomain`, `HisingenIntents`, the app executable and the widget extension. There is no backend, daemon or XPC service.
+Hisingen is one macOS process. Its SwiftPM targets are layered: `HisingenSupport`, `HisingenDomain`, `HisingenGlyphs`, `HisingenIntents`, the app executable and the widget extension. There is no backend, daemon or XPC service.
 
 ```mermaid
 flowchart TB

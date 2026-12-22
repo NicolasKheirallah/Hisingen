@@ -19,13 +19,13 @@ extension HisingenContentView {
             let hint = index < 9 ? "⌘\(index + 1)" : nil
             switch tab {
             case .builtIn(.vehicle):
-                items.append(CommandPaletteItem(id: "tab:now", title: L10n.text("Go to Now"), symbol: "gauge.with.dots.needle.67percent", category: .navigation, shortcutHint: hint, keywords: ["now", "overview", "battery", "home"]))
+                items.append(CommandPaletteItem(id: "tab:now", title: L10n.text("Go to Now"), symbol: BuiltInTab.vehicle.symbol, category: .navigation, shortcutHint: hint, keywords: ["now", "overview", "battery", "home"]))
             case .builtIn(.controls):
-                items.append(CommandPaletteItem(id: "tab:plan", title: L10n.text("Go to Plan"), symbol: "slider.horizontal.3", category: .navigation, shortcutHint: hint, keywords: ["plan", "controls", "climate", "schedule", "charging"]))
+                items.append(CommandPaletteItem(id: "tab:plan", title: L10n.text("Go to Plan"), symbol: BuiltInTab.controls.symbol, category: .navigation, shortcutHint: hint, keywords: ["plan", "controls", "climate", "schedule", "charging"]))
             case .builtIn(.history):
-                items.append(CommandPaletteItem(id: "tab:log", title: L10n.text("Go to Log"), symbol: "chart.xyaxis.line", category: .navigation, shortcutHint: hint, keywords: ["log", "history", "trips", "sessions", "export"]))
+                items.append(CommandPaletteItem(id: "tab:log", title: L10n.text("Go to Log"), symbol: BuiltInTab.history.symbol, category: .navigation, shortcutHint: hint, keywords: ["log", "history", "trips", "sessions", "export"]))
             case .builtIn(.info):
-                items.append(CommandPaletteItem(id: "tab:car", title: L10n.text("Go to Car"), symbol: "car", category: .navigation, shortcutHint: hint, keywords: ["car", "info", "specs", "tyres", "diagnostics"]))
+                items.append(CommandPaletteItem(id: "tab:car", title: L10n.text("Go to Car"), symbol: BuiltInTab.info.symbol, category: .navigation, shortcutHint: hint, keywords: ["car", "info", "specs", "tyres", "diagnostics"]))
             case .builtIn(.settings):
                 break
             case .custom(let id):
@@ -86,7 +86,7 @@ extension HisingenContentView {
                 items.append(CommandPaletteItem(id: "cmd:honk", title: L10n.text("Honk and Flash Vehicle"), symbol: "horn", category: .command, keywords: ["honk", "flash", "locate", "lights"]))
             }
             if allows(.remotePreCleaning, .preCleaning) {
-                items.append(CommandPaletteItem(id: "cmd:preclean", title: L10n.text("Start Cabin Pre-Cleaning"), symbol: "wind", category: .command, keywords: ["clean", "air", "purify"]))
+                items.append(CommandPaletteItem(id: "cmd:preclean", title: L10n.text("Start Cabin Pre-Cleaning"), symbol: "aqi.medium", category: .command, keywords: ["clean", "air", "purify"]))
             }
         }
         return items

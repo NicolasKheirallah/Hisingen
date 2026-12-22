@@ -471,7 +471,7 @@ struct TabCardStack: View {
                     .fixedSize(horizontal: false, vertical: true)
                 ForEach(tabOwned, id: \.self) { item in
                     HStack(spacing: 6) {
-                        Image(systemName: TabItemCatalog.symbol(item)).hisType(.micro).foregroundStyle(.tertiary)
+                        HisSymbol(TabItemCatalog.symbol(item)).hisType(.micro).foregroundStyle(.tertiary)
                         Text(TabItemCatalog.title(item)).hisType(.micro).foregroundStyle(.secondary)
                         if let source = TabItemCatalog.item(item)?.sourceTab {
                             Text(source.title).hisType(.nano).foregroundStyle(.secondary)

@@ -206,7 +206,7 @@ struct ChargingCurveView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Label(curveMode == .power ? L10n.text("Power Curve") : L10n.text("Charging Curve"), systemImage: curveMode == .power ? "waveform.path.ecg" : "chart.xyaxis.line")
+                    Label(curveMode == .power ? L10n.text("Power Curve") : L10n.text("Charging Curve"), hisSymbol: curveMode == .power ? "waveform.path.ecg" : "chart.xyaxis.line")
                         .hisType(.label, weight: .medium)
                         .foregroundStyle(.secondary)
                     if isLive {

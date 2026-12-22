@@ -225,7 +225,7 @@ struct SettingsDatabaseCard: View {
     @ViewBuilder
     private var retentionRow: some View {
         HStack(spacing: 8) {
-            Image(systemName: "calendar.badge.clock")
+            HisSymbol("calendar.badge.clock")
                 .hisType(.body)
                 .foregroundStyle(.secondary)
                 .frame(width: 16)
