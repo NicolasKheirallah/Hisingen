@@ -1,1 +1,0 @@
-- **Windows windows stay where you put them.** Placement is saved and restored on screen, closing the panel no longer brings the main window back, and changing Appearance stays in Settings.

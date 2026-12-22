@@ -1,1 +1,0 @@
-- **History reads no longer queue behind writes.** The remaining standalone SELECTs (sample thinning and cap checks, wallbox sync cursors, and the custom-theme list) now run on the WAL read handle instead of the writer connection, so a history scan cannot block a charging-sample write and vice versa.

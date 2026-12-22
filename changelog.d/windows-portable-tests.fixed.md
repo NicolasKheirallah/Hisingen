@@ -1,1 +1,0 @@
-- **Windows PDF tests can use macOS fonts.** Tests that require Windows Data Protection run only on Windows.

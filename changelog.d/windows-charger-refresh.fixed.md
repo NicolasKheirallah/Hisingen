@@ -1,1 +1,0 @@
-- **One missing Home Assistant entity no longer stops a charger refresh on Windows.** Hisingen reads the remaining entities and drops the missing one's old value. Live updates also work for Home Assistant users without administrator rights.

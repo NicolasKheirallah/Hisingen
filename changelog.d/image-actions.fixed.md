@@ -1,1 +1,0 @@
-- **Vehicle image actions report failures.** Copy and full-size previews show errors, and each preview opens a separate temporary file.

@@ -1,1 +1,0 @@
-- **Windows strings match the current macOS translations again.** The generated shell resources are rebuilt from the latest string tables.

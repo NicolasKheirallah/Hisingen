@@ -1,1 +1,0 @@
-- **Unknown door readings no longer appear closed.** VoiceOver names each reported side and distinguishes ajar from open.

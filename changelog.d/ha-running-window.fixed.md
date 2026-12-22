@@ -1,1 +1,0 @@
-- **Price changes no longer interrupt a charging window.** Home Assistant remembers when the current window ends, even after a restart.

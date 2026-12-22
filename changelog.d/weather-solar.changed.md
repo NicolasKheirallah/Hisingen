@@ -1,1 +1,0 @@
-- **The charging planner reuses sunlight forecasts from vehicle weather.** When the locations match and no panel angles are needed, the planner can skip a second request to Open-Meteo.

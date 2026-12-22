@@ -183,7 +183,7 @@ jobs:
     needs: [package-arch, changes]
     if: needs.changes.outputs.package == 'true'
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       HISINGEN_BUILD_CONFIGURATION: fixture
       HISINGEN_ARCH_DIR: arch-builds

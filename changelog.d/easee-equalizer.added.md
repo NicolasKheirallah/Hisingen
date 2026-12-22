@@ -1,1 +1,0 @@
-- **Choose an Easee Equalizer in Electricity settings to see grid import and export alongside charging power.** Hisingen uses your connected Easee account and leaves load balancing to Easee.

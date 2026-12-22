@@ -1,1 +1,0 @@
-- **Windows speaks more plainly.** More macOS translations are reused, technical messages are rewritten, destructive actions ask first, and more controls are named for screen readers.

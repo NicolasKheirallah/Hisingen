@@ -1,1 +1,0 @@
-- **The macOS CI jobs pass their architecture check again.** The setup step used a variable name that GitHub reserves, so every build leg compared the wrong value and stopped.

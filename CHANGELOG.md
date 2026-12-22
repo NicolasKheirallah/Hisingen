@@ -3,7 +3,7 @@
 All notable changes to Hisingen are documented in this file. The project follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [3.1.3] - 2026-12-11
+## [3.1.3] - 2026-12-22
 
 ### Added
 
@@ -444,6 +444,82 @@ All notable changes to Hisingen are documented in this file. The project follows
 
 - **Check vehicle timers before saving.** Plan warns when a new charging timer could interrupt the paired home charger’s next 24 hours.
 
+- **Inactive accounts have a Remove button.** Settings, Accounts can now delete a saved sign-in without
+  switching to it first. Hisingen also asks the provider to end that session where it supports it.
+  Vehicle history stays.
+
+- **History can be backed up every week.** Choose a folder under Settings, Backup. Hisingen keeps the
+  last four copies and one a month for a year.
+
+- **Choose how the Log draws your charge levels.** Settings, Appearance, Panel now has a Charge
+  level chart choice: daily range bars, a battery timeline, one bar per charge, or charging habits.
+  Automatic uses daily bars for periods up to 45 days and habits for longer ones. Pointing at a
+  charge shows its time and levels. These replace the slanted lines, whose markers collided when
+  two charges were close together.
+
+- **Charts that say what they show.** The charging curve, charging by location, tyre pressure, battery
+  health, the electricity price and Tibber's house energy open in a new design that leads with a
+  sentence, such as the cheapest four hours or the tyre that is losing air, and highlights only that.
+  The sentence is left out when there are too few readings to support it. The earlier drawings are in
+  each chart's menu.
+
+- **Choose how each chart is drawn.** Charts in the Log, the electricity price chart and the signal
+  chart have a menu with one or two other views, such as a weekday by hour grid, one chart per tyre,
+  power by charge level, and distance against last month. Each chart remembers its choice, and
+  settings exports include them. Six charts open in a new view: driving patterns, consumption against
+  temperature, charging by month, battery level, battery health and tyre pressure. The earlier drawing
+  is in the same menu.
+
+- **Automations can react to battery level, the cable and the electricity price.** Schedules, places
+  and these triggers can also run a saved routine, as long as no step needs your approval.
+
+- **Release builds can use the data protection keychain.** Set `PROVISIONING_PROFILE` locally or the
+  `MACOS_PROVISIONING_PROFILE` secret in the release workflow. Existing items move on first use.
+  Without a profile the app keeps using the login keychain, and a diagnostic export says so.
+
+- **The Charging Planner can finish before you leave.** Set a Ready By time, a minimum charge to
+  reach at any price, and allow up to three separate cheap windows. Automatic charging also follows
+  the household cap now.
+
+- **Edit or delete NexBlue timers and set Zaptec installation current.** NexBlue checks the schedule before saving and verifies the result. Zaptec owners can confirm a shared current limit for all chargers at a manually managed installation.
+
+- **Choose an Easee Equalizer in Electricity settings to see grid import and export alongside charging power.** Hisingen uses your connected Easee account and leaves load balancing to Easee.
+
+- **Easee chargers can keep nightly charging hours themselves.** Set them under Controls, Charger
+  Schedule. The hours are stored on the charger, so the Mac can sleep.
+
+- **Direct Easee chargers receive live power and status updates over SignalR.** Polling continues when the stream drops.
+
+- **Shortcuts has five home charging actions.** Get the electricity price, the cheapest window or the
+  charger's status, and start or pause the charger.
+
+- **Automatic charging with ENTSO-E.** Confirm auto-start for your selected bidding zone in Plan Automations. Hisingen reuses published prices and completed Perific hours across launches.
+
+- **A feature guide with screenshots.** `docs/features.md` explains every feature in the macOS app,
+  where to find it and what it needs. The README shows screenshots under each feature group.
+
+- **The Home Assistant component can be installed with HACS.** Add this repository as a custom
+  repository. The component moved to `custom_components/` in the repository root.
+
+- **Polestar Journey Log files can be imported.** Imported trips replace the parts of detected trips
+  they cover, so no distance counts twice.
+
+- **The Log tab can make a mileage log.** Add trips Hisingen missed, write places and a reason on
+  each trip, set a rate and export a CSV with the amount per business trip.
+
+- **Yearly totals that outlast detailed history.** Log compares distance, charging energy and cost by calendar year. Monthly totals stay after samples and sessions age out, and are included in the JSON backup and removed when you erase the vehicle. Battery-health readings are now kept for ten years. History already deleted by an earlier version cannot be recovered.
+
+- **Alerts can also go to your phone.** Send them through ntfy or your own Home Assistant. It is off
+  until you choose one.
+
+- **The Home Assistant component can charge from spare solar power.** It moves the charger's current
+  with what the house exports, through Easee's temporary limit or a number entity. Start it with the
+  `start_solar_charging` action.
+
+- **Text Size makes everything in Hisingen easier to read.** Choose 100, 110, 125 or 150% in Settings,
+  Appearance, Panel, or from the menu bar icon's menu. It applies to the panel, Settings and the charging
+  mini panel, and from 125% cards stack in one column. The smallest text is now 10 pt instead of 9.
+
 ### Changed
 
 - **Charger outages stay diagnosable after redaction.** NexBlue, Perific, Tibber and
@@ -554,6 +630,83 @@ All notable changes to Hisingen are documented in this file. The project follows
 - **See when you can refresh again.** Plan and the footer explain a pending refresh, a lost connection, a sign-in requirement or a provider pause.
 
 - **Read validation errors at label size.** Sign-in and settings forms keep the error symbol and spoken announcement.
+
+- **Leaner, safer provider and utility API usage.** Polestar gRPC keeps its pooled HTTP/2 connection after normal first-snapshot reads, the Data Portal caches slow charging and timer endpoints, Volvo requests stop locally after a 429 and refresh command availability after a command, Tibber prices skip the history query when today and tomorrow already cover the range, Perific history fetches only the new hours, Home Assistant polling relaxes while the WebSocket is live, ENTSO-E and Electricity Maps cache longer, Open-Meteo weather is shared per location, Easee reports current and voltage by input terminal, and Windows fixes the Polestar odometer path and battery capacity scale.
+
+- **The vehicle domain no longer imports the Network framework, and the Polestar capability reader is split by family.** Host parsing moved to Support so the Domain layer's dependency
+  rule holds literally, and the 1,620-line gRPC capabilities file is now validators and
+  transport fetchers, charging and climate fetchers, and parsers in three files.
+
+- **Widget, design and CI documentation now describe the shipped surface.** The widget and
+  Control Center docs list the large widget family, thirteen controls and interactive buttons
+  the build ships, DESIGN.md reconciles the panel surface story and its documented exceptions,
+  and the remote-controls guide states the confirmation policy for each surface.
+
+- **The baseline schema DDL now sits in one named literal.** `createTables()` was mostly a 264-line SQL string burying the migration orchestration below it; the literal moved to `baselineSchema` unchanged, with the fresh-versus-migrated parity tests still pinning it against the migration blocks.
+
+- **Session completion now takes one value instead of twenty parameters.** `completeChargingSession` bound its UPDATE from a 20-argument list that mirrored the table column for column; the values now travel in a `ChargingSessionCompletion` struct with the same defaults and the same column order, so a misordered argument can no longer bind to the wrong column silently.
+
+- **CI no longer depends on hosted Intel runners, and release versions cannot drift apart.** The x86_64 build, test and packaging legs now cross-build on arm64 runners after the Intel
+  retirement, branch protection defaults to the ci-required aggregate, the appcast seed matches
+  the published feed, and a portable check fails when the prepared changelog and bundle versions
+  disagree.
+
+- **The quick-controls menu is built in one testable place.** Its Volvo and Polestar entries were constructed inline in the presenter with no test coverage, so a dropped or reordered row would ship silently; construction now lives in `quickControlsMenu(for:isVolvo:preferences:target:)`, pinned by characterization tests for both brands and for a Polestar without OTA or air-quality data.
+
+- **Dependencies are on their latest patch releases.** swift-nio 2.105.3, swift-collections 1.7.7 and setup-node 7.2.0 in CI.
+
+- **The documentation is rewritten and checked against the code.** The user guides, policies,
+  architecture, API, development and operations pages are shorter and no longer describe removed
+  behaviour. Automation and the manual home charging checks have pages of their own.
+
+- **The Ellevio preset has no peak-power fee.** Ellevio removed it, so the preset now uses the
+  fixed fee for your fuse size and the transfer fee. A saved preset moves over and keeps a fixed fee you typed.
+
+- **Home energy refreshes use fewer requests.** Tibber fetches the energy card in one request and reconnects after sleep or a silent stream. Home Assistant filters updates to paired entities. Easee renews sessions with refresh tokens, NexBlue loads charger names in batches, and Electricity Maps pauses requests after a rejected key or a rate limit.
+
+- **Charge Limit and Current Limit have minus and plus buttons.** Tap to the value you want in either
+  direction and Hisingen sends it once, about a second after the last press. The old card could only go
+  up, sent every press, and jumped back to 40% after the maximum.
+
+- **Log and Car are shorter and their headers line up.** Reference sections fold to one row that names
+  what is inside, search and one menu replace the row of icons, and filters that do not fit move under
+  More instead of being cut off.
+
+- **Old data comes with a Refresh button.** Now, Log and Car offer it beside the age of the reading, and
+  Now says once that the controls need fresh data instead of repeating it on every card.
+
+- **Preference dictionary reads go through one helper.** Twenty-seven typed `dictionary(forKey:) as?` casts across the preferences extensions now call `PreferencesStore.map(_:)`, so the cast contract lives in one place; the remaining untyped `[String: Any]` reads (page sizes, service dates) keep their shape.
+
+- **Keychain presence bits are maintained from one account table.** Each single-value Polestar account and its defaults presence bit were paired by hand-written literals at eighteen sites, so a copy-paste slip could mirror one account's writes into another's bit and hide a live session; the pairing now lives in one `PresenceAccount` table behind presence-aware save, read and delete.
+
+- **Settings, Electricity shows what a kWh costs you now and what it is made of.** Market or Tibber
+  price, markup, tax, VAT and grid fee add up to one total. The grid fee is entered once, under Grid
+  Tariff: chargers no longer ask for it. A fee already saved with a charger keeps working until you
+  choose Use Grid Tariff instead.
+
+- **The README now covers installation, compatibility, privacy and support in one short page.** It
+  states which vehicle interfaces are official, where each kind of data goes and what the Windows
+  app still lacks. The screenshot tables for every card and Settings page moved to
+  `docs/card-reference.md`.
+
+- **Security and retention documents match the app.** They now describe the pinned dependencies, how remote commands are confirmed, and which history the weekly pass deletes and when.
+
+- **Account, setup and Tabs & Cards are easier to follow.** The sign-in form opens only when an account
+  needs it. First-run setup is one list of three choices that each say what they allow. Tabs & Cards
+  has drag handles and larger buttons, with moving and renaming in one menu, and the card that was
+  called Attention is now Reading Problems.
+
+- **History reads no longer queue behind writes.** The remaining standalone SELECTs (sample thinning and cap checks, wallbox sync cursors, and the custom-theme list) now run on the WAL read handle instead of the writer connection, so a history scan cannot block a charging-sample write and vice versa.
+
+- **More complete vehicle readings.** Polestar keeps separate trip and charging energy figures, shows conditioning details and reuses cached readings without spending request quota. Volvo shares simultaneous command and energy capability checks and reports unavailable fuel, tyre, brake and lighting readings.
+
+- **The privacy and security documents now say which outside services are on by default.** Vehicle
+  Weather, Vehicle Location and update checks start enabled, and the documents called them opt-in.
+  They now name the setting that stops each one and note that Open-Meteo gets rounded coordinates.
+
+- **The charging planner reuses sunlight forecasts from vehicle weather.** When the locations match and no panel angles are needed, the planner can skip a second request to Open-Meteo.
+
+- **Windows limits provider requests.** On Windows, charger refreshes fetch only paired Home Assistant entities, charger sign-ins honor Retry-After, and Volvo and Polestar refresh up to four optional readings at once. Volvo skips fuel requests for known battery-electric cars and reuses other fuel readings for five minutes.
 
 ### Fixed
 
@@ -1182,6 +1335,240 @@ All notable changes to Hisingen are documented in this file. The project follows
 
 - **Keep the saved solar array size when an edit is invalid.** Return or leaving the field saves the completed value, including fractional sizes. Clearing the field turns off panel estimates.
 
+- **Signing out or switching accounts could affect the wrong account.** Signing out with a second
+  account of the same brand could remove or block the account that remained, signing in to a second
+  brand could overwrite the first one's record, and removing an inactive account changed the active
+  one. A switch now stops and keeps the current account when the Keychain refuses a change.
+
+- **Vehicle artwork can reload immediately after an erase.** A previous request can no longer discard the new image.
+
+- **Audit remediation across macOS, Windows, Home Assistant, and CI.** Fixed Windows headless CLI Windows Hello bypass, forced confirmation on Windows `hisingen://` command deep links, non-Swedish Tibber SEK spot backfill, `GridTariff` `capacityPeak` persistence on decode, lifetime cost-per-mile conversion, `HomeAssistantSocket.stateChanges()` timeout and cancellation, Home Assistant planner deadline cap and $O(N \log N)$ window search, active-plan flash-wear fingerprinting, `DiagnosticLogExporter` `Authorization: Basic` and `lastDisconnectReason` redaction, WAL-read single-pass JSON backup with session/tag/metric fields, Command Palette accessibility and capability gating, Large widget fallback notice, CLI `unknownOutcome` exit-code parity, and CI/documentation hygiene.
+
+- **Command history now reports missing audit records.** Confirmation and timeout handlers log failed updates without exposing vehicle details.
+
+- **.NET builds release the build lane when they finish.** MSBuild and compiler servers no longer stay behind holding its lock. `Scripts/test.sh` also removes the preference files its own run created, which had been accumulating in `~/Library/Preferences`.
+
+- **Charging imports could stop with no warning.** When NexBlue, Easee or Zaptec refuses the saved
+  login, Hisingen now sends a notification asking you to sign in again and records it in the log.
+
+- **Switching chargers keeps each plan with its charger.** A delayed cancellation can no longer end the newly selected plan.
+
+- **Plan previews leave the active charger alone.** Home Assistant keeps its existing mapping and listeners during a preview or a rejected submission.
+
+- **Large retry intervals no longer crash charger logging.** Hisingen omits the interval when it cannot represent the number of seconds.
+
+- **The current selector follows the charger’s supported increments.** Hisingen hides the control when the charger accepts no whole-amp setting between 6 and 32 A.
+
+- **Labels no longer overlap in the Log's charts.** Units sit clear of the top axis value, and
+  23:00 in Driving Patterns is no longer cut off. In the charging curve, the target and averages
+  are named above each chart instead of on top of the lines, the voltage values are readable, and
+  the price line stops at the edge of the chart when the car stayed plugged in after charging.
+  Plugged In shares the row with the other figures when it fits. A trip of 20 km or more averaging
+  under 10 km/h shows no average speed, because its duration includes time parked.
+
+- **Monthly charts name each month once.** A chart with two or three months repeated their names.
+
+- **The macOS CI jobs pass their architecture check again.** The setup step used a variable name that GitHub reserves, so every build leg compared the wrong value and stopped.
+
+- **Releases wait for the check that CI actually reports.** The release proof and the CI contract checks now expect the cross-built Intel leg, and the Polestar decode check reads the split gRPC sources.
+
+- **The advisory CodeQL workflow finishes again.** The instrumented Swift build now overran
+  its 60-minute step timeout after the December merges; the build step has 75 minutes and
+  the job 120.
+
+- **Consumption Trend draws its average separately.** The readings and the 5-point average were joined
+  into one line, which ran back across the whole chart.
+
+- **Keychain failures no longer lose or hide a login.** A mistyped Easee or Zaptec password no longer
+  replaces a working one, a damaged data-portal item can be replaced or removed, a renewed token that
+  could not be saved is saved again, and a credential that could not be deleted is reported. The app
+  and the command line no longer overwrite each other's changes.
+
+- **The detached dashboard window stopped updating and kept running after it was closed.** It now
+  updates while the menu bar panel is closed, and closing it stops its timers and frees its views.
+  It reopens at the same place and size.
+
+- **Erasing a vehicle now also drops its decoded artwork.** The erase sequence cleared the raw image bytes but left the decoded renders resident in memory for the rest of the session, so a signed-out vehicle's pictures stayed available to the next reader until relaunch.
+
+- **Erasing all vehicles now removes local recovery copies.** Hisingen keeps your exported files and reports a failure if it cannot clear a recovery copy.
+
+- **Five changelog entries now pass the format check.** Each explanation starts on the same line as the bold summary.
+
+- **Charging plans wait for confirmation.** Home Assistant retries a missed stop at the target and marks the plan complete when the charger reports it has stopped.
+
+- **Price changes no longer interrupt a charging window.** Home Assistant remembers when the current window ends, even after a restart.
+
+- **Stale charger readings no longer trigger a stop.** Home Assistant waits for fresh status before sending the stop command at the charging target.
+
+- **A silent home charging server could block its connection attempt forever.** Home Assistant and
+  Tibber connections give up after a fixed time, but the wait for the server's first message
+  ignored that limit. The connection is now closed when the time is up, so the app can retry.
+
+- **Tibber and carbon readings return after sleep.** Hisingen restarts those polls when the Mac wakes. Home Assistant users without administrator rights get live charger updates again, charging sessions recorded before the Hisingen component was installed appear again, and a failed ENTSO-E refresh keeps the published prices that still cover the current hour.
+
+- **Vehicle image actions report failures.** Copy and full-size previews show errors, and each preview opens a separate temporary file.
+
+- **Intel tests run under Rosetta on Apple Silicon CI hosts.** SwiftPM uses an Intel process for test discovery and execution so it can load the test bundle.
+
+- **The legacy password migration now uses the injected keychain.** It previously read and wrote the static app keychain regardless of the store the preferences were built with, which bypassed the test seam and could touch the real login keychain from a scoped store.
+
+- **Lifetime charging cost compares the same dates.** The cost per kilometre or mile divided up to two years of charging by only the distance still in detailed history, which could overstate it several times over. Energy, fuel and distance now cover the same period.
+
+- **The Log reloaded on every reading while a car was charging.** Every reload ran all of its
+  queries and closed any trip you had opened. New readings now reload it at most every 30 seconds,
+  and open trips stay open.
+
+- **Log and Settings do less work while you scroll.** The Period Report stays on screen instead
+  of reloading each time its card scrolls back into view, and the check for charging sessions
+  without a price no longer runs on every pass. Settings reads car images and saved charger and
+  meter account names in the background.
+
+- **Logged trips keep the temperature they were driven in.** Consumption against temperature had no
+  data without it, because only logged trips carry their own consumption.
+
+- **Hisingen could stop responding while the database was busy.** Saving a charging baseline or a
+  command receipt waited for backups and compaction to finish. These writes now run in the
+  background. Databases over 128 MB are checked for damage after launch, so they open faster.
+
+- **Unknown door readings no longer appear closed.** VoiceOver names each reported side and distinguishes ajar from open.
+
+- **The diagram highlights the reported open door, window or flap.** Use the context menu or VoiceOver actions to select either side.
+
+- **A home charge was left unassigned whenever another car charged at the same time.** The paired car
+  now gets the session when it started within 30 minutes of the charger and every other car's start
+  is at least 30 minutes further off. Sessions already left unassigned move when they are imported again.
+
+- **Charging and history work now stops when asked, and live-stream handshakes cannot hang.** Home Assistant and Tibber connections time out when the server never answers, history loads
+  abandon stale work instead of queueing behind it, the history writer sheds derived
+  observations only at an extreme backlog, and command audit writes surface failures instead
+  of dropping them silently.
+
+- **Polestar sign-in follows relative resume paths.** The .NET client resolves paths against the sign-in server and checks the resulting address before continuing.
+
+- **An expired Polestar Developer Portal client kept retrying with no useful message.** Hisingen now
+  says the client may have expired and pauses portal reads for an hour, or until a manual refresh or
+  new credentials. A missing Account ID is named too, instead of failing with a rejected request.
+
+- **Polestar Developer Portal settings reported changes that were not there.** "Timer update queued"
+  showed with nothing queued, "Last changed" never appeared for the charge target or current limit,
+  and a failed cabin cleaning cycle read as perfect air. All three now follow what the portal sends.
+
+- **Polestar Developer Portal timers showed the wrong time.** A climate timer set for 05:30 read as
+  06:30 because the portal's `utc0` flag was applied on top of the car's own time zone offset, and
+  a timer set on the hour lost its minutes. The offset now decides, and a missing minute is zero.
+
+- **Menu tests now compare action names directly.** This avoids Swift compiler warnings when checking private menu actions.
+
+- **Dates follow your Mac's region.** English on a Swedish Mac shows 21 Dec 2026, not Dec 21, 2026.
+
+- **The request log rewrote its whole file every few seconds.** New requests are now appended to
+  `api-diagnostics.journal`, and the full file is rewritten at most about once an hour or when the
+  journal reaches 8 MB. Erasing the log removes both files.
+
+- **Incomplete backups are rejected.** Hisingen checks for missing tables and columns before replacing your vehicle history.
+
+- **A failed theme import preserves your history.** Hisingen copies themes and cached data into a temporary database before replacing the original.
+
+- **Scheduled commands show the time you picked.** Outside UTC the time under Settings, Automations
+  was shown with your time zone added, although the command ran at the right time.
+
+- **Diagnostics exports no longer carry precise coordinates, and server-named endpoints are host-checked before tokens reach them.** Volvo location payloads are redacted at capture,
+  the diagnostics archive is written with restrictive permissions, VIN path segments are
+  percent-encoded, and cleartext Home Assistant addresses on the local network now warn.
+
+- **Cheaper-charging hints return in Norway and Denmark.** A session saved in `kr` now matches the NOK or DKK prices Tibber reports for the same home.
+
+- **Settings controls now announce themselves to VoiceOver, and global shortcuts show their Accessibility state.** Five hidden-label switches and the charging-stat reorder arrows carry
+  spoken names, the stat titles localize in every language, and Settings → Hotkeys states
+  whether macOS has granted the permission global shortcuts need.
+
+- **Cancelled price updates stop processing charging sessions.** Hisingen checks for cancellation before settling prices and between writes.
+
+- **A car could show charging power after the cable was out.** Polestar ID keeps sending the last
+  charge's power, current and voltage. They are cleared once the car is unplugged or its charge has
+  ended, so they no longer reach the charging card, Shortcuts or the time-to-target estimate.
+
+- **Test runs left a preference file behind for every scratch suite.** One Mac had collected 172,000
+  of them in `~/Library/Preferences`. Test suites now live in a temporary folder that is removed when
+  the run ends.
+
+- **A failed Keychain save could sign you out at the next launch.** When a renewed sign-in token
+  could not be stored, for example on a full disk, the write was not tried again. It is now retried
+  until it succeeds, and never replaces a newer token or one removed by signing out.
+
+- **Trip history leaves consumption blank when only a long-term average is available.** The shared Mac and Windows test now covers a trip that switches distance counters.
+
+- **Trips keep their previous label when a save fails.** History shows an error so you can try the change again.
+
+- **Universal packaging.** CI now allows 60 minutes to build and validate the universal app and disk image.
+
+- **Volvo sign-in says when your market is not supported.** Volvo's API answers that way in some
+  countries, and Hisingen showed a general error before.
+
+- **Windows screens now give screen readers a name, role and focus order for the controls that had none.** Icon-only buttons, chart plot areas, status and notice banners, the Now card grid, Car page tiles and dialog fields expose automation names and help text from localized resources instead of falling back to the control type, and decorative artwork is hidden from the accessibility tree. Source-level accessibility tests fail when a new interactive control ships without an automation name.
+
+- **Settings and the Now page report a broken Windows sign-in accurately.** A Polestar account whose read sign-in has expired now asks to sign in again instead of reading "Connected" because remote commands are still authorized. A Volvo refusal (HTTP 401 or 403) says what to check in the Volvo developer portal, and a Volvo account that fails to restore no longer writes its message over a selected Polestar car.
+
+- **The Windows App test lock file targets x64 again.** Its x64 section had been renamed to ARM64, so a locked restore failed before any test ran.
+
+- **Faults in background work on Windows are now logged and shown instead of vanishing.** A shared `AsyncFaults` helper observes fire-and-forget tasks and event handlers, writes the exception to the startup log, and surfaces a readable notice when a user action such as a remote command or refresh did not finish. `docs/windows/SILENT-CATCH-AUDIT.md` lists every remaining empty catch with the reason it is safe, and the cleanup paths that swallowed real failures now log them.
+
+- **The Car page is reachable by keyboard, explains why it has no readings, and keeps its section filters stable.** The hero is a keyboard stop with an accessible name, a signed-out or failed-to-load car shows an explanatory empty state with a Try again action instead of blank sections, the Access and Service filter buttons are labelled from localized resources, and Car exports are written to a temporary file and moved into place so a cancelled or failed save leaves the old file untouched.
+
+- **The Car openings schematic keeps its proportions at any window size, applying a theme no longer leaves Settings, and single-day Log charts label their ticks by time of day.** The schematic's viewboxes now scale in both directions, so a card wider than the 260-wide canvas no longer fights the canvas aspect. Changing a preference such as Appearance restores the hosted Settings page if the theme re-apply swapped the surface, so Settings stays open on the chosen destination. The odometer, battery-health, tyre, air-quality, particulate, cabin-temperature and fuel charts now share the battery chart's axis labels: times (HH:mm) inside one day instead of the same date repeated, dates over longer spans.
+
+- **One missing Home Assistant entity no longer stops a charger refresh on Windows.** Hisingen reads the remaining entities and drops the missing one's old value. Live updates also work for Home Assistant users without administrator rights.
+
+- **Windows history editing and chart times are consistent.** Cancelling a delete returns to the editor with your changes, and chart readouts follow your 12 or 24 hour choice.
+
+- **Windows hour labels.** Windows now shows “Cheapest hours” and hour counts in 14 more languages.
+
+- **An idle Windows app no longer wakes the CPU for unchanged screens, and the compact panel opens faster.** Refresh work now skips the projection and present step when nothing a screen shows has changed, hidden tabs rebuild only when they are shown again, and cached preferences replace repeated store reads. The compact charging panel reuses its last rendered state on open and refreshes in place, so the first frame no longer waits for a full rebuild.
+
+- **The Log, Plan and Settings pages validate input, draw charts with honest scales and write files safely.** The add-session dialog rejects impossible dates, energies and costs with an inline message before saving, History charts share one axis scale and legend, and daily or monthly buckets follow local days so a daylight-saving change no longer splits or merges a day. Exports and settings backups are written atomically, the Plan routine editor rejects charge targets that are not a multiple of 10 with the same message the saved routine uses, and the Settings garage, theme and diagnostics sections report failed saves and exports instead of silently doing nothing.
+
+- **Now cards show the right state, wording and spacing.** The charging, home-charger and control cards stop showing stale or unknown readings as zero, keep their labels and detail lines in sync with the card's real state, wrap long reasons instead of clipping them, and use the planner and tariff wording from the localized resources, including the tomorrow-prices and cheapest-window notifications. The card grid keeps its order and focus when a card appears or disappears.
+
+- **The Windows Now page says an old reading and a refused command once.** The freshness line alone marks readings as last known, a control card shows "Not sent" or "Not accepted" while the message above gives the reason, and a Volvo car is no longer told about Polestar studio images in Settings.
+
+- **Polestar discovery tests use distinct vehicles again.** The Windows test fixtures now give each car a separate synthetic VIN so discovery can verify the full list.
+
+- **Windows PDF tests can use macOS fonts.** Tests that require Windows Data Protection run only on Windows.
+
+- **An idle Windows app no longer re-hashes its preferences database on every read.** The
+  validated database stamp is now leased for half a second, so the hundreds of preference
+  reads in each idle present reuse it instead of hashing the whole database and WAL every
+  time; writes made by the app itself still take effect immediately, and a change from
+  outside the app is picked up when the lease expires.
+
+- **Idle Windows refreshes no longer re-render unchanged screens, and off-screen car diagrams and gallery tiles no longer decode needlessly.** A fingerprint of everything a projection consumes (reading values, history, fleet/features/format probes and the weather, price-slot, parking, home-charger, capability and receipt enrich outputs, plus the current minute) now skips the projection and full present when nothing changed; fetch stamps do not count as content, a new vehicle report always presents, ages still advance every minute, and any fingerprint failure or over-budget graph presents exactly as before. Showing the window again invalidates the gate. The Car page's three openings-schematic artworks now draw only when their explicitly sized box is actually arranged, so the two off-spec diagrams no longer parse their outlines on load, and gallery tiles decode only when they scroll on screen (cached surfaces are reused immediately).
+
+- **Windows strings match the current macOS translations again.** The generated shell resources are rebuilt from the latest string tables.
+
+- **Windows shell resources follow the current macOS translations.** The generated `Resources.resw`
+  files now carry the translated action name, never-refreshed diagnostic and plan minimum instead
+  of their English fallbacks, and the shell resource check passes again.
+
+- **Windows shows honest readings at startup.** Cached readings or a loading state appear at once, "Last known readings" uses the car's report time, and stale provider data expires or retries.
+
+- **Windows tests restore against the bumped 11.0.1 packages again.** The test projects'
+  NuGet lock files now match the central package versions for Microsoft.Data.Sqlite and
+  Microsoft.Extensions.Http, so the Windows locked-mode restore no longer fails with NU1004.
+
+- **Windows themes now keep text readable in light, dark, custom and high-contrast modes.** Hard-coded colours in the Now, Car, Log, Plan and Settings views were replaced by theme brushes, high-contrast mode falls back to the system colours through a shared fallback table, and live-text values such as prices, power and state of charge use a brush that follows the active theme. In the custom theme editor the preview follows every change to the three colour boxes, and deleting a theme asks for confirmation first.
+
+- **The Windows tray icon and Settings keep up with changes while they are open.** The tray icon is reloaded at the right size when the display scale changes, and a diagnostics update in Settings keeps keyboard focus and the typed log filter instead of moving focus to a tab.
+
+- **Windows charts and car drawings are corrected.** Chart times use local time, the openings schematic draws the car, upright Volvos get an SUV outline, and date labels no longer repeat.
+
+- **Render-less cars now show their outline on the Now and Car hero instead of a blank canvas, the openings schematic fills its card, compact-panel card reasons wrap to two lines, and the stale-reading banner no longer sits over sign-in.** A car with no downloaded render (for example a Volvo XC40) drew nothing because only Polestar models had a fallback outline; it now draws the outline its schematic spec selects. The schematic stretches to its card width on Now and Car, blocked compact cards show their full reason on a second line instead of ellipsizing, and only the stale-reading notice is suppressed while the sign-in surface is shown.
+
+- **Windows speaks more plainly.** More macOS translations are reused, technical messages are rewritten, destructive actions ask first, and more controls are named for screen readers.
+
+- **A failed Windows weather forecast is no longer requested on every refresh.** It now waits five minutes before trying again, as the price lookup does.
+
+- **Windows windows stay where you put them.** Placement is saved and restored on screen, closing the panel no longer brings the main window back, and changing Appearance stays in Settings.
+
 ### Removed
 
 - **Preference settings that nothing read have been removed.** The Volvo session-identity and notification-convenience descriptors, the unreachable demo-vehicle persist guard, and the never-used unconfigured Home Assistant client had no consumers; removing them keeps the settings catalog honest about what a switch or key does.
@@ -1196,6 +1583,22 @@ All notable changes to Hisingen are documented in this file. The project follows
   sign-out sends a best-effort background revocation request for the read and command grants as the
   local copies are deleted, matching macOS; a failed or timed-out revocation never blocks
   sign-out, and legacy clients are unchanged because their identity system has no revocation endpoint.
+
+- **Hisingen keeps fewer passwords and secrets.** Easee and Perific now save a token instead of your
+  password, and a password saved earlier is replaced the next time it is used. Secrets read from the
+  Keychain leave memory after 15 minutes or when the Mac sleeps, an account's secrets are stored in
+  one place only, and an unused data-portal token is removed. Easee can end a session after a long
+  time without use, and then you sign in again.
+
+- **Credentials stay with the service they belong to.** A redirect to another host no longer receives
+  a request that carries a token, key or sign-in form. Connecting to Home Assistant over plain HTTP
+  asks for your consent first, diagnostic logs hide bare tokens, and turning off authentication for
+  remote commands now asks for Touch ID or your Mac password. Erasing all vehicles also asks
+  Polestar and Volvo to end the saved sessions.
+
+- **Cached house-meter readings are private to your macOS user.** The cache folder and files in `~/Library/Caches/Hisingen` no longer allow other accounts to read them, and the privacy documents describe what they hold.
+
+- **Erasing all vehicles now reports Keychain failures.** Hisingen remembers which account bundles still need deletion so you can retry after restarting. Erasing one vehicle keeps account credentials.
 
 ## [3.1.2] - 2026-12-07
 

@@ -1,1 +1,0 @@
-- **Dates follow your Mac's region.** English on a Swedish Mac shows 21 Dec 2026, not Dec 21, 2026.

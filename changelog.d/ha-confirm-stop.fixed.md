@@ -1,1 +1,0 @@
-- **Charging plans wait for confirmation.** Home Assistant retries a missed stop at the target and marks the plan complete when the charger reports it has stopped.

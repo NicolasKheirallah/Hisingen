@@ -1,1 +1,0 @@
-- **Stale charger readings no longer trigger a stop.** Home Assistant waits for fresh status before sending the stop command at the charging target.
