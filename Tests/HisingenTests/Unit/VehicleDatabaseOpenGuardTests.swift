@@ -185,6 +185,34 @@ struct VehicleDatabaseOpenGuardTests {
         #expect(database.history.recentTelemetry(for: "QUARANTINE-FRESH-VIN").isEmpty)
     }
 
+    @Test func aLargeDatabaseIsCheckedAfterOpeningAndDamageIsHandledAtTheNextLaunch() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let suite = "open-guard-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let url = directory.appendingPathComponent("hisingen.sqlite3")
+        let raw = try SQLiteDatabase(path: url.path)
+        try raw.execute(sql: "CREATE TABLE proof (id INTEGER PRIMARY KEY, payload TEXT);")
+        for _ in 0..<200 {
+            try raw.execute(sql: "INSERT INTO proof (payload) VALUES ('\(String(repeating: "x", count: 120))');")
+        }
+        raw.close()
+
+        #expect(VehicleDatabase.checksIntegrityBeforeOpening(url, limit: 100_000_000, defaults: defaults))
+        VehicleDatabase.checkIntegrityAfterOpening(url, defaults: defaults)
+        #expect(!VehicleDatabase.checksIntegrityBeforeOpening(url, limit: 1_024, defaults: defaults))
+
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.seek(toOffset: 4_096)
+        try handle.write(contentsOf: Data(repeating: 0, count: 8))
+        try handle.close()
+        VehicleDatabase.checkIntegrityAfterOpening(url, defaults: defaults)
+        #expect(VehicleDatabase.checksIntegrityBeforeOpening(url, limit: 1_024, defaults: defaults))
+        #expect(!VehicleDatabase.checksIntegrityBeforeOpening(url, limit: 1_024, defaults: defaults),
+                "one failed check asks for one check at launch")
+    }
+
     @Test func aFileThatIsNotADatabaseIsMovedAsideWithItsWalSiblings() throws {
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

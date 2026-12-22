@@ -18,6 +18,8 @@ Where Hisingen stores data on the Mac, and the code that owns it. See [Data rete
 
 **Corrupt.** On open, an existing file that fails `PRAGMA quick_check` is renamed aside to `hisingen.sqlite3.corrupt-<timestamp>` (with its `-wal`/`-shm` siblings) and a fresh database is created, so the corrupt file can still be recovered by hand. A file that cannot be opened as SQLite at all (garbage, a truncated header) takes the same path, because it is unreadable by any build; failures that may clear on their own, such as a lock or a read-only volume, leave the file untouched and keep the closed handle.
 
+A file over 128 MB is checked after launch instead, on its own connection, because the check reads the whole file and the open runs on the main thread. If that check fails, the next launch checks the file before opening it and moves it aside as above.
+
 **Newer schema.** A store whose `PRAGMA user_version` is higher than `VehicleDatabase.latestSchemaVersion` was written by a newer build and is refused before any ledger reads it: `VehicleDatabase.schemaIncompatibility` carries both versions, the handle is closed, and Settings → SQLite Storage & Data explains that the data is untouched and that updating Hisingen will read it. The file is not migrated, backed up or quarantined, so the newer build can open it again unchanged.
 
 **Migration.** Immediately before a schema migration runs (`PRAGMA user_version` is about to increase on a pre-existing database), `VehicleDatabase` writes a one-shot `VACUUM INTO` copy to `hisingen.sqlite3.pre-v<target>.bak`. It is never overwritten once present.

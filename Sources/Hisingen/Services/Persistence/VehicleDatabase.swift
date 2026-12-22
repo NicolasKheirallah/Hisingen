@@ -12,6 +12,9 @@ final class VehicleDatabase: @unchecked Sendable {
         let fleetGeneration: UInt64
         let vehicleGeneration: UInt64
     }
+    let pendingBaselines = PendingVehicleWrites<ChargingBaseline>()
+    let pendingReceipts = PendingVehicleWrites<StoredCommandReceipts>()
+    let vehicleRowWriter = DispatchQueue(label: "com.hisingen.vehicle-row-writer", qos: .utility)
     private let historyBarrier = NSRecursiveLock()
     private let historyAdmission = NSLock()
     private var fleetHistoryGeneration: UInt64 = 0
@@ -46,12 +49,24 @@ final class VehicleDatabase: @unchecked Sendable {
         return true
     }
 
-    func beginHistoryErase(scope: LocalDataEraser.Scope) -> VehicleScope? {
+    struct HistoryEraseLease {
         let vehicles: VehicleScope
+        /// A location erase keeps the baselines and receipts, so writes queued for them still land.
+        let coversQueuedRows: Bool
+    }
+
+    func beginHistoryErase(scope: LocalDataEraser.Scope) -> HistoryEraseLease? {
+        let vehicles: VehicleScope
+        var coversQueuedRows = true
         switch scope {
         case .everything(let target), .locations(let target), .session(let target), .detach(let target):
             vehicles = target
         case .samples, .compact: return nil
+        }
+        if case .locations = scope { coversQueuedRows = false }
+        if coversQueuedRows {
+            pendingBaselines.beginErase(vehicles)
+            pendingReceipts.beginErase(vehicles)
         }
         historyAdmission.lock()
         defer { historyAdmission.unlock() }
@@ -64,11 +79,16 @@ final class VehicleDatabase: @unchecked Sendable {
             vehicleEraseCounts[key, default: 0] += 1
             vehicleHistoryGenerations[key, default: 0] &+= 1
         }
-        return vehicles
+        return HistoryEraseLease(vehicles: vehicles, coversQueuedRows: coversQueuedRows)
     }
 
-    func endHistoryErase(_ vehicles: VehicleScope?) {
-        guard let vehicles else { return }
+    func endHistoryErase(_ lease: HistoryEraseLease?) {
+        guard let lease else { return }
+        let vehicles = lease.vehicles
+        if lease.coversQueuedRows {
+            pendingBaselines.endErase(vehicles)
+            pendingReceipts.endErase(vehicles)
+        }
         historyAdmission.lock()
         defer { historyAdmission.unlock() }
         switch vehicles {
@@ -221,8 +241,12 @@ final class VehicleDatabase: @unchecked Sendable {
         }
         let dbURL = appSupport.appendingPathComponent("hisingen.sqlite3")
         let filePreexisted = FileManager.default.fileExists(atPath: dbURL.path)
+        let checksNow = Self.checksIntegrityBeforeOpening(dbURL)
         let handle = Self.openQuarantiningCorruption(
-            at: dbURL, preexisting: filePreexisted, logger: logger)
+            at: dbURL, preexisting: filePreexisted, checksIntegrity: checksNow, logger: logger)
+        if !checksNow {
+            Task.detached(priority: .utility) { Self.checkIntegrityAfterOpening(dbURL) }
+        }
         Self.applyRestrictivePermissions(at: dbURL)
         return (handle, filePreexisted)
     }
@@ -247,7 +271,7 @@ final class VehicleDatabase: @unchecked Sendable {
     /// Internal so `VehicleDatabaseOpenGuardTests` can drive this exact path against a
     /// temporary file; it never runs against the real store from a test.
     static func openQuarantiningCorruption(
-        at dbURL: URL, preexisting: Bool, logger: Logger
+        at dbURL: URL, preexisting: Bool, checksIntegrity: Bool = true, logger: Logger
     ) -> SQLiteDatabase {
         var openFailure: Error?
         func openHandle() -> SQLiteDatabase? {
@@ -259,7 +283,7 @@ final class VehicleDatabase: @unchecked Sendable {
             }
         }
         if let handle = openHandle() {
-            guard preexisting, !handle.passesQuickCheck() else { return handle }
+            guard preexisting, checksIntegrity, !handle.passesQuickCheck() else { return handle }
             logger.fault("Database failed PRAGMA quick_check; quarantining \(dbURL.lastPathComponent, privacy: .public) and starting fresh")
             handle.close()
         } else {
@@ -292,6 +316,32 @@ final class VehicleDatabase: @unchecked Sendable {
             }
         }
         return openHandle() ?? .unavailable(path: dbURL.path)
+    }
+
+    /// `PRAGMA quick_check` reads the whole file, and the database opens on the main thread during
+    /// launch. Up to this size the check costs well under a tenth of a second.
+    private static let launchIntegrityCheckLimit = 128 * 1_024 * 1_024
+    private static let failedIntegrityCheckKey = "history_database_failed_integrity_check"
+
+    /// A larger file is checked after launch instead, unless the last such check found damage. Then
+    /// it is checked here, where a damaged file can still be moved aside before anything reads it.
+    static func checksIntegrityBeforeOpening(
+        _ dbURL: URL, limit: Int = launchIntegrityCheckLimit, defaults: UserDefaults = .standard
+    ) -> Bool {
+        let size = (try? FileManager.default.attributesOfItem(atPath: dbURL.path)[.size] as? Int) ?? 0
+        guard size > limit else { return true }
+        let failedBefore = defaults.bool(forKey: failedIntegrityCheckKey)
+        defaults.removeObject(forKey: failedIntegrityCheckKey)
+        return failedBefore
+    }
+
+    /// Runs on a connection of its own, so it holds neither the writer lock nor the read lock.
+    static func checkIntegrityAfterOpening(_ dbURL: URL, defaults: UserDefaults = .standard) {
+        guard let handle = try? SQLiteDatabase(path: dbURL.path) else { return }
+        defer { handle.close() }
+        guard !handle.passesQuickCheck() else { return }
+        defaults.set(true, forKey: failedIntegrityCheckKey)
+        AppLog.logger("database").fault("Database failed its integrity check; the next launch checks it before opening")
     }
 
     /// Whether an open failure says the bytes on disk are not a readable SQLite database, as
@@ -573,6 +623,9 @@ final class VehicleDatabase: @unchecked Sendable {
         reference_kpa REAL
     );
     CREATE INDEX IF NOT EXISTS idx_tyre_pressure_vin ON tyre_pressure_history(vin, position, timestamp DESC);
+    -- The Log reads every position by date. This statement runs on each launch, so existing
+    -- databases get the index without a schema version of its own.
+    CREATE INDEX IF NOT EXISTS idx_tyre_pressure_vin_time ON tyre_pressure_history(vin, timestamp DESC);
 
     -- One row per warning episode: opened when the warning first appears in a report, closed
     -- when a report that covers the warning no longer shows it. `cleared_at` NULL means open.

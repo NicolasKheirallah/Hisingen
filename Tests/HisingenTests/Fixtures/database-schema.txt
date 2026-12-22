@@ -256,6 +256,7 @@ index idx_remote_commands_vin on remote_commands_log create index idx_remote_com
 index idx_telemetry_vin on telemetry_logs create index idx_telemetry_vin on telemetry_logs(vin, timestamp desc)
 index idx_trip_tags_vin on trip_tags create index idx_trip_tags_vin on trip_tags(vin, updated_at desc)
 index idx_tyre_pressure_vin on tyre_pressure_history create index idx_tyre_pressure_vin on tyre_pressure_history(vin, position, timestamp desc)
+index idx_tyre_pressure_vin_time on tyre_pressure_history create index idx_tyre_pressure_vin_time on tyre_pressure_history(vin, timestamp desc)
 index idx_vehicle_activity_vin on vehicle_activity create index idx_vehicle_activity_vin on vehicle_activity(vin, timestamp desc)
 index idx_vehicle_images_vin on vehicle_images create index idx_vehicle_images_vin on vehicle_images(vin)
 index idx_warning_events_open on vehicle_warning_events create index idx_warning_events_open on vehicle_warning_events(vin, warning) where cleared_at is null

@@ -10,7 +10,7 @@ Polestar, Volvo Cars, Apple and the other services Hisingen contacts have their 
 |---|---|
 | macOS Keychain | Passwords, tokens and API keys. See [Keychain](security/keychain.md) |
 | SQLite: `~/Library/Application Support/Hisingen/hisingen.sqlite3`, with `-wal` and `-shm` files | Vehicle state and history |
-| `~/Library/Application Support/Hisingen/api-diagnostics.json` | Redacted log of recent requests |
+| `~/Library/Application Support/Hisingen/api-diagnostics.json` and `api-diagnostics.journal` | Redacted log of recent requests |
 | `~/Library/Caches/Hisingen/` | House-meter hours and ENTSO-E prices |
 | `UserDefaults` | Preferences and home charging configuration |
 | Memory | Addresses, provider capability results and short-lived request state |
@@ -36,7 +36,7 @@ Polestar, Volvo Cars, Apple and the other services Hisingen contacts have their 
 | Vehicle images | SQLite | 120 days, and at most 24 |
 | Swedish spot prices | SQLite | Replaced on each fetch, about two days per zone |
 | House-meter hours and ENTSO-E prices | `~/Library/Caches/Hisingen/` (`0600`) | Up to 64 days of hourly house use. macOS can remove the cache sooner |
-| Request log | `api-diagnostics.json` | 24 hours, with a limit of 10,000 rows and 8 MB per vehicle and 30,000 rows and 32 MB in total |
+| Request log | `api-diagnostics.json` and `api-diagnostics.journal` | 24 hours, with a limit of 10,000 rows and 8 MB per vehicle and 30,000 rows and 32 MB in total |
 | Credentials | Keychain | Until you sign out, disconnect, replace or erase them |
 | Preferences | `UserDefaults` | Until you change or reset them |
 | Addresses from reverse geocoding | Memory | Until Hisingen quits. Addresses looked up in the Mileage Log are stored with their trips |

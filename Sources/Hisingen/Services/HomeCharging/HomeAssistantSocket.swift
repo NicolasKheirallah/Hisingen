@@ -37,8 +37,15 @@ private final class URLSessionSocketConnection: HomeAssistantSocketConnection, @
         try await task.send(.string(text))
     }
 
+    /// `URLSessionWebSocketTask.receive()` ignores task cancellation, so without the handler a
+    /// handshake deadline waits for as long as the server stays silent.
     func receive() async throws -> String {
-        switch try await task.receive() {
+        let message = try await withTaskCancellationHandler {
+            try await task.receive()
+        } onCancel: { [task] in
+            task.cancel(with: .goingAway, reason: nil)
+        }
+        switch message {
         case .string(let text): return text
         case .data(let data): return String(decoding: data, as: UTF8.self)
         @unknown default: throw HomeAssistantError.malformedResponse

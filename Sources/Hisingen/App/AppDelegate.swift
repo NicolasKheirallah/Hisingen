@@ -426,11 +426,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
         // semaphore so records from the last few seconds survive a normal quit. Bounded
         // wait: a hung write must not delay termination.
         let flushed = DispatchSemaphore(value: 0)
+        let database = vehicleDatabase
         // `applicationWillTerminate` runs on the main actor. A child `Task {}` inherits that
         // actor, so waiting on the semaphore below would prevent its continuation from ever
         // returning to the main actor to signal it. Keep this tiny final flush detached.
         Task.detached(priority: .utility) {
             await APIDiagnosticLogStore.shared.flushPendingWrites()
+            // Receipts and baselines from the last moments can still be queued for SQLite.
+            database.waitForQueuedRowWrites()
             flushed.signal()
         }
         _ = flushed.wait(timeout: .now() + 2)

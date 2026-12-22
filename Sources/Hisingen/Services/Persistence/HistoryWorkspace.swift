@@ -136,8 +136,7 @@ final class HistoryWorkspace {
             }
             let end = (session.endedAt ?? Date()).addingTimeInterval(120)
             let chargerPower = database.history
-                .metrics(for: session.vin, metric: .chargerPower, since: session.startedAt.addingTimeInterval(-120))
-                .filter { $0.timestamp <= end }
+                .metrics(for: session.vin, metric: .chargerPower, since: session.startedAt.addingTimeInterval(-120), until: end)
             return SessionCurves(samples: samples, current: current, previous: previousCurve, chargerPower: chargerPower)
         }
     }
@@ -207,10 +206,6 @@ final class HistoryWorkspace {
     @discardableResult
     func deleteLoggedTrip(id: String, vin: String) -> Bool {
         database.history.deleteLoggedTrip(id: id, vin: vin)
-    }
-
-    func tripDetails(vin: String) -> [String: TripDetails] {
-        database.history.tripDetails(for: vin)
     }
 
     @discardableResult

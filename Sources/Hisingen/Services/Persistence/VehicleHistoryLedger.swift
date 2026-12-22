@@ -51,6 +51,7 @@ final class VehicleHistoryLedger: Sendable {
         /// Energy-used-since-charge readings in the period, oldest first.
         var energySamples: [VehicleMetricRecord] = []
         var sessionNotes: [String: String] = [:]
+        var tripDetails: [String: TripDetails] = [:]
         /// Hourly "the app was running" marks in the period, for the recording-coverage strip.
         var coverageTimestamps: [Date] = []
         var thisMonth = Comparison(distanceKm: 0, energyKwh: 0, averageConsumption: nil)
@@ -162,6 +163,7 @@ final class VehicleHistoryLedger: Sendable {
         snap.softwareVersions = metrics(for: vin, metric: .softwareVersion)
         snap.energySamples = metrics(for: vin, metric: .energySinceCharge, since: range?.lowerBound).filter { inRange($0.timestamp) }
         snap.sessionNotes = sessionNotes(for: vin)
+        snap.tripDetails = tripDetails(for: vin)
         snap.coverageTimestamps = recentConnectivity(for: vin, limit: 6_000).map(\.timestamp).filter { inRange($0) }
 
         snap.truncated = rawTrips.count >= tripLimit || rawSessions.count >= rowCap
