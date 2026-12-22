@@ -262,6 +262,13 @@ extension HistoryDashboardView {
     func batteryHealthAlternative(_ view: LogChartView, records: [BatteryHealthRecord]) -> some View {
         if view == .healthByDistance {
             healthByDistanceView(records)
+        } else if view == .healthForecast {
+            if let forecast = HistoryInsights.healthForecast(records) {
+                healthForecastView(records, forecast: forecast)
+            } else {
+                // Too few estimates, or too little distance, to say how fast capacity falls.
+                batteryHealthReadings(records)
+            }
         } else if let trend = HistoryInsights.healthTrend(records) {
             let line = [(trend.start, trend.startPct), (trend.end, trend.endPct)]
             Chart {

@@ -21,9 +21,9 @@ struct LogChartViewTests {
     }
 
     @Test func aStoredViewFromAnotherChartFallsBackToTheDefault() {
-        #expect(LogChart.tyres.view(stored: nil) == .tyrePanels)
+        #expect(LogChart.tyres.view(stored: nil) == .tyreMap)
         #expect(LogChart.tyres.view(stored: "tyreTargets") == .tyreTargets)
-        #expect(LogChart.tyres.view(stored: "calendar") == .tyrePanels)
+        #expect(LogChart.tyres.view(stored: "calendar") == .tyreMap)
         #expect(LogChart.allCases.allSatisfy { $0.views.contains($0.defaultView) && Set($0.views).count == $0.views.count })
     }
 

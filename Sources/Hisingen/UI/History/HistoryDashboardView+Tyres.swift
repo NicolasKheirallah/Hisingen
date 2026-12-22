@@ -30,13 +30,8 @@ extension HistoryDashboardView {
         return HistoryCardSurface {
             VStack(alignment: .leading, spacing: 8) {
                 HistorySectionHeading(symbol: "gauge.medium", title: L10n.text("Tyre Pressure"), color: HisingenTheme.chartInfo)
-                if let leak {
-                    Text(L10n.format("Possible slow leak: %@", leak.position.displayName))
-                        .hisType(.caption, weight: .semibold)
-                        .foregroundStyle(HisingenTheme.semanticWarning)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
                 ChartSwitcher(.tyres) {
+                    leakNotice(leak)
                     Chart {
                         ForEach(positions, id: \.self) { position in
                             ForEach(chronological.filter { $0.position == position }, id: \.id) { record in
@@ -74,7 +69,12 @@ extension HistoryDashboardView {
                         }
                     }
                 } alternative: { view in
-                    tyreAlternative(view, records: chronological, positions: positions, leaking: leak?.position)
+                    if view == .tyreMap {
+                        tyreMap(records: chronological)
+                    } else {
+                        leakNotice(leak)
+                        tyreAlternative(view, records: chronological, positions: positions, leaking: leak?.position)
+                    }
                 }
                 Text(L10n.text("A reading is kept when a tyre's pressure changes or once an hour. A possible slow leak is a pattern to check, not a diagnosis."))
                     .hisType(.micro).foregroundStyle(.secondary)
@@ -85,6 +85,16 @@ extension HistoryDashboardView {
 }
 
 extension HistoryDashboardView {
+    @ViewBuilder
+    private func leakNotice(_ leak: TyrePressureTrend.SlowLeak?) -> some View {
+        if let leak {
+            Text(L10n.format("Possible slow leak: %@", leak.position.displayName))
+                .hisType(.caption, weight: .semibold)
+                .foregroundStyle(HisingenTheme.semanticWarning)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     func tyreIsRear(_ position: TyrePosition) -> Bool {
         position == .rearLeft || position == .rearRight
     }

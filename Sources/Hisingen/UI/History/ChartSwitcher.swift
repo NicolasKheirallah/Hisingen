@@ -70,6 +70,24 @@ struct ChartViewUnavailable: View {
     }
 }
 
+/// What the chart below it shows, in words, with the figures behind it.
+struct ChartHeadline: View {
+    let title: String
+    var detail: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).hisType(.display).foregroundStyle(HisingenTheme.ink)
+                .lineLimit(2).minimumScaleFactor(0.7)
+            if let detail {
+                Text(detail).hisType(.body).monospacedDigit().foregroundStyle(HisingenTheme.inkMuted)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// A caption under a chart view.
 struct ChartViewNote: View {
     let text: String

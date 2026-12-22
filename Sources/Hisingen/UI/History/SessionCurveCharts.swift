@@ -24,6 +24,8 @@ struct SessionCurveCharts: View {
     var currencySymbol: String = ""
     let chartHeight: CGFloat
     let animationKey: String
+    /// Leaves out charge level, power and price, for a place that already shows them.
+    var detailsOnly = false
 
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
     @State private var scrub: Date?
@@ -133,9 +135,11 @@ struct SessionCurveCharts: View {
         let hit = selected.map { curve[$0] }
 
         VStack(alignment: .leading, spacing: 12) {
-            socChart(segments: socSegments, domain: domain, gaps: geometry.gapIntervals,
-                     band: band, hit: hit, showsLabels: !hasPower && !hasPrice && !hasCurrent && !hasVoltage)
-            if hasPower {
+            if !detailsOnly {
+                socChart(segments: socSegments, domain: domain, gaps: geometry.gapIntervals,
+                         band: band, hit: hit, showsLabels: !hasPower && !hasPrice && !hasCurrent && !hasVoltage)
+            }
+            if hasPower, !detailsOnly {
                 powerChart(points: powerCurve, segments: powerSegments, domain: domain, peak: peak,
                            paused: pausedBands, hit: hit, showsLabels: !hasPrice && !hasCurrent && !hasVoltage)
                 if !pausedBands.isEmpty || !chargerPower.isEmpty {
@@ -152,7 +156,7 @@ struct SessionCurveCharts: View {
                     }
                 }
             }
-            if let prices, hasPrice {
+            if let prices, hasPrice, !detailsOnly {
                 priceChart(prices, domain: domain, hit: hit, showsLabels: !hasCurrent && !hasVoltage)
             }
             if hasCurrent {
@@ -366,7 +370,7 @@ struct SessionCurveCharts: View {
                     Spacer()
                 }
             }
-            Text(priceBasisNote(series.basis))
+            Text(Self.priceBasisNote(series.basis))
                 .hisType(.micro).foregroundStyle(HisingenTheme.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -390,7 +394,7 @@ struct SessionCurveCharts: View {
         return steps
     }
 
-    private func priceBasisNote(_ basis: SessionPriceSeries.Basis) -> String {
+    static func priceBasisNote(_ basis: SessionPriceSeries.Basis) -> String {
         switch basis {
         case .tibberWithGridFee: return L10n.text("Tibber's price per 15 minutes with the grid transfer fee added.")
         case .spotWithRates: return L10n.text("Spot price with the markup, other charges and VAT from your rate settings.")
@@ -492,6 +496,10 @@ struct SessionCurveCharts: View {
     }
 
     private func callout(for point: HistoryInsights.ChargingCurvePoint) -> String {
+        Self.reading(point, prices: prices, currencySymbol: currencySymbol)
+    }
+
+    static func reading(_ point: HistoryInsights.ChargingCurvePoint, prices: SessionPriceSeries?, currencySymbol: String) -> String {
         var parts = [
             point.timestamp.formatted(Date.FormatStyle().locale(L10n.clockLocale).hour().minute()),
             Format.percent(point.soc)

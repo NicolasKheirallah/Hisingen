@@ -239,6 +239,60 @@ struct FeatureRenderTests {
         }
     }
 
+    /// The six charts that lead with a sentence, as they open for a reader who has chosen nothing.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["HISINGEN_FEATURE_RENDERS"] != nil))
+    func renderChartAnswers() async throws {
+        let path = try #require(ProcessInfo.processInfo.environment["HISINGEN_FEATURE_RENDERS"])
+        let output = URL(fileURLWithPath: path, isDirectory: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let scoped = ScopedPreferences(label: "ChartAnswers")
+        let database = VehicleDatabase.inMemory()
+        let vin = "YSMTEST"
+        let now = Date()
+        let session = try seedChartViews(database, vin: vin, now: now)
+        let hour = Date(timeIntervalSince1970: (now.timeIntervalSince1970 / 3_600).rounded(.down) * 3_600)
+        let prices = (0..<34).map { (index: Int) -> HomePricePoint in
+            let begins: Date = hour.addingTimeInterval(Double(index) * 3_600)
+            let wave: Double = 0.6 * sin(Double(index) / 3.5)
+            let price: Double = 1.1 + wave + Double(index % 3) * 0.08
+            return HomePricePoint(start: begins, end: begins.addingTimeInterval(3_600), pricePerKwh: price)
+        }
+        let midnight = Calendar.current.startOfDay(for: now)
+        let days = (1...30).reversed().map { (back: Int) -> TibberClient.TibberConsumptionPeriod in
+            let start: Date = midnight.addingTimeInterval(Double(-back) * 86_400)
+            let kwh: Double = 20 + Double((back * 7) % 6) + (back <= 7 ? 5 : 0)
+            return TibberClient.TibberConsumptionPeriod(start: start, end: start.addingTimeInterval(86_400), kwh: kwh)
+        }
+        let house = TibberEnergyModel.Content(days: days, productionDays: [], months: [], productionMonths: [], levelHours: [:], prices: prices)
+        for dark in [true, false] {
+            let suffix = dark ? "dark" : "light"
+            let items: [(String, [TabItemID])] = [("curve", [.historyChargingCurve]), ("places", [.historyChargeLocations]),
+                                                  ("tyres", [.historyTyrePressure]), ("health", [.historyBatteryHealth])]
+            for (name, tabs) in items {
+                let log = HistoryDashboardView(
+                    state: vehicle(vin: vin, battery: 72, powertrain: .bev), history: HistoryWorkspace(database: database, preferences: scoped.store),
+                    initialSection: nil, layout: TabLayout(items: tabs), initialChargingSessionID: session)
+                    .frame(width: 573).background(HisingenTheme.canvas)
+                    .defaultAppStorage(scoped.store.d)
+                    .environment(\.preferencesStore, scoped.store)
+                    .environment(\.colorScheme, dark ? .dark : .light)
+                try await write(log, named: "answer-\(name)-\(suffix)", dark: dark, window: window, output: output, settle: .seconds(3))
+            }
+            let rest = VStack(alignment: .leading, spacing: 40) {
+                PriceCurveView(points: prices.map { ElectricityPricePoint(startDate: $0.start, endDate: $0.end, sekPerKwh: $0.pricePerKwh) },
+                               plan: nil, currencySymbol: "kr", now: now)
+                HouseEnergyOverview(content: house, currency: "kr", chartHeight: 112, now: now)
+            }
+            .frame(width: 541).padding(16).background(HisingenTheme.canvas)
+            .environment(\.preferencesStore, scoped.store).environment(\.colorScheme, dark ? .dark : .light)
+            try await write(rest, named: "answer-price-\(suffix)", dark: dark, window: window, output: output, settle: .milliseconds(400))
+        }
+    }
+
     private func seedChartViews(_ database: VehicleDatabase, vin: String, now: Date) throws -> String {
         let calendar = Calendar.current
         let history = database.history

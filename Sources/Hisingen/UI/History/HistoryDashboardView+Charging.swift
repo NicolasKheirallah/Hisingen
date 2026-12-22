@@ -216,18 +216,24 @@ extension HistoryDashboardView {
                     }
                 }
                 ChartSwitcher(.chargingCurve) {
-                    SessionCurveCharts(curve: curve, targetSoc: session?.targetSoc,
-                                       averagePowerKw: session?.averagePowerKw,
-                                       showsTenToEighty: tenToEighty != nil,
-                                       chargerPower: selectedSessionChargerPower.compactMap { record in
-                                           record.value.map { (record.timestamp, $0) }
-                                       },
-                                       prices: loadedSessionPricesID == session?.id ? selectedSessionPrices : nil,
-                                       cheapestSlots: cheapest?.slots ?? [],
-                                       currencySymbol: selectedSessionPrices?.currency ?? "",
-                                       chartHeight: chartHeight, animationKey: sessionCurveKey)
+                    sessionCurves(curve, session: session, cheapest: cheapest, tenToEighty: tenToEighty != nil)
                 } alternative: { view in
-                    chargingCurveAlternative(view, curve: curve, prices: loadedSessionPricesID == session?.id ? selectedSessionPrices : nil)
+                    let prices = loadedSessionPricesID == session?.id ? selectedSessionPrices : nil
+                    if view != .sessionOverview {
+                        chargingCurveAlternative(view, curve: curve, prices: prices)
+                    } else if SessionOverviewChart.canDraw(curve) {
+                        SessionOverviewChart(curve: curve, prices: prices, currencySymbol: prices?.currency ?? "", chartHeight: chartHeight)
+                            .id(sessionCurveKey)
+                        DisclosureGroup(L10n.text("Details")) {
+                            sessionCurves(curve, session: session, cheapest: cheapest, tenToEighty: false, detailsOnly: true)
+                                .padding(.top, 6)
+                        }
+                        .disclosureGroupStyle(WholeRowDisclosureStyle())
+                        .hisType(.body, weight: .medium)
+                    } else {
+                        // Without power there is no shape to draw, so the recorded levels stand alone.
+                        sessionCurves(curve, session: session, cheapest: cheapest, tenToEighty: tenToEighty != nil)
+                    }
                 }
                 if let session, session.endedAt != nil, loadedSessionPricesID == session.id, selectedSessionPrices == nil {
                     Text(homeCharging?.tibberHome == nil
@@ -564,7 +570,7 @@ extension HistoryDashboardView {
         }
     }
 
-    private func showSessions(matching filter: ChargingSessionFilter) {
+    func showSessions(matching filter: ChargingSessionFilter) {
         sessionFilter = filter
         sessionSearchText = ""
         requestHistoryJump("charging-sessions")
@@ -785,6 +791,20 @@ extension HistoryDashboardView {
         })
     }
 
+    private func sessionCurves(_ curve: [HistoryInsights.ChargingCurvePoint], session: HistoricalChargingSession?, cheapest: CheapestOption?, tenToEighty: Bool,
+                               detailsOnly: Bool = false) -> some View {
+        SessionCurveCharts(curve: curve, targetSoc: session?.targetSoc,
+                           averagePowerKw: session?.averagePowerKw,
+                           showsTenToEighty: tenToEighty,
+                           chargerPower: selectedSessionChargerPower.compactMap { record in
+                               record.value.map { (record.timestamp, $0) }
+                           },
+                           prices: loadedSessionPricesID == session?.id ? selectedSessionPrices : nil,
+                           cheapestSlots: cheapest?.slots ?? [],
+                           currencySymbol: selectedSessionPrices?.currency ?? "",
+                           chartHeight: chartHeight, animationKey: sessionCurveKey, detailsOnly: detailsOnly)
+    }
+
     // MARK: - Location breakdown
 
     var locationBreakdownCard: AnyView {
@@ -830,15 +850,25 @@ extension HistoryDashboardView {
                             locationStat(stat, totalEnergy: totalEnergy)
                         }
                     }
+                    locationCostSummary(costRows)
                 } alternative: { view in
-                    locationAlternative(view, rows: costRows)
-                }
-                if !costRows.isEmpty {
-                    Divider().opacity(HisingenTheme.dividerOpacity)
-                    locationCostTable(Array(costRows.prefix(8)))
+                    if view == .placeTable {
+                        placeTable(costRows)
+                    } else {
+                        locationAlternative(view, rows: costRows)
+                        locationCostSummary(costRows)
+                    }
                 }
             }
         })
+    }
+
+    @ViewBuilder
+    private func locationCostSummary(_ rows: [HistoryInsights.LocationCostRow]) -> some View {
+        if !rows.isEmpty {
+            Divider().opacity(HisingenTheme.dividerOpacity)
+            locationCostTable(Array(rows.prefix(8)))
+        }
     }
 
     private func locationStat(_ stat: HistoryInsights.LocationStat, totalEnergy: Double) -> some View {

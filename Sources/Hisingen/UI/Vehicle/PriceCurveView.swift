@@ -56,6 +56,40 @@ enum PriceOutlook {
         return Set(bars.sorted { ($0.price, $0.start) < ($1.price, $1.start) }.prefix(count).map(\.start))
     }
 
+    struct Period: Equatable, Sendable {
+        var start: Date
+        var end: Date
+        var average: Double
+        var hours: Int { Int((end.timeIntervalSince(start) / 3_600).rounded()) }
+
+        func contains(_ bar: PriceHour) -> Bool { bar.start >= start && bar.end <= end }
+    }
+
+    /// The unbroken stretch of `hours` with the lowest average price. `nil` when the outlook is
+    /// shorter than twice that, or the price barely moves.
+    nonisolated static func cheapestPeriod(_ bars: [PriceHour], hours: Int = 4) -> Period? {
+        guard let first = bars.first, let low = bars.map(\.price).min(), let high = bars.map(\.price).max() else { return nil }
+        let count = Int((Double(hours) * hour / max(60, first.end.timeIntervalSince(first.start))).rounded())
+        guard count > 0, bars.count >= count * 2, high - low > max(abs(high), abs(low)) * 0.02 else { return nil }
+        var best: Period?
+        for index in 0...(bars.count - count) {
+            let run = bars[index..<(index + count)]
+            guard let start = run.first?.start, let end = run.last?.end,
+                  abs(end.timeIntervalSince(start) - Double(hours) * hour) < 1 else { continue }
+            let average = run.reduce(0) { $0 + $1.price } / Double(count)
+            if best.map({ average < $0.average - 1e-9 }) ?? true { best = Period(start: start, end: end, average: average) }
+        }
+        return best
+    }
+
+    /// "Cheapest 4 hours: 23:00 to 03:00", with the weekday in front when it starts on a later day.
+    @MainActor static func headline(for period: Period, now: Date, calendar: Calendar) -> String {
+        let time: (Date) -> String = { Format.shortTime(date: $0, timeZone: calendar.timeZone) }
+        let day = calendar.isDate(period.start, inSameDayAs: now) ? "" :
+            period.start.formatted(Date.FormatStyle(timeZone: calendar.timeZone).weekday(.abbreviated).locale(L10n.displayLocale)) + " "
+        return L10n.format("Cheapest %d hours: %@ to %@", period.hours, day + time(period.start), time(period.end))
+    }
+
     /// Hourly averages, for callers that always want one bar per hour.
     nonisolated static func hourly(_ points: [ElectricityPricePoint], after now: Date) -> [PriceHour] {
         slots(points, after: now, granularity: hour)
@@ -147,6 +181,14 @@ struct PriceCurveView: View {
             } alternative: { view in
                 if view == .planStrip {
                     strip(PriceOutlook.hourly(points, after: now))
+                } else if view == .cheapestPeriod {
+                    let period = PriceOutlook.cheapestPeriod(bars)
+                    if let period {
+                        ChartHeadline(title: PriceOutlook.headline(for: period, now: now, calendar: calendar),
+                                      detail: periodDetail(period, current: PriceOutlook.bar(at: now, in: bars)))
+                    }
+                    chart(bars: bars, domainStart: first.start, dataEnd: last.end,
+                          domainEnd: max(last.end, expectedEnd ?? last.end), low: low, high: high, period: period)
                 } else {
                     chart(bars: bars, domainStart: first.start, dataEnd: last.end,
                           domainEnd: max(last.end, expectedEnd ?? last.end), low: low, high: high,
@@ -157,7 +199,7 @@ struct PriceCurveView: View {
     }
 
     private func chart(bars: [PriceHour], domainStart: Date, dataEnd: Date, domainEnd: Date, low: Double, high: Double,
-                       cheapest: Set<Date>? = nil) -> some View {
+                       cheapest: Set<Date>? = nil, period: PriceOutlook.Period? = nil) -> some View {
         let axis = PriceOutlook.priceAxis(minimum: low, maximum: high)
         let hourCount = Int((domainEnd.timeIntervalSince(domainStart) / 3_600).rounded())
         let ticks = PriceOutlook.timeTicks(from: domainStart, to: domainEnd, hourCount: hourCount, calendar: calendar)
@@ -211,7 +253,7 @@ struct PriceCurveView: View {
                         yStart: .value("Zero", 0),
                         yEnd: .value("Price", bar.price)
                     )
-                    .foregroundStyle(barColor(for: bar, selected: selected, cheapest: cheapest))
+                    .foregroundStyle(barColor(for: bar, selected: selected, cheapest: cheapest, period: period))
                 .accessibilityLabel(Text(readout(for: bar)))
                 .accessibilityValue(Text(verbatim: ""))
                 }
@@ -265,7 +307,7 @@ struct PriceCurveView: View {
                 valueFormat: { String(format: "%.2f", locale: L10n.displayLocale, $0) }
             ))
 
-            legend(cheapest: cheapest != nil)
+            legend(cheapest: cheapest != nil, period: period)
         }
     }
 
@@ -316,8 +358,17 @@ struct PriceCurveView: View {
         }
     }
 
-    private func legend(cheapest: Bool) -> some View {
+    private func periodDetail(_ period: PriceOutlook.Period, current: PriceHour?) -> String {
+        let average = Format.currency(period.average, symbol: "\(currencySymbol)/kWh")
+        guard let current else { return L10n.format("%@ on average", average) }
+        return L10n.format("%@ on average, %@ now", average, Format.currency(current.price, symbol: "\(currencySymbol)/kWh"))
+    }
+
+    private func legend(cheapest: Bool, period: PriceOutlook.Period?) -> some View {
         HStack(spacing: 14) {
+            if let period {
+                legendItem(HisingenTheme.chartAttention, title: L10n.format("Cheapest %d hours", period.hours), width: 10, height: 8)
+            }
             if cheapest {
                 legendItem(HisingenTheme.ink, title: L10n.text("Cheapest fifth"), width: 10, height: 8)
             }
@@ -342,8 +393,9 @@ struct PriceCurveView: View {
         plan?.chargingWindows.contains { hour.start < $0.end && hour.end > $0.start } ?? false
     }
 
-    private func barColor(for hour: PriceHour, selected: PriceHour?, cheapest: Set<Date>?) -> Color {
+    private func barColor(for hour: PriceHour, selected: PriceHour?, cheapest: Set<Date>?, period: PriceOutlook.Period?) -> Color {
         if hour == selected { return HisingenTheme.ink }
+        if let period { return period.contains(hour) ? HisingenTheme.chartAttention : HisingenTheme.inkMuted.opacity(0.55) }
         // The planned hours keep their band, so the bars are free to show which are cheapest.
         if let cheapest { return cheapest.contains(hour.start) ? HisingenTheme.ink : HisingenTheme.inkMuted.opacity(0.55) }
         return inWindow(hour) ? HisingenTheme.liveSignal : HisingenTheme.inkMuted

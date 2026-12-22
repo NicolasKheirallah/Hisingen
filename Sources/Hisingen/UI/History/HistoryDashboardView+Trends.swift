@@ -327,36 +327,7 @@ extension HistoryDashboardView {
                 batteryLevelSection
                 if records.count >= 2 {
                     ChartSwitcher(.batteryHealth) {
-                        HistoryScrubChart(items: records, date: { $0.timestamp },
-                                          callout: { "\(Format.dateFormatter.string(from: $0.timestamp)) · \(Format.percent($0.stateOfHealthPct, decimals: 1))" }) {
-                            ForEach(records) { record in
-                                LineMark(
-                                    x: .value(L10n.text("Date"), record.timestamp),
-                                    y: .value(L10n.text("State of Health"), record.stateOfHealthPct)
-                                )
-                                .foregroundStyle(HisingenTheme.chartHealth)
-                                .lineStyle(StrokeStyle(lineWidth: 1.5))
-                                .interpolationMethod(.monotone)
-                                PointMark(
-                                    x: .value(L10n.text("Date"), record.timestamp),
-                                    y: .value(L10n.text("State of Health"), record.stateOfHealthPct)
-                                )
-                                .symbolSize(16)
-                                .foregroundStyle(HisingenTheme.chartHealth.opacity(0.85))
-                            }
-                        }
-                        .chartYScale(domain: sohDomain(records))
-                        .historyTimeAxis(spanning: records.map(\.timestamp))
-                        .historyYAxis("%")
-                        .frame(height: chartHeight)
-                        .accessibilityLabel(L10n.text("Battery health trend chart"))
-                        .accessibilityValue(chartAccessibilityValue(points: records.map { $0.stateOfHealthPct }))
-                        .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
-                            title: L10n.text("Battery Health Trend"),
-                            yLabel: "%",
-                            points: records.map { ($0.timestamp, $0.stateOfHealthPct) }
-                        ))
-                        .hisAnimation(Motion.progress, value: lifetimeDataKey)
+                        batteryHealthReadings(records)
                     } alternative: { view in
                         batteryHealthAlternative(view, records: records)
                     }
@@ -388,6 +359,39 @@ extension HistoryDashboardView {
                 dataConfidenceNote(for: batteryHealthRecords.map(\.timestamp))
             }
         }
+    }
+
+    func batteryHealthReadings(_ records: [BatteryHealthRecord]) -> some View {
+        HistoryScrubChart(items: records, date: { $0.timestamp },
+                          callout: { "\(Format.dateFormatter.string(from: $0.timestamp)) · \(Format.percent($0.stateOfHealthPct, decimals: 1))" }) {
+            ForEach(records) { record in
+                LineMark(
+                    x: .value(L10n.text("Date"), record.timestamp),
+                    y: .value(L10n.text("State of Health"), record.stateOfHealthPct)
+                )
+                .foregroundStyle(HisingenTheme.chartHealth)
+                .lineStyle(StrokeStyle(lineWidth: 1.5))
+                .interpolationMethod(.monotone)
+                PointMark(
+                    x: .value(L10n.text("Date"), record.timestamp),
+                    y: .value(L10n.text("State of Health"), record.stateOfHealthPct)
+                )
+                .symbolSize(16)
+                .foregroundStyle(HisingenTheme.chartHealth.opacity(0.85))
+            }
+        }
+        .chartYScale(domain: sohDomain(records))
+        .historyTimeAxis(spanning: records.map(\.timestamp))
+        .historyYAxis("%")
+        .frame(height: chartHeight)
+        .accessibilityLabel(L10n.text("Battery health trend chart"))
+        .accessibilityValue(chartAccessibilityValue(points: records.map { $0.stateOfHealthPct }))
+        .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
+            title: L10n.text("Battery Health Trend"),
+            yLabel: "%",
+            points: records.map { ($0.timestamp, $0.stateOfHealthPct) }
+        ))
+        .hisAnimation(Motion.progress, value: lifetimeDataKey)
     }
 
     func sohDomain(_ records: [BatteryHealthRecord]) -> ClosedRange<Double> {
