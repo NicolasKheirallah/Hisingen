@@ -11,6 +11,23 @@ extension InfoTabView {
             || !availableExteriorAngles.isEmpty || artwork.interior != nil
     }
 
+    /// The plate beside the photo: never under privacy redaction, and not when the title already says it.
+    static func heroPlate(_ registration: String?, beside title: String, redacted: Bool) -> String? {
+        guard !redacted, let registration, !registration.isEmpty,
+              title.range(of: registration, options: .caseInsensitive) == nil else { return nil }
+        return registration
+    }
+
+    /// The model and year the title leaves out.
+    static func heroSubtitle(modelName: String?, modelYear: String?, beside title: String) -> String? {
+        func missing(_ value: String?) -> String? {
+            guard let value, !value.isEmpty, title.range(of: value, options: .caseInsensitive) == nil else { return nil }
+            return value
+        }
+        let parts = [missing(modelName), missing(modelYear).map { L10n.format("Model Year %@", $0) }].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
     // MARK: - Hero visual
 
     var heroVisualSection: some View {
@@ -130,26 +147,10 @@ extension InfoTabView {
                     modelYear: state.identity.modelYear,
                     registrationNo: state.identity.registrationNo
                 )
-                let showRegBadge: Bool = {
-                    guard let reg = state.identity.registrationNo, !reg.isEmpty else { return false }
-                    return preferences.vehicleLabelFormat != .registration
-                        && preferences.vehicleLabelFormat != .nicknameAndRegistration
-                        && preferences.vehicleLabelFormat != .registrationAndModel
-                }()
-                let subtitleText: String? = {
-                    switch preferences.vehicleLabelFormat {
-                    case .registration, .nickname, .nicknameAndRegistration:
-                        let model = state.identity.modelName
-                        let year = state.identity.modelYear.map { L10n.format("Model Year %@", $0) }
-                        let combined = [model, year].compactMap { $0 }.joined(separator: " · ")
-                        return combined.isEmpty ? nil : combined
-                    case .modelAndYear, .modelOnly, .registrationAndModel:
-                        if let year = state.identity.modelYear {
-                            return L10n.format("Model Year %@", year)
-                        }
-                        return nil
-                    }
-                }()
+                let plate = Self.heroPlate(state.identity.registrationNo, beside: primaryTitle,
+                                           redacted: preferences.privacyRedactionEnabled)
+                let subtitleText = Self.heroSubtitle(modelName: state.identity.modelName,
+                                                     modelYear: state.identity.modelYear, beside: primaryTitle)
 
                 HStack(alignment: .center) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -178,8 +179,8 @@ extension InfoTabView {
                         }
                     }
                     Spacer()
-                    if showRegBadge, let reg = state.identity.registrationNo, !reg.isEmpty {
-                        Text(reg)
+                    if let plate {
+                        Text(plate)
                             .hisType(.body, weight: .bold, design: .monospaced)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)

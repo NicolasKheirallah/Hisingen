@@ -52,14 +52,14 @@ final class VehicleStateStore {
     private var nextSnapshotSequence: UInt64 = 0
 
     init(defaults: UserDefaults = .standard, database: VehicleDatabase,
-         preferences: PreferencesStore? = nil, imageCache: CarImageCache = .shared) {
+         preferences: PreferencesStore? = nil, imageCache: CarImageCache = .shared, receipts: ReceiptStore? = nil) {
         self.defaults = defaults
         self.database = database
         let preferences = preferences ?? PreferencesStore(defaults: defaults)
         self.preferences = preferences
         self.historyRecorder = VehicleHistoryRecorder(database: database, preferences: preferences)
         self.eraser = LocalDataEraser(
-            database: database, preferences: preferences, imageCache: imageCache)
+            database: database, preferences: preferences, imageCache: imageCache, receipts: receipts)
         // Construction is deliberately side-effect-free. The legacy-summary repair that used to run
         // here was an N+1 over the charging table, repeated by every store instance the process
         // built – including the Shortcuts entry point's second one. `activate()` is where the

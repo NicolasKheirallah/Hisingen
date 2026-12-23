@@ -166,11 +166,11 @@ struct EnergyLine: View {
     }
 
     private var accessibilityValue: String {
-        let percent = level.map { String(format: "%.0f%%", locale: L10n.displayLocale, $0) }
+        let percent = level.map { Format.percent($0) }
             ?? L10n.text("Unavailable")
         guard let target else { return percent }
         return L10n.format("%@, target %@", percent,
-                           String(format: "%.0f%%", locale: L10n.displayLocale, target))
+                           Format.percent(target))
     }
 
     nonisolated static func fraction(_ value: Double?) -> CGFloat {

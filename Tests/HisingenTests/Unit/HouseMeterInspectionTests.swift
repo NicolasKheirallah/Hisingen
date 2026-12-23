@@ -25,7 +25,7 @@ struct HouseMeterInspectionTests {
     private func makeHarness(carKw: String, packetAge: TimeInterval = 10, connectMeter: Bool = true) async throws -> Harness {
         let suite = TestDefaults.suite("io.kheirallah.hisingen.tests.meter-render.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
-        let keychain = KeychainStore(service: suite)
+        let keychain = KeychainStore(service: "io.kheirallah.hisingen.tests.\(UUID())")
         let preferences = PreferencesStore(defaults: defaults, keychain: keychain)
         preferences.features = FeatureSelection(enabled: [.smartChargingPlanner, .remoteCharging])
         let store = HomeChargingStore(defaults: defaults, keychain: keychain)

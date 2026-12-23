@@ -42,6 +42,7 @@ enum SpotlightIndexer {
     /// Removes every Hisingen entry. Used when an account signs out, so none of its vehicles
     /// keep surfacing stale telemetry in search.
     static func removeAll() {
+        TripSpotlight.remove(vin: nil)
         guard CSSearchableIndex.isIndexingAvailable() else { return }
         CSSearchableIndex.default().deleteSearchableItems(withDomainIdentifiers: [domainIdentifier]) { _ in }
     }
@@ -53,6 +54,7 @@ enum SpotlightIndexer {
 
     /// Removes the signed-out account's vehicles without clearing another brand's entries.
     static func removeVehicles(_ vins: [String]) {
+        for vin in vins where !vin.normalizedVIN.isEmpty { TripSpotlight.remove(vin: vin) }
         let identifiers = vins
             .map { $0.normalizedVIN }
             .filter { !$0.isEmpty }

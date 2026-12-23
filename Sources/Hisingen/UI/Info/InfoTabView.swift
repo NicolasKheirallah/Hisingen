@@ -351,7 +351,7 @@ struct InfoTabView: View {
                     VStack(alignment: .leading, spacing: run.sections.count > 1 ? 6 : 0) {
                         if run.sections.count > 1, let title = run.workflow?.title {
                             Text(title)
-                                .hisType(.heading, weight: .semibold)
+                                .hisType(.display)
                                 .foregroundStyle(HisingenTheme.ink)
                                 .accessibilityAddTraits(.isHeader)
                                 .padding(.horizontal, HisingenTheme.cardPadding)
@@ -836,7 +836,7 @@ struct InfoTabView: View {
     private func exportVehicleReport() {
         let report = buildVehicleReport()
         FileExport.save(report, type: .plainText,
-                        filename: "vehicle_report_\(state.identity.vin.prefix(8)).txt") { _, error in
+                        filename: "vehicle_report_\(preferences.exportVINComponent(state.identity.vin)).txt") { _, error in
             if let error {
                 reportError = error.localizedDescription
             } else {

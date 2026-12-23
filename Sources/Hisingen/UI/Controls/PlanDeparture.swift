@@ -66,7 +66,7 @@ struct PlanDeparture: View {
                         Text(Self.dayText(when))
                             .hisType(.subhead)
                             .foregroundStyle(HisingenTheme.inkMuted)
-                        Image(systemName: "pencil").hisSymbolSize(14)
+                        Image(systemName: "square.and.pencil").hisSymbolSize(14)
                     }
                 }
                 .buttonStyle(.plain)
@@ -80,11 +80,14 @@ struct PlanDeparture: View {
                     .hisType(.label)
                     .foregroundStyle(HisingenTheme.inkMuted)
             }
-            if !assessment.missingInputs.isEmpty {
-                HStack {
-                    Text(assessment.missingInputs.joined(separator: " · "))
-                        .hisType(.body, weight: .medium)
-                    Spacer()
+            // The message names the reading that is missing; the button beside it asks for one.
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(assessment.message)
+                    .hisType(.subhead)
+                    .foregroundStyle(HisingenTheme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if !assessment.missingInputs.isEmpty {
                     TimelineView(.explicit(refreshStatus.updates)) { context in
                         if let reason = refreshStatus.reason(at: context.date) {
                             Text(reason)
@@ -97,10 +100,6 @@ struct PlanDeparture: View {
                     }
                 }
             }
-            Text(assessment.message)
-                .hisType(.subhead)
-                .foregroundStyle(HisingenTheme.ink)
-                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
@@ -144,6 +143,9 @@ struct PlanDayTimeline: View {
                 out.append(Band(start: 0, end: fraction(finish), live: true))
             }
         }
+        for end in PlanTimeline.openWindowEnds(for: state, at: now) {
+            out.append(Band(start: 0, end: fraction(end), live: false))
+        }
         for entry in entries where entry.schedule.kind == .globalCharging || entry.schedule.kind == .locationCharging {
             guard let start = entry.next, start.timeIntervalSince(now) < Self.span,
                   let end = Self.windowEnd(after: start, hour: entry.schedule.endHour,
@@ -170,7 +172,10 @@ struct PlanDayTimeline: View {
             L10n.text("Home charging plan") + " " + L10n.format("%@ to %@",
                 Format.dateTimeFormatter.string(from: $0.start), Format.dateTimeFormatter.string(from: $0.end))
         }
-        return (vehicle + home).joined(separator: ", ")
+        let open = PlanTimeline.openWindowEnds(for: state, at: now).map {
+            L10n.format("Charging window open until %@", Format.timeFormatter.string(from: $0))
+        }
+        return (open + vehicle + home).joined(separator: ", ")
     }
 
     var body: some View {
@@ -297,11 +302,11 @@ struct PanelRefreshStatus {
     func reason(at now: Date) -> String? {
         if signInRequired { return L10n.text("Sign in required") }
         guard let diagnostics else { return nil }
-        if !diagnostics.networkAvailable { return L10n.text("network offline") }
+        if !diagnostics.networkAvailable { return L10n.text("You are offline") }
         if let until = diagnostics.rateLimitedUntil, until > now {
             return L10n.format("Try again at %@", Format.dateTimeFormatter.string(from: until))
         }
-        if diagnostics.refreshInProgress { return L10n.text("Hisingen, refreshing") }
+        if diagnostics.refreshInProgress { return L10n.text("Refreshing…") }
         return nil
     }
 }

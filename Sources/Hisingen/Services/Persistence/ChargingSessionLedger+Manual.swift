@@ -56,6 +56,33 @@ extension ChargingSessionLedger {
         return id
     }
 
+    /// Removes a finished session and its samples. One the home charger measured stays, because the
+    /// next sync with the charger would write it again.
+    func deleteChargingSession(id: String, vin: String) {
+        logOnFailure("session delete") {
+            try sql.withTransaction {
+                try sql.query(sql: """
+                    DELETE FROM charging_samples WHERE session_id IN (
+                        SELECT id FROM charging_sessions
+                        WHERE id = ?1 AND vin = ?2 AND ended_at IS NOT NULL AND wallbox_session_key IS NULL
+                    );
+                    """) { stmt in
+                    try stmt.bindText(id, at: 1)
+                    try stmt.bindText(vin, at: 2)
+                    try stmt.executeUpdate()
+                } process: { _ in }
+                try sql.query(sql: """
+                    DELETE FROM charging_sessions
+                    WHERE id = ?1 AND vin = ?2 AND ended_at IS NOT NULL AND wallbox_session_key IS NULL;
+                    """) { stmt in
+                    try stmt.bindText(id, at: 1)
+                    try stmt.bindText(vin, at: 2)
+                    try stmt.executeUpdate()
+                } process: { _ in }
+            }
+        }
+    }
+
     /// Edits the parts a reader can know better than the app: when it ran, where it happened,
     /// how much energy it delivered, and what it cost. Provenance columns are left untouched so
     /// an edited recorded session still says it was recorded, and an edited manual one still

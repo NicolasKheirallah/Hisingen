@@ -49,7 +49,7 @@ extension InfoTabView {
         if let climate = state.climateStatus {
             if climate.activity != .unknown {
                 var status = climate.activity.displayName
-                if let minutes = climate.timeRemainingMinutes, minutes > 0 {
+                if let minutes = state.climateMinutesRemaining(), minutes > 0 {
                     status += " · \(Format.shortDuration(minutes: minutes))"
                 }
                 rows.append(KVRow(L10n.text("Cabin Climate"), status,

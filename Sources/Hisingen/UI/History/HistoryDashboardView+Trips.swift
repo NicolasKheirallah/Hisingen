@@ -13,7 +13,7 @@ extension HistoryDashboardView {
     var drivingPatternsCard: AnyView {
         let hours = tripPresentation.hours
         let split = tripPresentation.weekdayWeekend
-        guard aggregateTrips.count >= 4 else {
+        guard aggregateTrips.observed.count >= 4 else {
             return AnyView(HistoryCardSurface {
                 HisingenEmptyState(
                     symbol: "clock.arrow.circlepath",
@@ -83,95 +83,97 @@ extension HistoryDashboardView {
     // MARK: - Trips
 
     var mileageReports: [MonthlyMileageReport] {
-        presentation.mileageReports
+        tripPresentation.mileageReports
     }
 
+    /// On Reports this card follows the month of the period report above it, so one control moves both.
+    private var followsPeriodReport: Bool { usesPages && draws(.historyReports) }
+
     var selectedMileageReport: MonthlyMileageReport? {
-        guard !mileageReports.isEmpty else { return nil }
-        return mileageReportMonthStart
-            .flatMap { selected in mileageReports.first { $0.monthStart == selected } }
-            ?? mileageReports.first
+        let chosen = mileageReportMonthStart.flatMap { month in mileageReports.first { $0.monthStart == month } }
+        return followsPeriodReport && mileageReportMonthStart != nil ? chosen : chosen ?? mileageReports.first
+    }
+
+    private func monthTitle(_ month: Date) -> String {
+        month.formatted(.dateTime.month(.wide).year().locale(L10n.displayLocale))
     }
 
     var monthlyMileageReportCard: some View {
-        HistoryCardSurface {
+        let report = selectedMileageReport
+        return HistoryCardSurface {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     HistorySectionHeading(symbol: "calendar.badge.checkmark", title: L10n.text("Monthly Mileage Report"), color: HisingenTheme.chartInfo)
                     Spacer()
-                    Picker(L10n.text("Month"), selection: Binding(
-                        get: { selectedMileageReport?.monthStart },
-                        set: { mileageReportMonthStart = $0 }
-                    )) {
-                        ForEach(mileageReports) { report in
-                            Text(report.monthStart.formatted(.dateTime.month(.wide).year().locale(L10n.displayLocale)))
-                                .tag(Optional(report.monthStart))
-                        }
-                    }
-                    .labelsHidden()
-                    .controlSize(.small)
-                    .fixedSize(horizontal: false, vertical: true)
-                }
-                if let report = selectedMileageReport {
-                    HStack(spacing: 8) {
-                        mileageStat(L10n.text("Business"), trips: report.businessTrips,
-                                    distance: report.businessKm, color: HisingenTheme.semanticActive)
-                        mileageStat(L10n.text("Private"), trips: report.privateTrips,
-                                    distance: report.privateKm, color: HisingenTheme.semanticGood)
-                        mileageStat(L10n.text("Unclassified"), trips: report.unclassifiedTrips,
-                                    distance: report.unclassifiedKm, color: .secondary)
-                    }
-                    HStack {
-                        Text(L10n.format("%d trips · %@ total", report.totalTrips,
-                                         Format.distance(km: report.totalKm, decimals: 1, unit: preferences.distanceUnit)))
-                            .hisType(.micro)
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Menu {
-                            if let report = selectedMileageReport {
-                                Button(L10n.text("Export Selected Month")) {
-                                    exportCSV(
-                                        MonthlyMileageReport.csv(reports: [report], vin: state.identity.vin),
-                                        name: "mileage-\(report.monthStart.formatted(.dateTime.year().month(.twoDigits)))"
-                                    )
-                                }
+                    if followsPeriodReport {
+                        Text(monthTitle(mileageReportMonthStart ?? report?.monthStart ?? Date()))
+                            .hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
+                    } else if let report {
+                        Menu(monthTitle(report.monthStart)) {
+                            ForEach(mileageReports) { month in
+                                Button(monthTitle(month.monthStart)) { mileageReportMonthStart = month.monthStart }
                             }
-                            Button(L10n.text("Export All Months")) {
-                                exportCSV(
-                                    MonthlyMileageReport.csv(reports: mileageReports, vin: state.identity.vin),
-                                    name: "monthly-mileage"
-                                )
-                            }
-                            Button(L10n.text("Mileage Log…")) { showMileageLog = true }
-                        } label: {
-                            Label(L10n.text("Export report"), systemImage: "square.and.arrow.up")
-                                .hisType(.micro)
                         }
                         .menuStyle(.borderlessButton)
-                        .hisCaptionLeading()
-                        .fixedSize(horizontal: false, vertical: true)
+                        .hisType(.label, weight: .medium)
+                        .fixedSize()
                     }
+                }
+                if let report {
+                    mileageRow(L10n.text("Business"), trips: report.businessTrips, km: report.businessKm)
+                    mileageRow(L10n.text("Private"), trips: report.privateTrips, km: report.privateKm)
+                    mileageRow(L10n.text("Unclassified"), trips: report.unclassifiedTrips, km: report.unclassifiedKm)
+                    PanelRule()
+                    mileageRow(L10n.text("Total"), trips: report.totalTrips, km: report.totalKm, isTotal: true)
+                } else {
+                    Text(L10n.text("No trips in this month."))
+                        .hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
+                }
+                HStack(spacing: 8) {
+                    Button(L10n.text("Mileage Log…")) { showMileageLog = true }
+                        .buttonStyle(.hisSecondary)
+                        .controlSize(.small)
+                    Menu(L10n.text("Export…")) {
+                        if let report {
+                            Button(L10n.text("Export Selected Month")) {
+                                exportCSV(
+                                    MonthlyMileageReport.csv(reports: [report], vin: state.identity.vin),
+                                    name: "mileage-\(report.monthStart.formatted(.dateTime.year().month(.twoDigits)))"
+                                )
+                            }
+                        }
+                        Button(L10n.text("Export All Months")) {
+                            exportCSV(
+                                MonthlyMileageReport.csv(reports: mileageReports, vin: state.identity.vin),
+                                name: "monthly-mileage"
+                            )
+                        }
+                    }
+                    .menuStyle(.borderlessButton)
+                    .hisType(.label, weight: .medium)
+                    .fixedSize()
                 }
             }
         }
     }
 
-    func mileageStat(_ title: String, trips: Int, distance: Double, color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(Format.distance(km: distance, decimals: 1, unit: preferences.distanceUnit))
-                .hisType(.label, weight: .bold, design: .rounded)
-                .monospacedDigit()
-                .foregroundStyle(color)
-            Text(L10n.format("%@ · %d trips", title, trips))
-                .hisType(.micro)
-                .foregroundStyle(.secondary)
+    private func mileageRow(_ title: String, trips: Int, km: Double, isTotal: Bool = false) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title).foregroundStyle(isTotal ? HisingenTheme.ink : HisingenTheme.inkMuted)
+            Spacer(minLength: 8)
+            Text(L10n.format("%d trips", trips)).hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
+            Text(Format.distance(km: km, decimals: 1, unit: preferences.distanceUnit))
+                .foregroundStyle(HisingenTheme.ink)
+                .frame(minWidth: 84, alignment: .trailing)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(7)
-        .background(color.opacity(0.07), in: RoundedRectangle(cornerRadius: 0))
+        .hisType(.body, weight: isTotal ? .semibold : .regular)
+        .monospacedDigit()
+        .accessibilityElement(children: .combine)
     }
 
     var distanceChartCard: some View {
+        // The search box filters the trip list only; this card describes the period.
+        let trips = aggregateTrips
         let longest = HistoryInsights.longestTrip(from: trips)
         let correlation = HistoryInsights.temperatureConsumptionCorrelation(from: trips)
         let weekly = HistoryInsights.weeklyDistance(from: trips)
@@ -247,12 +249,12 @@ extension HistoryDashboardView {
                     Text(L10n.format("Cold raises consumption by about %@ per 10 °C, across %d trips.",
                                      Format.percent(slope.percentPer10DegreesColder, decimals: 0),
                                      slope.observationCount))
-                        .hisType(.micro).foregroundStyle(.secondary)
+                        .hisType(.label).foregroundStyle(.secondary)
                         .hisCaptionLeading()
                         .fixedSize(horizontal: false, vertical: true)
                 } else if let correlation, correlation < -0.2 {
                     Text(L10n.text("Colder trips consume more: consumption rises as ambient temperature drops."))
-                        .hisType(.micro).foregroundStyle(.secondary)
+                        .hisType(.label).foregroundStyle(.secondary)
                         .hisCaptionLeading()
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -269,29 +271,39 @@ extension HistoryDashboardView {
                     HistorySectionHeading(symbol: "point.topleft.down.to.point.bottomright.curvepath", title: L10n.text("Trips"), color: HisingenTheme.chartPositive)
                     Spacer()
                     Button { tripEntry = .add } label: {
-                        Label(L10n.text("Add Trip"), systemImage: "plus").hisType(.micro, weight: .medium)
+                        Label(L10n.text("Add Trip"), systemImage: "plus").hisType(.label, weight: .medium)
                     }
                     .buttonStyle(.pressable)
                     Menu {
                         Picker(L10n.text("Sort"), selection: $tripSort) {
                             ForEach(TripSort.allCases) { Text(L10n.text($0.rawValue)).tag($0) }
                         }
+                        .pickerStyle(.inline)
+                        Section(L10n.format("Classify %d unclassified trips", unclassifiedShownTrips.count)) {
+                            ForEach(TripPurpose.allCases) { purpose in
+                                Button(purpose.displayName) { classifyShownTrips(as: purpose) }
+                            }
+                        }
+                        .disabled(unclassifiedShownTrips.isEmpty)
+                        Button(L10n.text("Trip Rules…")) { showLogSetup = true }
                     } label: {
                         Label(L10n.text(tripSort.rawValue), systemImage: "arrow.up.arrow.down")
-                            .hisType(.micro, weight: .medium)
+                            .hisType(.label, weight: .medium)
                     }
                     .menuStyle(.borderlessButton)
                     .hisCaptionLeading()
                     .fixedSize(horizontal: false, vertical: true)
                 }
                 if snapshot.trips.count > 8 {
-                    searchField(L10n.text("Search trips by date"), text: $tripSearchText,
+                    searchField(L10n.text("Search trips by date, place, purpose or note"), text: $tripSearchText,
                                 count: trips.count, total: snapshot.trips.count)
                 }
+                bulkClassificationRow
                 PaginatedSection(items: trips, pageSize: preferences.historyPageSize(for: .historyTrips),
-                                 resetKeys: [tripFilterText, periodLoadKey],
+                                 resetKeys: [tripFilterText, periodScopeKey],
                                  newerHelp: L10n.text("Show newer trips"),
-                                 olderHelp: L10n.text("Show older trips")) { visible, footer in
+                                 olderHelp: L10n.text("Show older trips"),
+                                 emptyMessage: L10n.text("No matching trips")) { visible, footer in
                     ForEach(visible) { trip in
                         tripRow(trip)
                         if trip.id != visible.last?.id { Divider().opacity(HisingenTheme.dividerOpacity) }
@@ -301,7 +313,7 @@ extension HistoryDashboardView {
                 .hisAnimation(Motion.cardChange, value: tripListKey)
                 hiddenTripsSection
                 Text(L10n.text("Trips are inferred from consecutive odometer or trip-meter changes. They are not a provider trip log and may combine journeys when telemetry is sparse."))
-                    .hisType(.micro).foregroundStyle(.secondary)
+                    .hisType(.label).foregroundStyle(.secondary)
                     .hisCaptionLeading()
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -337,7 +349,7 @@ extension HistoryDashboardView {
                 ForEach(trips) { trip in
                     HStack(spacing: 8) {
                         Image(systemName: "eye.slash")
-                            .hisType(.nano, weight: .semibold)
+                            .hisType(.caption, weight: .semibold)
                             .foregroundStyle(.tertiary)
                             .accessibilityHidden(true)
                         Text(Format.dateTimeFormatter.string(from: trip.endedAt))
@@ -352,7 +364,7 @@ extension HistoryDashboardView {
                             expandedTripIDs.remove(trip.id)
                         } label: {
                             Label(L10n.text("Restore"), systemImage: "arrow.uturn.backward")
-                                .hisType(.micro)
+                                .hisType(.label)
                         }
                         .buttonStyle(.pressable)
                         .accessibilityLabel(L10n.text("Restore this hidden trip to the detected list."))
@@ -372,7 +384,7 @@ extension HistoryDashboardView {
             } label: {
                 Label(L10n.format("Hidden trips (%d)", trips.count),
                       systemImage: "eye.slash")
-                    .hisType(.micro, weight: .medium)
+                    .hisType(.label, weight: .medium)
                     .foregroundStyle(.secondary)
             }
             .disclosureGroupStyle(WholeRowDisclosureStyle())
@@ -382,42 +394,49 @@ extension HistoryDashboardView {
     }
 
     @ViewBuilder
-    func tripRow(_ trip: TripHistoryEntry) -> some View {
+    func tripRow(_ trip: TripHistoryEntry, inTimeline: Bool = false) -> some View {
         let expanded = expandedTripIDs.contains(trip.id)
         VStack(alignment: .leading, spacing: 6) {
             Button {
                 if expanded { expandedTripIDs.remove(trip.id) } else { expandedTripIDs.insert(trip.id) }
             } label: {
                 HStack(spacing: 8) {
-                    // Rotating glyph (WholeRowDisclosureStyle treatment) instead of a
-                    // hard swap between chevron.right / chevron.down.
-                    Image(systemName: "chevron.right")
-                        .hisType(.nano, weight: .semibold).foregroundStyle(.tertiary)
-                        .rotationEffect(.degrees(expanded ? 90 : 0))
-                        .hisAnimation(Motion.interaction, value: expanded)
+                    if inTimeline {
+                        HisSymbol("car.side")
+                            .hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
+                            .frame(width: 16)
+                            .accessibilityHidden(true)
+                    }
+                    if !inTimeline { tripChevron(expanded: expanded) }
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(Format.dateTimeFormatter.string(from: trip.endedAt))
-                            .hisType(.caption, weight: .semibold)
-                        HStack(spacing: 5) {
-                            Text(Format.shortDuration(minutes: max(1, Int(trip.duration / 60))))
-                            if let speed = HistoryInsights.averageSpeedKmh(trip) {
-                                Text("· " + Format.speed(kmH: Int(speed.rounded()), unit: preferences.distanceUnit))
-                            }
-                            if let temperature = trip.ambientTemperatureCelsius {
-                                Text("· " + Format.temperature(celsius: temperature, unit: preferences.temperatureUnit))
-                            }
-                            if let consumption = trip.averageConsumption, state.powertrain.hasElectricRange,
-                               HistoryInsights.efficiencyBounds.contains(consumption) {
-                                Text("· " + Format.energyConsumption(kwhPer100Km: consumption, unit: preferences.energyConsumptionUnit))
-                                Text("· " + Format.energyKwh(consumption * trip.distanceKm / 100))
+                        HStack(spacing: 6) {
+                            Text(tripTimeText(trip, inTimeline: inTimeline))
+                                .hisType(.body, weight: .medium)
+                                .foregroundStyle(HisingenTheme.ink)
+                                .monospacedDigit()
+                            // After the time here, so drives, charges and commands share one text edge.
+                            if inTimeline { tripChevron(expanded: expanded) }
+                            if let purpose = snapshot.tripPurposes[trip.id] {
+                                Text(purpose.displayName).hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
                             }
                         }
-                        .hisType(.micro).foregroundStyle(.secondary)
+                        if !preferences.privacyRedactionEnabled, let route = tripEnds(trip).route {
+                            Text(route).hisType(.label).foregroundStyle(HisingenTheme.ink).lineLimit(1)
+                        }
+                        Text(tripFacts(trip).joined(separator: " · "))
+                            .hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    Spacer()
-                    Text(Format.distance(km: trip.distanceKm, decimals: 1, unit: preferences.distanceUnit))
-                        .hisType(.label, weight: .bold, design: .rounded)
-                        .monospacedDigit()
+                    Spacer(minLength: 8)
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(Format.distance(km: trip.distanceKm, decimals: 1, unit: preferences.distanceUnit))
+                            .hisType(.body, weight: .semibold)
+                        if let cost = tripCostText(trip) {
+                            Text(cost).hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
+                        }
+                    }
+                    .monospacedDigit()
+                    .fixedSize()
                 }
                 .contentShape(Rectangle())
             }
@@ -440,6 +459,10 @@ extension HistoryDashboardView {
                         }
                         if !details.note.isEmpty { KVRow(L10n.text("Reason for the trip"), details.note, symbol: "text.quote") }
                     }
+                    if let expense = logSettings.tripExpenses[trip.id] {
+                        KVRow(L10n.text("Tolls and parking"), Format.currency(expense, symbol: preferences.currencySymbol), symbol: "parkingsign")
+                    }
+                    namePlaceButtons(trip)
                     HStack(spacing: 8) {
                         tripPurposeButton(.privateTrip, trip: trip)
                         tripPurposeButton(.business, trip: trip)
@@ -456,7 +479,7 @@ extension HistoryDashboardView {
                         if let lat = trip.startLatitude, let lon = trip.startLongitude {
                             Button { openMap(latitude: lat, longitude: lon) } label: {
                                 Label(L10n.text("Start"), systemImage: "mappin")
-                                    .hisType(.micro)
+                                    .hisType(.label)
                             }
                             .buttonStyle(.pressable)
                             .accessibilityLabel(L10n.text("Open trip start in Apple Maps"))
@@ -464,7 +487,7 @@ extension HistoryDashboardView {
                         if let lat = trip.endLatitude, let lon = trip.endLongitude {
                             Button { openMap(latitude: lat, longitude: lon) } label: {
                                 Label(L10n.text("End"), systemImage: "mappin.circle")
-                                    .hisType(.micro)
+                                    .hisType(.label)
                             }
                             .buttonStyle(.pressable)
                             .accessibilityLabel(L10n.text("Open trip endpoint in Apple Maps"))
@@ -473,14 +496,14 @@ extension HistoryDashboardView {
                            let eLat = trip.endLatitude, let eLon = trip.endLongitude {
                             Button { openRoute(fromLat: sLat, fromLon: sLon, toLat: eLat, toLon: eLon) } label: {
                                 Label(L10n.text("Route"), systemImage: "arrow.triangle.turn.up.right.diamond")
-                                    .hisType(.micro)
+                                    .hisType(.label)
                             }
                             .buttonStyle(.pressable)
                             .accessibilityLabel(L10n.text("Open the trip route in Apple Maps"))
                         }
                         Spacer()
                         Button { tripEntry = .edit(trip) } label: {
-                            Label(L10n.text("Details"), systemImage: "square.and.pencil").hisType(.micro)
+                            Label(L10n.text("Details"), systemImage: "square.and.pencil").hisType(.label)
                         }
                         .buttonStyle(.pressable)
                         .help(L10n.text("Add places and a reason to this trip"))
@@ -488,7 +511,7 @@ extension HistoryDashboardView {
                             preferences.setTripHidden(true, id: trip.id, for: state.identity.vin)
                             expandedTripIDs.remove(trip.id)
                         } label: {
-                            Label(L10n.text("Hide"), systemImage: "eye.slash").hisType(.micro)
+                            Label(L10n.text("Hide"), systemImage: "eye.slash").hisType(.label)
                         }
                         .buttonStyle(.pressable)
                         .help(L10n.text("Hide this trip if segmentation combined or invented it"))
@@ -520,6 +543,12 @@ extension HistoryDashboardView {
             } label: {
                 Label(L10n.text("Hide"), systemImage: "eye.slash")
             }
+            if let earlier = earlierNeighbour(of: trip) {
+                Button(L10n.text("Join with the trip before")) { join(earlier, with: trip) }
+            }
+            if !trip.isReconciledGap, trip.duration > 120 {
+                Button(L10n.text("Split Trip…")) { tripBeingSplit = trip }
+            }
             if let sLat = trip.startLatitude, let sLon = trip.startLongitude,
                let eLat = trip.endLatitude, let eLon = trip.endLongitude {
                 Button { openRoute(fromLat: sLat, fromLon: sLon, toLat: eLat, toLon: eLon) } label: {
@@ -536,7 +565,7 @@ extension HistoryDashboardView {
         } label: {
             Label(purpose.displayName,
                   systemImage: purpose == .business ? "briefcase" : "person")
-                .hisType(.micro, weight: selected ? .semibold : .regular)
+                .hisType(.label, weight: selected ? .semibold : .regular)
         }
         .buttonStyle(.hisSecondary(selected ? (purpose == .business ? HisingenTheme.semanticActive : HisingenTheme.semanticGood) : HisingenTheme.inkMuted))
         .controlSize(.mini)
@@ -544,24 +573,53 @@ extension HistoryDashboardView {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    func setPurpose(_ purpose: TripPurpose?, for trip: TripHistoryEntry) {
-        guard history.setTripPurpose(purpose, tripID: trip.id, vin: trip.vin) else {
-            failedTripEdit = (trip.vin, trip.id, purpose)
-            return
+    /// "07:42–08:15" under a day heading, with the date in front of it everywhere else.
+    func tripTimeText(_ trip: TripHistoryEntry, inTimeline: Bool) -> String {
+        let calendar = Calendar.current
+        let sameDay = calendar.isDate(trip.startedAt, inSameDayAs: trip.endedAt)
+        if inTimeline, sameDay || trip.isReconciledGap {
+            return sameDay ? "\(Format.shortTime(date: trip.startedAt))–\(Format.shortTime(date: trip.endedAt))"
+                : L10n.format("Since %@", Format.dateTimeFormatter.string(from: trip.startedAt))
         }
-        failedTripEdit = nil
-        snapshot.tripPurposes[trip.id] = purpose
+        let start = Format.dateTimeFormatter.string(from: trip.startedAt)
+        return "\(start)–\(sameDay ? Format.shortTime(date: trip.endedAt) : Format.dateTimeFormatter.string(from: trip.endedAt))"
+    }
+
+    func tripFacts(_ trip: TripHistoryEntry) -> [String] {
+        var facts = [trip.isReconciledGap ? L10n.text("Driven while nothing was recorded")
+                     : Format.shortDuration(minutes: max(1, Int(trip.duration / 60)))]
+        if let speed = HistoryInsights.averageSpeedKmh(trip) {
+            facts.append(Format.speed(kmH: Int(speed.rounded()), unit: preferences.distanceUnit))
+        }
+        if let temperature = trip.ambientTemperatureCelsius {
+            facts.append(Format.temperature(celsius: temperature, unit: preferences.temperatureUnit))
+        }
+        if let consumption = trip.averageConsumption, let energy = tripEnergyKwh(trip) {
+            let sign = trip.consumptionIsEstimated ? "≈ " : ""
+            facts.append(sign + Format.energyConsumption(kwhPer100Km: consumption, unit: preferences.energyConsumptionUnit))
+            facts.append(sign + Format.energyKwh(energy))
+        }
+        return facts
+    }
+
+    /// Rotating glyph (WholeRowDisclosureStyle treatment) instead of a hard swap between
+    /// chevron.right and chevron.down.
+    private func tripChevron(expanded: Bool) -> some View {
+        Image(systemName: "chevron.right")
+            .hisType(.caption, weight: .semibold).foregroundStyle(.tertiary)
+            .rotationEffect(.degrees(expanded ? 90 : 0))
+            .hisAnimation(Motion.interaction, value: expanded)
     }
 
     func tripRowAccessibilityLabel(_ trip: TripHistoryEntry) -> String {
         var parts = [
-            Format.dateTimeFormatter.string(from: trip.endedAt),
-            Format.distance(km: trip.distanceKm, decimals: 1, unit: preferences.distanceUnit),
-            Format.shortDuration(minutes: max(1, Int(trip.duration / 60)))
+            tripTimeText(trip, inTimeline: false),
+            Format.distance(km: trip.distanceKm, decimals: 1, unit: preferences.distanceUnit)
         ]
-        if let speed = HistoryInsights.averageSpeedKmh(trip) {
-            parts.append(Format.speed(kmH: Int(speed.rounded()), unit: preferences.distanceUnit))
-        }
+        if !preferences.privacyRedactionEnabled, let route = tripEnds(trip).route { parts.append(route) }
+        parts += tripFacts(trip)
+        if let cost = tripCostText(trip) { parts.append(cost) }
+        if let purpose = snapshot.tripPurposes[trip.id] { parts.append(purpose.displayName) }
         return parts.joined(separator: ", ")
     }
 

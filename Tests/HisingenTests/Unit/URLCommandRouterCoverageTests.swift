@@ -157,7 +157,8 @@ private final class CoverageRouterContext: URLCommandRouterContext {
     func handleOAuthCallback(_ url: URL) {}
     func selectVehicle(vin: String) {}
     func selectVehicleByIndex(_ index: Int) {}
-    func showSettings() {}
+    private(set) var openedSettings: [SettingsDestination?] = []
+    func showSettings(destination: SettingsDestination?) { openedSettings.append(destination) }
     func toggleSettings() {}
     func togglePopover() {}
     func refreshNow() {}

@@ -80,6 +80,10 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_home-assistant._tcp</string>
+	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Hisingen connects to your Home Assistant on the local network to read your home charger and run charging plans.</string>
 	<key>NSHumanReadableCopyright</key>

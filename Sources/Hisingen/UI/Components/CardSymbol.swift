@@ -12,6 +12,8 @@ import SwiftUI
 /// swapping, and while a command waits for the car the symbol breathes, so control latency stays
 /// visible. Ambient motion stops under Reduce Motion and while the panel is hidden.
 struct CardSymbol: View {
+    static let size: CGFloat = 12
+
     enum Kind: Equatable { case still, spin, breathe }
 
     let name: String
@@ -28,11 +30,11 @@ struct CardSymbol: View {
     var body: some View {
         Group {
             if kind == .spin {
-                SpinningFanView(isSpinning: true, size: 12, color: color)
+                SpinningFanView(isSpinning: true, size: Self.size, color: color)
                     .transition(.opacity)
             } else {
                 HisSymbol(name)
-                    .hisSymbolSize(12)
+                    .hisSymbolSize(Self.size)
                     .foregroundStyle(color)
                     .opacity(dimmed ? 0.55 : 1)
                     .hisAnimation(breathing ? Motion.breath : Motion.interaction, value: dimmed)
@@ -65,5 +67,19 @@ struct CardCountdown: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+}
+
+/// The measures the control cards on Now share.
+enum ControlCardMetrics {
+    static let gap: CGFloat = 8
+    static let padding: CGFloat = 12
+    static let headSpacing: CGFloat = 4
+    static let headGap: CGFloat = 2
+
+    /// The line a card's name has beside its symbol.
+    static func nameWidth(row: CGFloat, columns: Int) -> CGFloat {
+        let card = (row - CGFloat(columns - 1) * gap) / CGFloat(columns)
+        return card - 2 * padding - CardSymbol.size - 2 * headSpacing - headGap
     }
 }

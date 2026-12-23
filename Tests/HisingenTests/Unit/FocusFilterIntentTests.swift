@@ -94,6 +94,70 @@ struct FocusFilterIntentTests {
         #expect(scoped.store.activeBrand == .volvo)
     }
 
+    /// The run macOS makes when a Focus ends: every parameter empty.
+    private func endFocus(_ store: PreferencesStore) {
+        FocusFilterMapping.apply(FocusFilterMapping.resolve(vehicle: nil, policy: .all, preferences: store), to: store)
+    }
+
+    @Test("The end of a Focus gives a car it muted its alerts back")
+    func theEndUnmutes() {
+        let store = ScopedPreferences(label: "FocusMuteEnds").store
+        store.setVin(polestarVIN, for: .polestar)
+        store.setVin(volvoVIN, for: .volvo)
+        store.activeBrand = .polestar
+        // Twice, as macOS may report the same Focus again.
+        for _ in 0..<2 {
+            FocusFilterMapping.apply(
+                FocusFilterMapping.resolve(vehicle: volvoVIN, policy: .muted, preferences: store), to: store)
+            #expect(store.isMuted(vin: volvoVIN))
+        }
+        endFocus(store)
+        #expect(!store.isMuted(vin: volvoVIN))
+    }
+
+    @Test("A car muted by hand stays muted when a Focus ends")
+    func theEndLeavesAHandMadeMute() {
+        let store = ScopedPreferences(label: "FocusMuteByHand").store
+        store.setVin(polestarVIN, for: .polestar)
+        store.setMuted(true, for: polestarVIN)
+        endFocus(store)
+        #expect(store.isMuted(vin: polestarVIN))
+        // A Focus that wanted its alerts gives the mute back too.
+        FocusFilterMapping.apply(
+            FocusFilterMapping.resolve(vehicle: polestarVIN, policy: .all, preferences: store), to: store)
+        #expect(!store.isMuted(vin: polestarVIN))
+        endFocus(store)
+        #expect(store.isMuted(vin: polestarVIN))
+    }
+
+    @Test("Going from one Focus to another leaves only the second one's mute")
+    func aSecondFocusReplacesTheFirst() {
+        let store = ScopedPreferences(label: "FocusMuteSwitch").store
+        store.setVin(polestarVIN, for: .polestar)
+        store.setVin(volvoVIN, for: .volvo)
+        for vin in [polestarVIN, volvoVIN] {
+            FocusFilterMapping.apply(FocusFilterMapping.resolve(vehicle: vin, policy: .muted, preferences: store), to: store)
+        }
+        #expect(store.mutedVINs == [volvoVIN])
+        // Unmuted by hand during the Focus: that choice is newer and stays.
+        store.setMuted(false, for: volvoVIN)
+        endFocus(store)
+        #expect(store.mutedVINs.isEmpty)
+    }
+
+    @Test("A Focus mute is not a change to undo in Settings")
+    func aFocusMuteIsNotRecorded() {
+        let store = ScopedPreferences(label: "FocusMuteHistory").store
+        store.setVin(polestarVIN, for: .polestar)
+        store.settingsHistory.synchronize()
+        FocusFilterMapping.apply(FocusFilterMapping.resolve(vehicle: nil, policy: .muted, preferences: store), to: store)
+        #expect(store.isMuted(vin: polestarVIN))
+        store.settingsHistory.record(on: .garage)
+        endFocus(store)
+        store.settingsHistory.record(on: .garage)
+        #expect(store.settingsHistory.changes.isEmpty)
+    }
+
     @Test("The summary names the vehicle and the policy it just applied")
     func displaySummaryNamesVehicleAndPolicy() {
         let scoped = ScopedPreferences(label: "FocusSummary")

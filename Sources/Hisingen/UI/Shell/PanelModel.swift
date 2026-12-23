@@ -52,11 +52,14 @@ final class PanelModel: ObservableObject {
     let imageCache: CarImageCache
     /// Live fleet reads for surfaces that must not act on the display snapshot alone.
     let fleetStore: FleetStore?
+    /// Whether this model draws the dashboard window rather than the menu bar panel.
+    let isDetached: Bool
 
     init(display: PanelDisplay, actions: PanelActions,
          history: HistoryWorkspace, accountConnection: AccountConnectionModel,
          reverseGeocoder: ReverseGeocoder, imageCache: CarImageCache,
-         fleetStore: FleetStore? = nil) {
+         fleetStore: FleetStore? = nil, isDetached: Bool = false) {
+        self.isDetached = isDetached
         self.display = display
         self.actions = actions
         self.history = history

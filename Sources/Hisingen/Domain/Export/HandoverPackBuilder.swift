@@ -429,7 +429,7 @@ enum HandoverPackBuilder {
     }
 
     private static func percent(_ value: Double) -> String {
-        String(format: "%.1f%%", locale: L10n.displayLocale, value)
+        Format.percent(value, decimals: 1)
     }
 
     private static func kwh(_ value: Double) -> String {

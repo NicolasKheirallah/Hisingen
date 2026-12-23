@@ -3,6 +3,9 @@
 
 Parity: every locale must carry exactly the base locale's keys.
 
+Plurals: every locale carries the same Localizable.stringsdict keys as the base locale, each key
+also exists in Localizable.strings, and each has the plural forms the language needs.
+
 Untranslated ratchet: a value identical to its English base value is counted as untranslated,
 unless every word in it is exempt (format specifiers, units, acronyms, short codes, brand names,
 or an exact allowlisted value). Per-locale counts are compared with
@@ -19,6 +22,7 @@ Flags:
 """
 import json
 import pathlib
+import plistlib
 import re
 import sys
 
@@ -26,6 +30,9 @@ RESOURCES_DIR = pathlib.Path("Sources/Hisingen/Resources")
 BASE_LOCALE = "en"
 BASELINE_PATH = pathlib.Path("Scripts/l10n-untranslated-baseline.json")
 KEY_BASELINE_PATH = pathlib.Path("Scripts/l10n-untranslated-keys.json")
+
+# The forms a counted phrase needs. Languages not listed need "one" and "other".
+PLURAL_FORMS = {"ko": {"other"}, "zh": {"other"}, "pl": {"one", "few", "many", "other"}}
 
 KEY_RE = re.compile(r'^"((?:[^"\\]|\\.)*)"\s*=\s*"((?:[^"\\]|\\.)*)"\s*;\s*$')
 
@@ -173,6 +180,42 @@ def sync_locale(path, base_lines, base_order, base_keys):
     return len(missing)
 
 
+def plural_failures(locale, plurals, base_plurals, values):
+    """Problems in one locale's plural table, compared with the base locale and its strings."""
+    failures = []
+    for key in sorted(base_plurals.keys() - plurals.keys()):
+        failures.append(f"no plural entry for {key!r}")
+    for key in sorted(plurals.keys() - base_plurals.keys()):
+        failures.append(f"plural entry the base locale does not have: {key!r}")
+    needed = PLURAL_FORMS.get(locale, {"one", "other"})
+    for key, entry in sorted(plurals.items()):
+        if key not in values:
+            failures.append(f"plural key is not in Localizable.strings: {key!r}")
+            continue
+        pattern = entry.get("NSStringLocalizedFormatKey", "")
+        forms = {name: text for name, text in entry.get("count", {}).items() if not name.startswith("NSString")}
+        if pattern.count("%#@count@") != 1 or "other" not in forms:
+            failures.append(f"plural entry has no count or no \"other\" form: {key!r}")
+            continue
+        # A phrase that reads the same for every number, such as "Tires: 3", needs only "other".
+        if set(forms) != {"other"} and not needed <= set(forms):
+            failures.append(f"plural entry lacks {sorted(needed - set(forms))}: {key!r}")
+        for name, text in forms.items():
+            whole = pattern.replace("%#@count@", text)
+            if format_signature(whole) != format_signature(values[key]):
+                failures.append(f"format arguments differ in the {name!r} form of {key!r}")
+        if pattern.replace("%#@count@", forms["other"]) != values[key]:
+            failures.append(f"the \"other\" form differs from Localizable.strings: {key!r}")
+    return failures
+
+
+def load_plurals(path):
+    if not path.is_file():
+        return {}
+    with path.open("rb") as handle:
+        return plistlib.load(handle)
+
+
 def load_baseline():
     if not BASELINE_PATH.is_file():
         return None
@@ -273,6 +316,14 @@ def main():
             print(f"FAIL {locale}: {failure}")
         values = {key: value for key, value, _ in entries}
         locale_untranslated[locale] = untranslated_keys(base_values, values)
+
+    base_plurals = load_plurals(base_file.with_suffix(".stringsdict"))
+    for path in locale_files:
+        locale = path.parent.name[: -len(".lproj")]
+        values = {key: value for key, value, _ in extract_entries(path)}
+        for failure in plural_failures(locale, load_plurals(path.with_suffix(".stringsdict")), base_plurals, values):
+            status = 1
+            print(f"FAIL {locale}: {failure}")
 
     if report_locale is not None:
         if report_locale not in locale_untranslated:

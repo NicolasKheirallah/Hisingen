@@ -28,7 +28,7 @@ extension HistoryDashboardView {
                        displayedComponents: [.date, .hourAndMinute])
             if !datesValid {
                 Text(L10n.text("The session must end after it starts."))
-                    .hisType(.micro, weight: .semibold)
+                    .hisType(.label, weight: .semibold)
                     .foregroundStyle(HisingenTheme.semanticCritical)
             }
             Picker(L10n.text("Charging place"), selection: $sessionPlace) {
@@ -46,7 +46,7 @@ extension HistoryDashboardView {
                          reason: validation.reason(for: .pricePerKwh))
             if validation.needsPrice, editingChargingSession == nil {
                 Text(L10n.text("Enter a total price or a price per kWh."))
-                    .hisType(.micro, weight: .semibold)
+                    .hisType(.label, weight: .semibold)
                     .foregroundStyle(HisingenTheme.semanticCritical)
             }
             if let total = validation.resolvedTotalCost, datesValid {
@@ -58,7 +58,7 @@ extension HistoryDashboardView {
                     .monospacedDigit()
             }
             Text(L10n.text("Stored with the session and included in the home and public charging totals."))
-                .hisType(.micro)
+                .hisType(.label)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {

@@ -1,101 +1,53 @@
 import SwiftUI
+@testable import HisingenDomain
 @testable import HisingenSupport
 
-/// Up/down editor for the order of the Charging card's detail rows (Settings → General).
-/// Rows absent from the saved order keep their natural position after the ordered ones.
-/// Extracted from `SettingsView`; operates directly on `preferences.chargingStatOrder`
-/// through `PreferenceBinder`, so it carries no local `@State`.
+/// Settings → Tabs & Cards → Charging Card Rows. Starts from the order the card already draws, so
+/// the first move changes one thing instead of asking the reader to build a list.
 @MainActor
 struct SettingsChargingStatOrderCard: View {
     let binder: PreferenceBinder
 
-    private static let titles: [String: String] = [
-        "connection": "Charger Connection", "type": "Charging Type", "draw": "Current Draw",
-        "limit": "Current Limit", "voltage": "Voltage", "target": "Target Limit",
-        "powerModule": "Power Module", "timeToTarget": "Time to Target",
-        "timeToMinSoc": "Time to Min SOC", "avgConsumption": "Avg Consumption",
-        "avgSinceCharge": "Avg Since Last Charge", "energySinceCharge": "Energy Since Charge",
-    ]
-    private static let knownKeys = [
-        "connection", "type", "draw", "limit", "voltage", "target", "powerModule",
-        "timeToTarget", "timeToMinSoc", "avgConsumption", "avgSinceCharge", "energySinceCharge",
+    private static let rows: [(id: String, title: String)] = [
+        ("connection", "Charger Connection"), ("type", "Charging Type"), ("draw", "Current Draw"),
+        ("limit", "Current Limit"), ("voltage", "Voltage"), ("target", "Charge Limit"),
+        ("powerModule", "Power Module"), ("timeToTarget", "Time to Target"),
+        ("timeToMinSoc", "Time to Minimum Level"), ("avgConsumption", "Avg Consumption"),
+        ("avgSinceCharge", "Avg Since Last Charge"), ("energySinceCharge", "Energy Since Charge")
     ]
 
-    private var order: [String] { binder.preferences.chargingStatOrder }
+    private var saved: [String] { binder.preferences.chargingStatOrder }
 
-    private func setOrder(_ updated: [String]) {
-        // Same treatment as the garage reorder: rows are keyed by id, so wrapping
-        // the order write makes the list slide instead of teleporting.
-        withAnimation(Motion.resolve(Motion.layout)) {
-            binder.preferences.chargingStatOrder = updated
-            binder.bump()
-        }
-        binder.notify(.presentation)
-    }
-
-    private var unorderedTitles: [String] {
-        Set(Self.knownKeys).subtracting(order).map { Self.titles[$0] ?? $0 }.sorted()
+    /// Rows a saved order has never heard of follow it, which is also how the card draws them.
+    static func order(saved: [String]) -> [String] {
+        let known = rows.map(\.id)
+        return saved.filter(known.contains) + known.filter { !saved.contains($0) }
     }
 
     var body: some View {
-        let order = self.order
-        Card {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    CardHeader(symbol: "list.number", title: L10n.text("Charging Stat Order"), color: HisingenTheme.chartInfo)
-                    Spacer()
-                    if !order.isEmpty {
-                        Button(L10n.text("Reset")) { setOrder([]) }
-                            .buttonStyle(.pressable)
-                            .controlSize(.small)
-                    }
-                }
-                Text(L10n.text("Reorders the detail rows on the Charging card. Unlisted rows keep their default position below."))
-                    .hisType(.micro)
-                    .hisCaptionLeading()
-                    .fixedSize(horizontal: false, vertical: true)
-                    .foregroundStyle(.secondary)
-                ForEach(Array(order.enumerated()), id: \.element) { index, id in
-                    HStack {
-                        Text(L10n.text(Self.titles[id] ?? id)).hisType(.label)
-                        Spacer()
-                        Button {
-                            guard index > 0 else { return }
-                            var updated = order
-                            updated.swapAt(index, index - 1)
-                            setOrder(updated)
-                        } label: { Image(systemName: "arrow.up") }
-                        .buttonStyle(.pressable)
-                        .disabled(index == 0)
-                        .help(L10n.text("Move Up"))
-                        .accessibilityLabel(L10n.text("Move Up"))
-                        Button {
-                            guard index < order.count - 1 else { return }
-                            var updated = order
-                            updated.swapAt(index, index + 1)
-                            setOrder(updated)
-                        } label: { Image(systemName: "arrow.down") }
-                        .buttonStyle(.pressable)
-                        .disabled(index == order.count - 1)
-                        .help(L10n.text("Move Down"))
-                        .accessibilityLabel(L10n.text("Move Down"))
-                    }
-                    .padding(.vertical, 1)
-                }
-                // Remaining unlisted rows, offered for adoption into the order.
-                ForEach(unorderedTitles, id: \.self) { pending in
-                    HStack {
-                        Text(L10n.text(pending)).hisType(.caption).foregroundStyle(.secondary)
-                        Spacer()
-                        Button(L10n.text("Add")) {
-                            let key = Self.knownKeys.first { Self.titles[$0] == pending } ?? pending
-                            setOrder(order + [key])
-                        }
-                        .buttonStyle(.pressable)
-                        .controlSize(.small)
-                    }
-                }
+        SettingsCard(L10n.text("Charging Card Rows"),
+                     note: L10n.text("The order of the detail rows on the Charging card. Rows without a reading are left out there."),
+                     accessory: {
+            if !saved.isEmpty {
+                Button(L10n.text("Reset")) { set([]) }
+                    .buttonStyle(.hisSecondary)
+                    .controlSize(.small)
             }
+        }, content: {
+            SettingsPickerRow(L10n.text("Charge level chart"), detail: binder.preferences.chargeLevelChartStyle.subtitle,
+                              selection: binder(\.chargeLevelChartStyle, .presentation),
+                              options: ChargeLevelChartStyle.allCases) { $0.title }
+            SettingsReorderList(id: "charging-rows", items: Self.order(saved: saved), title: { id in
+                L10n.text(Self.rows.first { $0.id == id }?.title ?? id)
+            }, onReorder: set)
+        })
+    }
+
+    private func set(_ order: [String]) {
+        withAnimation(Motion.resolve(Motion.layout)) {
+            binder.preferences.chargingStatOrder = order
+            binder.bump()
         }
+        binder.notify(.presentation)
     }
 }

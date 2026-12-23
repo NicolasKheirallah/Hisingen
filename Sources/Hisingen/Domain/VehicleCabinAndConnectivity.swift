@@ -52,6 +52,17 @@ enum AirCleaningState: String, Codable, Sendable {
     case off
     case pending
 
+    var known: Self? { self == .unknown ? nil : self }
+
+    /// Nil while the car has not said which.
+    var isOn: Bool? {
+        switch self {
+        case .on: true
+        case .off: false
+        case .unknown, .pending: nil
+        }
+    }
+
     var displayName: String {
         switch self {
         case .unknown: return L10n.text("Unknown")

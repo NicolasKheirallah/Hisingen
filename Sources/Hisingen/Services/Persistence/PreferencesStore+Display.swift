@@ -43,6 +43,23 @@ extension PreferencesStore {
     }
 
     var menuBarStyle: MenuBarStyle { get { let raw = d.string(forKey: "statusbar_display_option") ?? ""; if let value = MenuBarStyle(rawValue: raw) { return value }; switch raw { case "Range", "Range (km)": return .range; case "Charge Time": return .chargingAware; case "Battery and Range": return .batteryAndRange; case "Compact Charging": return .compactCharging; case "Battery and Power": return .batteryAndPower; default: return .battery } } set { d.set(newValue.rawValue, forKey: "statusbar_display_option") } }
+    /// The reader's own menu bar text, used while the style is ``MenuBarStyle/custom``.
+    var menuBarLayout: MenuBarLayout {
+        get {
+            func items(_ key: String) -> [MenuBarItem]? {
+                (d.array(forKey: key) as? [String])?.compactMap(MenuBarItem.init(rawValue:))
+            }
+            let fallback = MenuBarLayout()
+            return MenuBarLayout(idle: items("menu_bar_items_idle") ?? fallback.idle,
+                                 charging: items("menu_bar_items_charging") ?? fallback.charging,
+                                 showsLock: d.bool(forKey: "menu_bar_shows_lock"))
+        }
+        set {
+            d.set(newValue.idle.map(\.rawValue), forKey: "menu_bar_items_idle")
+            d.set(newValue.charging.map(\.rawValue), forKey: "menu_bar_items_charging")
+            d.set(newValue.showsLock, forKey: "menu_bar_shows_lock")
+        }
+    }
     /// Size preset of the menu bar dropdown panel; applied live while the panel is open.
     var panelSize: PanelSize { get { PanelSize(rawValue: d.string(forKey: "panel_size") ?? "") ?? .standard } set { d.set(newValue.rawValue, forKey: "panel_size") } }
     /// Independent content zoom inside the dropdown; decoupled from the window size so

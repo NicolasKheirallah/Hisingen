@@ -4,15 +4,18 @@ import AppKit
 
 extension Notifier {
     /// Shared with the daily summary so both report the same threshold.
-    nonisolated static func serviceDueSoon(_ service: ServiceSnapshot) -> Bool {
+    nonisolated static func serviceDueSoon(
+        _ service: ServiceSnapshot, withinDays days: Int = 30, withinKm distance: Int = 1_000
+    ) -> Bool {
         service.serviceWarning
-            || (service.daysToService.map { $0 <= 30 } ?? false)
-            || (service.distanceToServiceKm.map { $0 <= 1_000 } ?? false)
+            || (service.daysToService.map { $0 <= days } ?? false)
+            || (service.distanceToServiceKm.map { $0 <= distance } ?? false)
     }
 
     func checkServiceDue(current: VehicleState) {
         guard preferences.notifyServiceDue, current.hasFreshReading(.health) else { return }
-        let due = Self.serviceDueSoon(current.maintenance.service)
+        let due = Self.serviceDueSoon(
+            current.maintenance.service, withinDays: preferences.serviceDueDays, withinKm: preferences.serviceDueKm)
         // The was-due flag persists across launches: without it, staying due re-fired
         // the banner on every relaunch because the in-memory previous state was empty.
         let wasDue = serviceDueByVIN[current.identity.vin] ?? false

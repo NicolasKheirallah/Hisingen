@@ -1,0 +1,570 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>%d trips</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d viaje</string>
+			<key>many</key>
+			<string>%d viajes</string>
+			<key>other</key>
+			<string>%d viajes</string>
+		</dict>
+	</dict>
+	<key>%@ · %d trips</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%@ · %#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d viaje</string>
+			<key>many</key>
+			<string>%d viajes</string>
+			<key>other</key>
+			<string>%d viajes</string>
+		</dict>
+	</dict>
+	<key>%d trips · %@</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@ · %@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d viaje</string>
+			<key>many</key>
+			<string>%d viajes</string>
+			<key>other</key>
+			<string>%d viajes</string>
+		</dict>
+	</dict>
+	<key>%d trips · %@ total</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@ · %@ en total</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d viaje</string>
+			<key>many</key>
+			<string>%d viajes</string>
+			<key>other</key>
+			<string>%d viajes</string>
+		</dict>
+	</dict>
+	<key>%d trips from %@ to %@, %@ in total.</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@ del %@ al %@, %@ en total.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d viaje</string>
+			<key>many</key>
+			<string>%d viajes</string>
+			<key>other</key>
+			<string>%d viajes</string>
+		</dict>
+	</dict>
+	<key>Imported %d trips.</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d viaje importado</string>
+			<key>many</key>
+			<string>%d viajes importados</string>
+			<key>other</key>
+			<string>%d viajes importados</string>
+		</dict>
+	</dict>
+	<key>Last 7 days: %d inferred trips, %@, %@ driving.</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Últimos 7 días: %#@count@, %@, %@ conduciendo.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d viaje inferido</string>
+			<key>many</key>
+			<string>%d viajes inferidos</string>
+			<key>other</key>
+			<string>%d viajes inferidos</string>
+		</dict>
+	</dict>
+	<key>%d sessions</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d sesión</string>
+			<key>many</key>
+			<string>%d sesiones</string>
+			<key>other</key>
+			<string>%d sesiones</string>
+		</dict>
+	</dict>
+	<key>%d items open</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d elemento abierto</string>
+			<key>many</key>
+			<string>%d elementos abiertos</string>
+			<key>other</key>
+			<string>%d elementos abiertos</string>
+		</dict>
+	</dict>
+	<key>%d tyres need attention</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@ atención</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d neumático requiere</string>
+			<key>many</key>
+			<string>%d neumáticos requieren</string>
+			<key>other</key>
+			<string>%d neumáticos requieren</string>
+		</dict>
+	</dict>
+	<key>%d days</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d día</string>
+			<key>many</key>
+			<string>%d días</string>
+			<key>other</key>
+			<string>%d días</string>
+		</dict>
+	</dict>
+	<key>≈ %d days</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>≈ %#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d día</string>
+			<key>many</key>
+			<string>%d días</string>
+			<key>other</key>
+			<string>%d días</string>
+		</dict>
+	</dict>
+	<key>in %d days</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>en %#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d día</string>
+			<key>many</key>
+			<string>%d días</string>
+			<key>other</key>
+			<string>%d días</string>
+		</dict>
+	</dict>
+	<key>%d hrs</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@ h</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>other</key>
+			<string>%d</string>
+		</dict>
+	</dict>
+	<key>%d charges, lowest start %@, last ended at %@</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@, inicio más bajo %@, la última terminó en %@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d carga</string>
+			<key>many</key>
+			<string>%d cargas</string>
+			<key>other</key>
+			<string>%d cargas</string>
+		</dict>
+	</dict>
+	<key>%d warnings</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d aviso</string>
+			<key>many</key>
+			<string>%d avisos</string>
+			<key>other</key>
+			<string>%d avisos</string>
+		</dict>
+	</dict>
+	<key>Fully charged in about %d minutes</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Carga completa en unos %#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d minuto</string>
+			<key>many</key>
+			<string>%d minutos</string>
+			<key>other</key>
+			<string>%d minutos</string>
+		</dict>
+	</dict>
+	<key>%d failed commands in 24 h</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@ en 24 h</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d comando fallido</string>
+			<key>many</key>
+			<string>%d comandos fallidos</string>
+			<key>other</key>
+			<string>%d comandos fallidos</string>
+		</dict>
+	</dict>
+	<key>%d observation gaps</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@ en las observaciones</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d hueco</string>
+			<key>many</key>
+			<string>%d huecos</string>
+			<key>other</key>
+			<string>%d huecos</string>
+		</dict>
+	</dict>
+	<key>%d location additions queued · applies when the car wakes</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@ en cola · se aplica cuando el coche despierta</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d ubicación añadida</string>
+			<key>many</key>
+			<string>%d ubicaciones añadidas</string>
+			<key>other</key>
+			<string>%d ubicaciones añadidas</string>
+		</dict>
+	</dict>
+	<key>%d location changes queued · applies when the car wakes</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@ de ubicación en cola · se aplica cuando el coche despierta</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d cambio</string>
+			<key>many</key>
+			<string>%d cambios</string>
+			<key>other</key>
+			<string>%d cambios</string>
+		</dict>
+	</dict>
+	<key>%d location deletions queued · applies when the car wakes</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@ de ubicación en cola · se aplica cuando el coche despierta</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d eliminación</string>
+			<key>many</key>
+			<string>%d eliminaciones</string>
+			<key>other</key>
+			<string>%d eliminaciones</string>
+		</dict>
+	</dict>
+	<key>%d alerts on</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d alerta activada</string>
+			<key>many</key>
+			<string>%d alertas activadas</string>
+			<key>other</key>
+			<string>%d alertas activadas</string>
+		</dict>
+	</dict>
+	<key>%d vehicles are muted</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d vehículo está silenciado</string>
+			<key>many</key>
+			<string>%d vehículos están silenciados</string>
+			<key>other</key>
+			<string>%d vehículos están silenciados</string>
+		</dict>
+	</dict>
+	<key>%d hr ago</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>hace %#@count@ h</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>other</key>
+			<string>%d</string>
+		</dict>
+	</dict>
+	<key>%d d ago</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>hace %#@count@ d</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>other</key>
+			<string>%d</string>
+		</dict>
+	</dict>
+	<key>%d Open</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d abierto</string>
+			<key>many</key>
+			<string>%d abiertos</string>
+			<key>other</key>
+			<string>%d abiertos</string>
+		</dict>
+	</dict>
+	<key>%d selected</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d seleccionado</string>
+			<key>many</key>
+			<string>%d seleccionados</string>
+			<key>other</key>
+			<string>%d seleccionados</string>
+		</dict>
+	</dict>
+	<key>%d found</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d encontrado</string>
+			<key>many</key>
+			<string>%d encontrados</string>
+			<key>other</key>
+			<string>%d encontrados</string>
+		</dict>
+	</dict>
+	<key>%d sessions added or updated</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d sesión añadida o actualizada</string>
+			<key>many</key>
+			<string>%d sesiones añadidas o actualizadas</string>
+			<key>other</key>
+			<string>%d sesiones añadidas o actualizadas</string>
+		</dict>
+	</dict>
+	<key>%d redacted requests retained for up to 24 hours</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@ hasta 24 horas</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d solicitud anonimizada conservada</string>
+			<key>many</key>
+			<string>%d solicitudes anonimizadas conservadas</string>
+			<key>other</key>
+			<string>%d solicitudes anonimizadas conservadas</string>
+		</dict>
+	</dict>
+	<key>%d charger sessions could not be tied to a vehicle and are kept unassigned.</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@ sin asignar.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d sesión del cargador no se ha podido vincular a un vehículo y se guarda</string>
+			<key>many</key>
+			<string>%d sesiones del cargador no se han podido vincular a un vehículo y se guardan</string>
+			<key>other</key>
+			<string>%d sesiones del cargador no se han podido vincular a un vehículo y se guardan</string>
+		</dict>
+	</dict>
+</dict>
+</plist>

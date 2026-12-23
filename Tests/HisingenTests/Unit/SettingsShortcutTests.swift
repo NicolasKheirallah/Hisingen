@@ -9,10 +9,12 @@ import Testing
 struct SettingsShortcutTests {
     @Test
     func appearanceSearchFindsTheExactLocalizedControl() {
-        for label in ["Panel Size", "Panel auto-close", "Floating Charging Panel", "Content Density"] {
+        for label in ["Panel size", "Panel auto-close", "Floating Charging Panel"] {
             let query = L10n.text(label)
             #expect(SettingsDestination.panel.matchedLabel(query) == query)
         }
+        let density = L10n.text("Content density")
+        #expect(SettingsDestination.textSize.matchedLabel(density) == density)
         let menu = L10n.text("Menu bar display")
         #expect(SettingsDestination.menuBar.matchedLabel(menu) == menu)
     }
@@ -56,7 +58,7 @@ struct SettingsShortcutTests {
             }
             #expect(target.matchedLabel("  ") == nil)
         }
-        #expect(SettingsDestination.general.matches("hotkeys"))
+        #expect(SettingsDestination.shortcuts.matches("hotkeys"))
     }
 
     @Test

@@ -38,7 +38,7 @@ extension HistoryDashboardView {
                 .disabled(!validation.isValid)
             }
             Text(L10n.text("Fill-ups are stored locally and included in lifetime cost-per-distance estimates. Add an odometer reading to unlock the economy trend."))
-                .hisType(.micro).foregroundStyle(.secondary)
+                .hisType(.label).foregroundStyle(.secondary)
         }
         .padding(16)
         .frame(width: 300)
@@ -50,13 +50,8 @@ extension HistoryDashboardView {
         let points = HistoryInsights.fuelEconomyBetweenFills(tuples)
         let priceSeries = fuelEntries.filter { $0.pricePerLiter > 0 }.sorted { $0.date < $1.date }
         guard points.count >= 2 || priceSeries.count >= 3 else {
-            return AnyView(HistoryCardSurface {
-                HisingenEmptyState(
-                    symbol: "fuelpump",
-                    title: L10n.text("Fuel trend needs more fill-ups"),
-                    message: L10n.text("Add odometer readings to at least two fill-ups, or prices to three fill-ups.")
-                )
-            })
+            return AnyView(emptyLine(symbol: "fuelpump", title: L10n.text("Fuel Economy"),
+                                     text: L10n.text("Add odometer readings to at least two fill-ups, or prices to three fill-ups.")))
         }
         let avgEconomy = points.isEmpty ? nil : points.reduce(0) { $0 + $1.litersPer100Km } / Double(points.count)
         return AnyView(HistoryCardSurface {
@@ -145,7 +140,7 @@ extension HistoryDashboardView {
                     }
                 }
                 Text(L10n.text("Economy is measured tank-to-tank and needs an odometer reading on each fill-up."))
-                    .hisType(.micro).foregroundStyle(.secondary)
+                    .hisType(.label).foregroundStyle(.secondary)
             }
         })
     }
@@ -178,7 +173,7 @@ extension HistoryDashboardView {
                                 .hisType(.label, weight: .semibold, design: .rounded)
                                 .monospacedDigit()
                             Button { fuelEntryPendingDeletion = entry } label: {
-                                Image(systemName: "trash").hisType(.micro).foregroundStyle(.secondary)
+                                Image(systemName: "trash").hisType(.label).foregroundStyle(.secondary)
                             }
                             .buttonStyle(.pressable)
                             .accessibilityLabel(L10n.text("Delete fill-up"))

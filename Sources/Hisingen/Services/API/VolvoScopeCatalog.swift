@@ -172,7 +172,7 @@ enum VolvoScopeCatalog {
         add(Self.readings(energy?.chargingCurrentLimit, key: "chargingCurrentLimit",
                           label: L10n.text("Charging current limit"), feature: .chargingDetails))
         add(Self.readings(energy?.targetBatteryChargeLevel, key: "targetBatteryChargeLevel",
-                          label: L10n.text("Charge target"), feature: .chargingDetails))
+                          label: L10n.text("Charge limit"), feature: .chargingDetails))
         add(Self.readings(
             energy?.estimatedChargingTimeToTargetBatteryChargeLevel,
             key: "estimatedChargingTimeToTargetBatteryChargeLevel",

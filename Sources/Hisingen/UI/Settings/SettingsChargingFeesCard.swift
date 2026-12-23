@@ -17,6 +17,7 @@ struct SettingsChargingFeesCard: View {
     @State private var amountText = ""
     @State private var unit: ChargingOverstayRule.Unit = .perHour
     @State private var currency = ""
+    @State private var isAdding = false
 
     private var preferences: PreferencesStore { binder.preferences }
     private var rules: [ChargingOverstayRule] { preferences.chargingOverstayRules }
@@ -37,154 +38,69 @@ struct SettingsChargingFeesCard: View {
     private var canAdd: Bool { !target.isEmpty && amount != nil }
 
     var body: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 10) {
-                CardHeader(symbol: "parkingsign.circle", title: L10n.text("Idle and Overstay Fees"),
-                           color: HisingenTheme.semanticWarning)
-                Text(L10n.text("Charge a fee when a car stays plugged in after charging finishes. Hisingen shows it on a session only where the paired charger recorded the session running past the charge's end."))
-                    .hisType(.caption)
-                    .foregroundStyle(HisingenTheme.inkMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                if rules.isEmpty {
-                    Text(L10n.text("No fee rules yet. Add one for a charger or a location."))
-                        .hisType(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    VStack(spacing: 4) {
-                        ForEach(rules) { rule in
-                            ruleRow(rule)
-                            if rule.id != rules.last?.id {
-                                Divider().opacity(HisingenTheme.dividerOpacity)
-                            }
-                        }
+        SettingsCard(
+            L10n.text("Idle and Overstay Fees"),
+            note: L10n.text("Charge a fee when a car stays plugged in after charging finishes. Hisingen shows it on a session only where the paired charger recorded the session running past the charge's end."),
+            accessory: {
+                if !isAdding {
+                    Button(L10n.text("Add Rule")) { isAdding = true }
+                        .buttonStyle(.hisSecondary)
+                        .controlSize(.small)
+                }
+            }, content: {
+                ForEach(rules) { rule in
+                    SettingsActionRow(
+                        title: scopeLabel(rule), detail: L10n.format("%@ after %d min grace", rule.rateText, rule.graceMinutes),
+                        button: L10n.text("Remove"), isDestructive: true) {
+                        preferences.removeChargingOverstayRule(id: rule.id)
+                        binder.bump()
                     }
                 }
-
-                PanelRule()
-                addForm
-            }
-        }
+                if isAdding { addForm.transition(.hisDrop) }
+            })
+        .hisAnimation(Motion.layout, value: isAdding)
         .onAppear {
             if currency.isEmpty { currency = preferences.currencySymbol }
             if chargerID.isEmpty { chargerID = pairings.first?.chargerID ?? "" }
         }
     }
 
-    private func ruleRow(_ rule: ChargingOverstayRule) -> some View {
-        HStack(spacing: 8) {
-            HisSymbol(rule.scope == .charger ? "powerplug" : "mappin.and.ellipse")
-                .hisType(.body)
-                .foregroundStyle(.secondary)
-                .frame(width: 16)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(scopeLabel(rule))
-                    .hisType(.label, weight: .medium)
-                Text(L10n.format("%@ after %d min grace", rule.rateText, rule.graceMinutes))
-                    .hisType(.micro)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            Menu {
-                Button(L10n.text("Remove"), role: .destructive) {
-                    preferences.removeChargingOverstayRule(id: rule.id)
-                    binder.bump()
-                }
-            } label: {
-                Image(systemName: "ellipsis.circle")
-                    .hisType(.body)
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-            .accessibilityLabel(L10n.format("Options for the %@ rule", scopeLabel(rule)))
-        }
-        .padding(.vertical, 2)
-    }
-
+    @ViewBuilder
     private var addForm: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Picker("", selection: $scope) {
-                    Text(L10n.text("Charger")).tag(ChargingOverstayRule.Scope.charger)
-                    Text(L10n.text("Location")).tag(ChargingOverstayRule.Scope.location)
-                }
-                .labelsHidden()
-                .accessibilityLabel(L10n.text("Rule applies to"))
-                .controlSize(.small)
-                .frame(maxWidth: 120)
-
-                if scope == .charger {
-                    Picker("", selection: $chargerID) {
-                        ForEach(pairings, id: \.identity) { pairing in
-                            Text(pairing.chargerName.isEmpty ? pairing.chargerID : pairing.chargerName)
-                                .tag(pairing.chargerID)
-                        }
-                    }
-                    .labelsHidden()
-                    .accessibilityLabel(L10n.text("Charger"))
-                    .controlSize(.small)
-                    .frame(maxWidth: 200)
-                    .disabled(pairings.isEmpty)
-                    if pairings.isEmpty {
-                        Text(L10n.text("Pair a charger first."))
-                            .hisType(.micro)
-                            .foregroundStyle(.secondary)
-                    }
-                } else {
-                    TextField(L10n.text("Location name"), text: $locationName)
-                        .hisField()
-                        .accessibilityLabel(L10n.text("Location name"))
-                }
-            }
-
-            HStack(spacing: 8) {
-                Text(L10n.text("Grace period"))
-                    .hisType(.caption)
-                    .foregroundStyle(.secondary)
-                Picker("", selection: $graceMinutes) {
-                    ForEach([0, 5, 10, 15, 20, 30, 45, 60], id: \.self) { minutes in
-                        Text(L10n.format("%d min", minutes)).tag(minutes)
-                    }
-                }
-                .labelsHidden()
-                .accessibilityLabel(L10n.text("Grace period"))
-                .controlSize(.small)
-                .frame(maxWidth: 90)
-
-                Text(L10n.text("Fee"))
-                    .hisType(.caption)
-                    .foregroundStyle(.secondary)
-                TextField("", text: $amountText)
-                    .hisField()
-                    .frame(width: 76)
-                    .multilineTextAlignment(.trailing)
-                    .accessibilityLabel(L10n.text("Fee"))
-                TextField("", text: $currency)
-                    .hisField()
-                    .frame(width: 48)
-                    .multilineTextAlignment(.trailing)
-                    .accessibilityLabel(L10n.text("Currency"))
-                Picker("", selection: $unit) {
-                    ForEach(ChargingOverstayRule.Unit.allCases, id: \.self) { unit in
-                        Text(unit.displayName).tag(unit)
-                    }
-                }
-                .labelsHidden()
-                .accessibilityLabel(L10n.text("Fee unit"))
-                .controlSize(.small)
-                .frame(maxWidth: 130)
-                Spacer(minLength: 0)
-            }
-
-            Button {
-                add()
-            } label: {
-                Text(L10n.text("Add Rule")).frame(minHeight: 24)
-            }
-            .buttonStyle(.hisSecondary)
-            .controlSize(.small)
-            .disabled(!canAdd)
+        SettingsPickerRow(L10n.text("Rule applies to"), selection: $scope, options: [.charger, .location]) {
+            $0 == .charger ? L10n.text("Charger") : L10n.text("Location")
         }
+        if scope == .charger {
+            SettingsRow(L10n.text("Charger"), detail: pairings.isEmpty ? L10n.text("Pair a charger first.") : nil) {
+                if !pairings.isEmpty {
+                    SettingsMenuPicker(L10n.text("Charger"), selection: $chargerID, options: pairings.map(\.chargerID)) { id in
+                        let name = pairings.first { $0.chargerID == id }?.chargerName ?? ""
+                        return name.isEmpty ? id : name
+                    }
+                }
+            }
+        } else {
+            SettingsRow(L10n.text("Location name")) {
+                HisTextField("", text: $locationName, label: L10n.text("Location name")).frame(width: 190)
+            }
+        }
+        SettingsPickerRow(L10n.text("Grace period"), selection: $graceMinutes, options: [0, 5, 10, 15, 20, 30, 45, 60]) {
+            L10n.format("%d min", $0)
+        }
+        SettingsRow(L10n.text("Fee")) {
+            HStack(spacing: 6) {
+                HisTextField("0", text: $amountText, label: L10n.text("Fee")).frame(width: 64).multilineTextAlignment(.trailing)
+                HisTextField("kr", text: $currency, label: L10n.text("Currency")).frame(width: 48)
+                SettingsMenuPicker(L10n.text("Fee unit"), selection: $unit, options: ChargingOverstayRule.Unit.allCases) { $0.displayName }
+            }
+        }
+        HStack(spacing: 8) {
+            Spacer()
+            Button(L10n.text("Cancel")) { isAdding = false }.buttonStyle(.hisSecondary)
+            Button(L10n.text("Add Rule"), action: add).buttonStyle(.hisProminent).disabled(!canAdd)
+        }
+        .controlSize(.small)
+        .padding(.top, 10)
     }
 
     private func add() {
@@ -196,7 +112,8 @@ struct SettingsChargingFeesCard: View {
             currencySymbol: symbol.isEmpty ? preferences.currencySymbol : symbol
         ))
         amountText = ""
-        if scope == .location { locationName = "" }
+        locationName = ""
+        isAdding = false
         binder.bump()
     }
 
@@ -209,5 +126,4 @@ struct SettingsChargingFeesCard: View {
             return rule.target
         }
     }
-
 }

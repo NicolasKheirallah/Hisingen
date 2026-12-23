@@ -47,7 +47,12 @@ final class RecurringReportController {
         self.now = now
         self.calendar = calendar
         self.scheduler = AsyncTimerLoop(wait: wait)
+        NotificationCenter.default.addObserver(self, selector: #selector(folderChanged), name: AutomaticReport.folderChanged, object: nil)
     }
+
+    @objc private func folderChanged() { reload() }
+
+    private var savesReports: Bool { AutomaticReport.folder(in: preferences.d) != nil }
 
     var isArmed: Bool { scheduler.isArmed }
 
@@ -67,7 +72,7 @@ final class RecurringReportController {
 
     /// Re-reads the setting. Called at launch and when the reader changes the cadence in Settings.
     func reload() {
-        guard preferences.recurringReportEnabled else {
+        guard preferences.recurringReportEnabled || savesReports else {
             scheduler.cancel()
             return
         }
@@ -93,6 +98,7 @@ final class RecurringReportController {
         evaluationInProgress = true
         defer { evaluationInProgress = false }
 
+        await saveFinishedMonth(now: moment)
         guard let due = duePeriod(now: moment) else { return }
         guard let report = await loadReport(due.period, due.name) else {
             // The load failed rather than the window being empty; retry on the next tick instead of
@@ -110,5 +116,17 @@ final class RecurringReportController {
         let title = L10n.format("%@ report · %@", report.period.cadence.title, report.period.titleText())
         notifier.notifyReport(title: title, body: VehiclePeriodReport.summaryText(report))
         logger.info("Posted recurring report for \(report.period.key, privacy: .public)")
+    }
+
+    /// Writes last month's PDF once. A failed write is tried again on the next tick.
+    private func saveFinishedMonth(now moment: Date?) async {
+        guard savesReports, let vehicle = activeVehicle(), !vehicle.vin.isEmpty else { return }
+        let month = ReportCadence.monthly.completedPeriod(endingAt: moment ?? now(), calendar: calendar)
+        guard !AutomaticReport.isSaved(month.key, vin: vehicle.vin, in: preferences.d),
+              let report = await loadReport(month, vehicle.name) else { return }
+        guard AutomaticReport.save(report, vin: vehicle.vin, in: preferences.d) else {
+            logger.error("The automatic report could not be written; it will retry on the next tick")
+            return
+        }
     }
 }

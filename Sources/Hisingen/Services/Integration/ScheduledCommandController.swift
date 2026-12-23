@@ -31,6 +31,8 @@ final class ScheduledCommandController {
         var count: Int
     }
     private var failedSends: [UUID: FailedSends] = [:]
+    /// The schedules as they were at the last reload, to tell an edit from a wake; nil before the first.
+    private var known: [UUID: ScheduledCommand]?
 
     /// How long to wait before trying a deferred or failed occurrence again.
     static let retryInterval: TimeInterval = 60
@@ -78,6 +80,12 @@ final class ScheduledCommandController {
         reload()
     }
 
+    /// Takes the saved schedules as they are, so the first edit counts as one even when nothing was
+    /// started at launch, as in demo mode.
+    func rememberSchedules() {
+        known = Dictionary(preferences.scheduledCommands.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
     func stop() {
         scheduler.cancel()
     }
@@ -85,10 +93,33 @@ final class ScheduledCommandController {
     /// Re-reads the schedules. Called at launch and whenever the reader edits one.
     func reload() {
         scheduler.cancel()
+        skipMomentsBeforeEdits()
         guard !preferences.scheduledCommands.isEmpty else { return }
         Task { @MainActor [weak self] in
             await self?.evaluate()
         }
+    }
+
+    /// The catch-up window is for a Mac that woke late. A schedule that was just added, switched on
+    /// or moved starts with its next moment, so that setting it never acts on the car there and then.
+    private func skipMomentsBeforeEdits() {
+        let schedules = preferences.scheduledCommands
+        defer { rememberSchedules() }
+        guard let known else { return }
+        let moment = now()
+        for schedule in schedules {
+            if let before = known[schedule.id], before.isEnabled == schedule.isEnabled, before.hour == schedule.hour,
+               before.minute == schedule.minute, before.weekdays == schedule.weekdays { continue }
+            guard let past = schedule.mostRecentFireDate(atOrBefore: moment, calendar: calendar) else { continue }
+            preferences.setScheduledCommandFiredOccurrence(
+                ScheduledCommand.occurrenceKey(id: schedule.id, fireDate: past, calendar: calendar), for: schedule.id)
+        }
+    }
+
+    /// Lets an occurrence be tried again, unless the schedule was edited while it was being sent.
+    private func reopen(_ key: String, for id: UUID) {
+        guard preferences.scheduledCommandFiredOccurrence(for: id) == key else { return }
+        preferences.setScheduledCommandFiredOccurrence(nil, for: id)
     }
 
     /// The next moment an action is due, for the settings card's "next" line.
@@ -135,7 +166,7 @@ final class ScheduledCommandController {
             case .deferred:
                 // Nothing reached the car, so the occurrence goes back in the ledger and a short
                 // timer tries it again for as long as the catch-up window lasts.
-                preferences.setScheduledCommandFiredOccurrence(nil, for: schedule.id)
+                reopen(key, for: schedule.id)
                 retryNeeded = true
             case .failed:
                 // A failure includes a request lost to the network, which the car may still have
@@ -145,7 +176,7 @@ final class ScheduledCommandController {
                 let failures = earlier + 1
                 if failures < Self.maxFailedSends, schedule.routineID == nil, AutomationCommandPolicy.isSafeToRepeat(schedule.command) {
                     failedSends[schedule.id] = FailedSends(occurrence: key, count: failures)
-                    preferences.setScheduledCommandFiredOccurrence(nil, for: schedule.id)
+                    reopen(key, for: schedule.id)
                     retryNeeded = true
                 } else {
                     failedSends[schedule.id] = nil

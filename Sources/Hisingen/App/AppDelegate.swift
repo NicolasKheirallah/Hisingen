@@ -15,7 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
     /// `VehicleDatabase.shared`, so every consumer must share this same instance (and its
     /// SQLite handle) rather than opening parallel connections to the same file.
     let vehicleDatabase = VehicleDatabase.shared
-    lazy var stateStore = VehicleStateStore(database: vehicleDatabase, preferences: preferences)
+    lazy var stateStore = VehicleStateStore(database: vehicleDatabase, preferences: preferences, receipts: .standard)
     lazy var fleetStore = FleetStore(stateStore: stateStore, preferences: preferences)
     let reverseGeocoder = ReverseGeocoder()
     lazy var miniPanel = ChargingMiniPanelController(preferences: preferences)
@@ -50,7 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
     /// Re-checks the weekly history prune while the app stays running.
     private var retentionTimer: Timer?
     private var backupTimer: Timer?
-    /// Most recent remote-command outcome, mirrored into the Controls tab for an inline banner.
+    /// Most recent remote-command outcome, shown by the panel under its tab bar.
     var lastRemoteCommandFeedback: RemoteCommandFeedback?
     var commandCoordinator: CommandCoordinator!
     var calendarPreconditioning: CalendarPreconditioningController!
@@ -73,6 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
     /// Optional Home Assistant integration for a home charger. Inert until the reader pairs one.
     lazy var homeCharging = HomeChargingModel(preferences: preferences, database: vehicleDatabase)
     var settingsWindow: NSWindow?
+    let settingsModel = SettingsWindowModel()
     private let servicesProvider = HisingenServicesProvider()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -364,6 +365,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
         vehicleSession.resume()
         startCommandLineHost()
         urlRouter.startHandlingAppleEvents()
+        scheduledCommands.rememberSchedules()
         if !preferences.isDemoMode {
             // Demo mode is a local sample: no provider session, no garage scan, no price or
             // charger traffic. The session controller already served the seeded snapshot.
@@ -448,6 +450,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
         guard SpotlightIndexer.isHisingenActivity(userActivity) else { return false }
         let identifier = userActivity.userInfo?[CSSearchableItemActivityIdentifier] as? String
         let known = VehicleBrand.allCases.flatMap { preferences.knownVINs(for: $0) }
+        if let identifier, let trip = TripSpotlight.target(of: identifier, among: known) {
+            NSApp.activate(ignoringOtherApps: true)
+            selectVehicle(vin: trip.vin)
+            LogDayRequest.shared.target = trip
+            statusController.openDetachedWindow(initialTab: .history)
+            return true
+        }
         if let identifier,
            let vin = SpotlightIndexer.vin(forActivityIdentifier: identifier, among: known) {
             NSApp.activate(ignoringOtherApps: true)
@@ -457,9 +466,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
         return true
     }
 
+    func applicationDidResignActive(_ notification: Notification) { SettingsSync.writeSoon(preferences) }
+
     func applicationDidBecomeActive(_ notification: Notification) {
         statusController.refreshGlobalHotKeyAccess()
         notifier.refreshAuthorizationStatus()
+        // A Focus or a shortcut may have changed settings meanwhile. That is not the reader's change to undo.
+        preferences.settingsHistory.synchronize()
         if vehicleSession.sessionValid { vehicleSession.refreshIfStale() }
     }
 
@@ -470,6 +483,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
         statusController.render(data: vehicleSession.latest, error: vehicleSession.lastError,
                                signInRequired: vehicleSession.signInRequired,
                                diagnostics: vehicleSession.lastDiagnostics)
+        updateSettingsWindow()
     }
 
     @objc private func systemAppearanceDidChange() {

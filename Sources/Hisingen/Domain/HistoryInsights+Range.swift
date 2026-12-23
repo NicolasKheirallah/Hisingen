@@ -14,7 +14,14 @@ extension HistoryInsights {
               batteryPercentage.isFinite, (0...100).contains(batteryPercentage) else { return nil }
         // Older rows without a unit cannot distinguish electric consumption from fuel.
         let electricRecords = records.filter { $0.vin == vin && $0.averageConsumptionUnit == "kwh" }
-        let points = efficiencyTrend(from: electricRecords)
+        return historicalRange(from: efficiencyTrend(from: electricRecords),
+                               usableCapacityKwh: usableCapacityKwh, batteryPercentage: batteryPercentage)
+    }
+
+    static func historicalRange(from points: [EfficiencyPoint], usableCapacityKwh: Double,
+                                batteryPercentage: Double) -> HistoricalRangeEstimate? {
+        guard usableCapacityKwh.isFinite, usableCapacityKwh > 0,
+              batteryPercentage.isFinite, (0...100).contains(batteryPercentage) else { return nil }
         guard points.count >= 3, let first = points.first, let last = points.last,
               last.timestamp.timeIntervalSince(first.timestamp) >= 86_400 else { return nil }
         let consumption = points.map(\.kwhPer100Km)

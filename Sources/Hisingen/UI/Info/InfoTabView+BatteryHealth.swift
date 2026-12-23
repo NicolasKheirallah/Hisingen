@@ -75,7 +75,7 @@ extension InfoTabView {
                                 .frame(width: 60)
                                 .tint(statusColor)
                                 .hisAnimation(Motion.progress, value: soh)
-                            Text(String(format: "%.1f%%", locale: L10n.displayLocale, soh))
+                            Text(Format.percent(soh, decimals: 1))
                                 .hisType(.label, weight: .bold)
                                 .foregroundStyle(statusColor)
                                 .hisTelemetryValue(soh, reduceMotion: reduceMotion)
@@ -84,7 +84,7 @@ extension InfoTabView {
                     .padding(.vertical, 2)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(L10n.text("Calculated state of health"))
-                    .accessibilityValue(String(format: "%.1f%%", locale: L10n.displayLocale, soh))
+                    .accessibilityValue(Format.percent(soh, decimals: 1))
 
                     Text(estimate.methodologySummary)
                         .hisType(.micro)
@@ -110,7 +110,7 @@ extension InfoTabView {
                     KVRow(L10n.text("Last 100% calculation"),
                           Format.dateTimeFormatter.string(from: estimate.recordedAt),
                           symbol: "clock")
-                    KVRow(L10n.text("Calculated Degradation"), String(format: "%.1f%%", locale: L10n.displayLocale, deg), symbol: "arrow.down.right.circle", valueWarning: deg > 15.0, info: estimate.methodologySummary)
+                    KVRow(L10n.text("Calculated Degradation"), Format.percent(deg, decimals: 1), symbol: "arrow.down.right.circle", valueWarning: deg > 15.0, info: estimate.methodologySummary)
                     KVRow(L10n.text("Estimated Usable Capacity"), String(format: "%.1f kWh / %.1f kWh (%.1f kWh nominal)", locale: L10n.displayLocale, usable, factoryUsable, nominal), symbol: "battery.100", info: L10n.text("Calculated from the displayed SoH estimate and configured reference capacity. It is not a measured BMS capacity."))
                     KVRow(L10n.text("Typical Warranty Reference"), L10n.text("70% / 160,000 km (8 Years)"), symbol: "shield.lefthalf.filled", info: L10n.text("General reference only. Warranty coverage varies by vehicle, market and in-service date; verify your vehicle documents."))
 

@@ -74,6 +74,7 @@ struct VehicleEraseScopeTests {
             // The Volvo brand has no `theme_for_volvo` key here, so a vehicle whose per-VIN
             // theme was erased reads back the brand default rather than the seeded theme.
             ("vehicle_log_filters_v1", true, { !preferences.logFilters(for: $0).isEmpty }),
+            ("vehicle_log_settings_v1", true, { preferences.logSettings(for: $0).monthlyBudget == 500 }),
             ("vehicle_now_controls_v1", true, { preferences.customNowControls(for: $0) == [.climate] }),
             ("vehicle_themes_v1", true, { preferences.theme(for: $0, brand: .volvo) == .aurora }),
         ]
@@ -111,6 +112,10 @@ struct VehicleEraseScopeTests {
             chargingSessionActive: false, interruptionSamples: 0, lowBatteryNotified: false))
         harness.preferences.setLogFilter(LogFilter(category: .charging), saved: true, for: vin)
         harness.preferences.setCustomNowControls([.climate], for: vin)
+        var logSettings = LogSettings()
+        logSettings.monthlyBudget = 500
+        logSettings.places = [NamedPlace(name: "Home", latitude: 57.7, longitude: 11.97)]
+        harness.preferences.setLogSettings(logSettings, for: vin)
         harness.preferences.setVehicleNickname("Nickname \(vin)", for: vin)
         harness.preferences.setPlannerNotifiedWindowEnd(
             Date(timeIntervalSince1970: 1_700_000_000), for: vin)
@@ -139,7 +144,7 @@ struct VehicleEraseScopeTests {
         try seed(harness, vin: vinA)
         try seed(harness, vin: vinB)
         let stores = perVehicleStores(harness)
-        #expect(stores.count == 14, "every per-VIN store has to be covered by this erase")
+        #expect(stores.count == 15, "every per-VIN store has to be covered by this erase")
 
         for store in stores {
             #expect(store.isPresent(vinA), "\(store.key) was not seeded for the erased vehicle")
@@ -151,6 +156,18 @@ struct VehicleEraseScopeTests {
         for store in stores {
             #expect(!store.isPresent(vinA), "\(store.key) survived the erase")
             #expect(store.isPresent(vinB), "\(store.key) lost the untouched vehicle")
+        }
+    }
+
+    @Test
+    func signingACarOutDuringAFocusStillLetsTheFocusUnmuteIt() throws {
+        let harness = Harness()
+        for scope in [LocalDataEraser.Scope.detach(.vehicle(vinA)), .detach(.all)] {
+            harness.preferences.beginFocusMute(true, for: vinA)
+            try harness.eraser.perform(scope)
+            #expect(harness.preferences.isMuted(vin: vinA))
+            harness.preferences.endFocusMute()
+            #expect(!harness.preferences.isMuted(vin: vinA), "\(scope)")
         }
     }
 
@@ -345,6 +362,8 @@ struct VehicleEraseScopeTests {
         }
 
         try harness.eraser.perform(.locations(.vehicle(vinA)))
+        #expect(harness.preferences.logSettings(for: vinA).places.isEmpty, "a named place is a coordinate")
+        #expect(harness.preferences.logSettings(for: vinB).places.count == 1)
 
         for store in stores {
             if store.key == "cached_vehicle_snapshots_v1" {

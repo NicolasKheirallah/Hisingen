@@ -30,75 +30,24 @@ struct SettingsElectricityCard: View {
     }
 
     var body: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 12) {
-                CardHeader(symbol: "bolt.circle", title: L10n.text("Electricity"), color: HisingenTheme.semanticWarning)
-
-                HStack(spacing: 8) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(L10n.text("Country"))
-                            .hisType(.body, weight: .medium)
-                        if preferences.hasPriceSource {
-                            Text(L10n.text("Market prices, providers and the charging planner are available"))
-                                .hisType(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    Spacer()
-                    Picker("", selection: binder(\.marketCountry, .features)) {
-                        ForEach(MarketCountry.allCases) { country in
-                            Text(country.title).tag(country)
-                        }
-                    }
-                    .labelsHidden()
-                    .accessibilityLabel(L10n.text("Country"))
-                    .controlSize(.small)
-                    .frame(maxWidth: 160)
-                }
-
-                if preferences.marketCountry.offersMarketPricing {
-                    priceZoneSection
-                }
-                if Self.showsEuropeanSpotSection(preferences) {
-                    SettingsEuropeanSpotSection(binder: binder)
-                }
-
-                Divider().opacity(HisingenTheme.dividerOpacity)
-
-                SettingsElectricityRateSection(
-                    binder: binder,
-                    offersAutomatic: preferences.hasPriceSource,
-                    gridTariff: gridTariff
-                )
-
-                Divider().opacity(HisingenTheme.dividerOpacity)
-                SettingsGridCarbonSection(binder: binder)
-            }
+        SettingsCard(L10n.text("Electricity Rate"), note: L10n.text("What charge costs are worked out from, everywhere in Hisingen.")) {
+            SettingsPickerRow(
+                L10n.text("Country"),
+                detail: preferences.hasPriceSource ? L10n.text("Market prices, providers and the charging planner are available") : nil,
+                selection: binder(\.marketCountry, .features), options: MarketCountry.allCases) { $0.title }
+            if preferences.marketCountry.offersMarketPricing { priceZoneSection }
+            if Self.showsEuropeanSpotSection(preferences) { SettingsEuropeanSpotSection(binder: binder) }
+            SettingsElectricityRateSection(binder: binder, offersAutomatic: preferences.hasPriceSource, gridTariff: gridTariff)
+            SettingsGridCarbonSection(binder: binder)
         }
         .hisAnimation(Motion.layout, value: preferences.marketCountry)
     }
+
     @ViewBuilder
     private var priceZoneSection: some View {
-        HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(L10n.text("Price Zone"))
-                    .hisType(.body, weight: .medium)
-                Text(L10n.text("Used for spot prices and when Tibber prices are unavailable."))
-                    .hisType(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer()
-            Picker(L10n.text("Electricity price zone"), selection: binder(\.electricityPriceZone, .features)) {
-                ForEach(ElspotZone.allCases) { zone in
-                    Text(zone.title).tag(zone)
-                }
-            }
-            .labelsHidden()
-            .controlSize(.small)
-            .frame(maxWidth: 160)
-        }
-
+        SettingsPickerRow(
+            L10n.text("Price Zone"), detail: L10n.text("Used for spot prices and when Tibber prices are unavailable."),
+            selection: binder(\.electricityPriceZone, .features), options: ElspotZone.allCases) { $0.title }
         if let tibberZone, tibberZone != preferences.electricityPriceZone {
             zoneSuggestion(tibberZone, message: L10n.format("Tibber puts this home in %@", tibberZone.title))
         }
@@ -108,20 +57,10 @@ struct SettingsElectricityCard: View {
     }
 
     private func zoneSuggestion(_ zone: ElspotZone, message: String) -> some View {
-        HStack(spacing: 6) {
-            HisSymbol("location")
-                .hisType(.caption)
-                .accessibilityHidden(true)
-            Text(message)
-                .hisType(.caption)
-                .foregroundStyle(.secondary)
-            Button(L10n.text("Use")) {
-                binder(\.electricityPriceZone, .features).wrappedValue = zone
-            }
-            .buttonStyle(.hisSecondary)
-            .controlSize(.small)
-            .accessibilityLabel(L10n.format("Use %@", zone.title))
+        SettingsNotice(symbol: "location", title: message, tint: HisingenTheme.accent, button: L10n.text("Use")) {
+            binder(\.electricityPriceZone, .features).wrappedValue = zone
         }
+        .padding(.vertical, 6)
     }
 }
 

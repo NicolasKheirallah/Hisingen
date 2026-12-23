@@ -8,21 +8,23 @@ extension AppDelegate {
         showSettingsWindow()
     }
 
-    func showSettingsWindow() {
-        if let settingsWindow, settingsWindow.isVisible {
-            settingsWindow.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
-            return
+    func showSettingsWindow(destination: SettingsDestination? = nil) {
+        updateSettingsWindow(force: true)
+        let window = settingsWindow ?? makeSettingsWindow()
+        if let destination { settingsModel.request = SettingsPageRequest(page: destination) }
+        if !window.isVisible {
+            preferences.settingsHistory.synchronize()
+            statusController.dismissSettings()
         }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
 
-        let settings = SettingsView(
-            notificationPermission: statusController.notificationPermission,
-            state: vehicleSession.latest,
-            refreshError: vehicleSession.lastError,
-            fleet: fleetStore.snapshot(activeState: vehicleSession.latest),
+    private func makeSettingsWindow() -> NSWindow {
+        let settings = SettingsWindowView(
+            model: settingsModel,
             database: vehicleDatabase,
             imageCache: imageCache,
-            showsHeaderBar: false,
             onSettingsChanged: { [weak self] change in
                 guard let self else { return }
                 if case .closeSettings = change {
@@ -46,38 +48,48 @@ extension AppDelegate {
         .environment(\.preferencesStore, preferences)
         .environment(\.homeCharging, homeCharging)
 
-        let host = NSHostingController(rootView: settings)
-        let isNewWindow = settingsWindow == nil
         let openingSize = Self.settingsOpeningSize(on: NSScreen.main ?? NSScreen.screens.first)
-        let window = settingsWindow ?? NSWindow(
+        let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: openingSize),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
         )
         window.title = L10n.text("Hisingen Settings")
-        window.contentMinSize = NSSize(width: 820, height: 600)
+        let host = NSHostingController(rootView: settings)
+        host.sizingOptions = []
         window.contentViewController = host
+        window.contentMinSize = NSSize(width: 480, height: 480)
         window.isReleasedWhenClosed = false
-        if isNewWindow {
-            window.setContentSize(openingSize)
-            window.center()
-        }
-        // V3: frames saved under V2 held the old 1080 by 760 opening size and would keep winning.
-        window.setFrameAutosaveName("HisingenSettingsWindowV3")
+        window.setContentSize(openingSize)
+        window.center()
+        // V4: the page is one readable column now, so frames saved for the wide cards would open half empty.
+        window.setFrameAutosaveName("HisingenSettingsWindowV4")
         settingsWindow = window
-        statusController.dismissSettings()
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        // Coming back from the panel or another window: what was changed there is not this window's to undo.
+        NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [preferences] _ in
+            MainActor.assumeIsolated { preferences.settingsHistory.synchronize() }
+        }
+        return window
     }
 
-    /// Four fifths of the screen's usable width and six sevenths of its height, never smaller than
-    /// the old fixed size and capped so a large display does not stretch the sidebar and cards.
+    /// Hands an open window the current car, garage and permissions. It keeps its page, its scroll
+    /// position and whatever is being typed.
+    func updateSettingsWindow(force: Bool = false) {
+        guard force || settingsWindow?.isVisible == true else { return }
+        settingsModel.notificationPermission = statusController.notificationPermission
+        settingsModel.state = vehicleSession.latest
+        settingsModel.refreshError = vehicleSession.lastError
+        settingsModel.fleet = fleetStore.snapshot(activeState: vehicleSession.latest)
+        settingsModel.updateVersion = statusController.updateVersion
+    }
+
+    /// The sidebar plus one column of settings, as tall as the screen comfortably allows.
     static func settingsOpeningSize(on screen: NSScreen?) -> NSSize {
         let visible = screen?.visibleFrame.size ?? NSSize(width: 1_440, height: 900)
         return NSSize(
-            width: min(1_400, max(1_080, (visible.width * 0.8).rounded())),
-            height: min(1_000, max(760, (visible.height * 6 / 7).rounded()))
+            width: min(1_020, visible.width),
+            height: min(860, max(640, (visible.height * 0.86).rounded()))
         )
     }
 
@@ -127,18 +139,15 @@ extension AppDelegate {
             switch brand {
             case .polestar:
                 vehicleSession.switchToBrandAndResume(.polestar)
-                closeSettingsWindow()
             case .volvo:
                 if preferences.hasResumableSession(for: .volvo) {
                     vehicleSession.switchToBrandAndResume(.volvo)
-                    closeSettingsWindow()
                 } else {
                     signInCoordinator.beginVolvoSignIn(clientID: preferences.volvoClientID, clientSecret: "", vccApiKey: "", nickname: "")
                 }
             }
         case .selectVehicle(let vin):
             selectVehicle(vin: vin)
-            closeSettingsWindow()
         case .reconnectVehicle(let vin):
             vehicleSession.reconnectVehicle(vin: vin)
             Task { @MainActor [weak self] in self?.refreshSettingsSurface() }
@@ -156,6 +165,7 @@ extension AppDelegate {
             priceAlertController.reload()
         case .notifications:
             notifier.requestAuthorizationIfAnyAlertEnabled()
+            Task { await notifier.rescheduleHeldAlerts() }
             dockWarningBadge.refresh()
             priceAlertController.reload()
         case .presentation:

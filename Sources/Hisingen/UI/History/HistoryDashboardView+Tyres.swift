@@ -30,6 +30,10 @@ extension HistoryDashboardView {
         return HistoryCardSurface {
             VStack(alignment: .leading, spacing: 8) {
                 HistorySectionHeading(symbol: "gauge.medium", title: L10n.text("Tyre Pressure"), color: HisingenTheme.chartInfo)
+                // One or two readings a tyre are figures, not a trend.
+                if !positions.contains(where: { position in chronological.count { $0.position == position } >= 3 }) {
+                    ForEach(positions, id: \.self) { KVRow($0.displayName, latestPressure($0, in: chronological)) }
+                } else {
                 ChartSwitcher(.tyres) {
                     leakNotice(leak)
                     Chart {
@@ -46,6 +50,7 @@ extension HistoryDashboardView {
                             }
                         }
                     }
+                    .chartYScale(domain: .automatic(includesZero: false))
                     .historyTimeAxis(spanning: chronological.map(\.timestamp))
                     .historyYAxis(unit.suffix)
                     .frame(height: chartHeight)
@@ -61,11 +66,17 @@ extension HistoryDashboardView {
                         }
                     ))
                     .hisAnimation(Motion.progress, value: periodDataKey)
-                    HStack(spacing: 10) {
-                        ForEach(positions, id: \.self) { position in
-                            legendSwatch(tyreSeriesColors[position] ?? HisingenTheme.chartInfo,
-                                         position.displayName,
-                                         dashed: tyreIsRear(position))
+                    // Each line's latest value stands with its name. Labels at the line ends would
+                    // overlap: four tyres sit within a few kilopascals of each other.
+                    Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 4) {
+                        ForEach(Array(stride(from: 0, to: positions.count, by: 2)), id: \.self) { row in
+                            GridRow {
+                                ForEach(positions[row..<min(row + 2, positions.count)], id: \.self) { position in
+                                    legendSwatch(tyreSeriesColors[position] ?? HisingenTheme.chartInfo,
+                                                 "\(position.displayName) \(latestPressure(position, in: chronological))",
+                                                 dashed: tyreIsRear(position))
+                                }
+                            }
                         }
                     }
                 } alternative: { view in
@@ -76,8 +87,9 @@ extension HistoryDashboardView {
                         tyreAlternative(view, records: chronological, positions: positions, leaking: leak?.position)
                     }
                 }
+                }
                 Text(L10n.text("A reading is kept when a tyre's pressure changes or once an hour. A possible slow leak is a pattern to check, not a diagnosis."))
-                    .hisType(.micro).foregroundStyle(.secondary)
+                    .hisType(.label).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -93,6 +105,11 @@ extension HistoryDashboardView {
                 .foregroundStyle(HisingenTheme.semanticWarning)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    private func latestPressure(_ position: TyrePosition, in records: [TyrePressureRecord]) -> String {
+        records.last { $0.position == position }
+            .map { Format.pressure(kilopascals: $0.kilopascals, unit: preferences.pressureUnit) } ?? "–"
     }
 
     func tyreIsRear(_ position: TyrePosition) -> Bool {

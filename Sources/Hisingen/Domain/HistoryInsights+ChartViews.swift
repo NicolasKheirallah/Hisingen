@@ -7,7 +7,7 @@ extension HistoryInsights {
     /// Trip starts per weekday and hour. Rows follow the calendar's own first weekday.
     static func tripsByWeekdayAndHour(_ trips: [TripHistoryEntry], calendar: Calendar = .current) -> [[Int]] {
         var grid = Array(repeating: Array(repeating: 0, count: 24), count: 7)
-        for trip in trips {
+        for trip in trips.observed {
             let row = (calendar.component(.weekday, from: trip.startedAt) - calendar.firstWeekday + 7) % 7
             grid[row][calendar.component(.hour, from: trip.startedAt)] += 1
         }
@@ -21,7 +21,8 @@ extension HistoryInsights {
     }
 
     static func tripsByDayPart(_ trips: [TripHistoryEntry], calendar: Calendar = .current) -> [DayPartTrips] {
-        [TimeOfDay.morning, .afternoon, .evening, .night].map { part in
+        let trips = trips.observed
+        return [TimeOfDay.morning, .afternoon, .evening, .night].map { part in
             let matching = trips.filter { timeOfDay(for: $0.startedAt, calendar: calendar) == part }
             let weekend = matching.filter { calendar.isDateInWeekend($0.startedAt) }.count
             return DayPartTrips(part: part, weekday: matching.count - weekend, weekend: weekend)

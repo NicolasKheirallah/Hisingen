@@ -6,7 +6,8 @@ struct SettingsEuropeanSpotSection: View {
     let binder: PreferenceBinder
     @State private var token = ""
     @State private var error: String?
-    @State private var zone: EuropeanSpotZone = .no1
+    /// Nil until the reader picks one: a default would price another country's electricity.
+    @State private var zone: EuropeanSpotZone?
     /// Whether the Keychain actually holds a token. The zone preference alone is not proof: it
     /// survives a failed write, and Erase All Data can remove the item behind this view's back.
     @State private var hasSavedToken = false
@@ -17,43 +18,44 @@ struct SettingsEuropeanSpotSection: View {
     /// Static so the literals are validated once, outside the view body.
     private enum Links {
         static let instructions = URL(string: "https://transparencyplatform.zendesk.com/hc/en-us/articles/12845911031188-How-to-get-security-token")!
-        static let platform = URL(string: "https://transparency.entsoe.eu/")!
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Link(L10n.text("ENTSO-E Transparency Platform"), destination: Links.instructions)
-                .hisType(.label, weight: .semibold)
-
-            Picker(L10n.text("Price Zone"), selection: $zone) {
-                ForEach(EuropeanSpotZone.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .onChange(of: zone) { _, selected in
-                guard hasSavedToken else { return }
-                preferences.europeanSpotZone = selected
-                binder.bump()
-                binder.notify(.features)
-            }
-
-            if hasSavedToken {
-                HStack {
-                    Label(L10n.text("Key saved"), systemImage: "checkmark.seal")
-                    Spacer()
-                    Button(L10n.text("Remove")) { removeToken() }
-                        .buttonStyle(.hisSecondary)
-                }
-            } else {
-                HStack {
-                    HisSecureField("ENTSO-E", text: $token)
-                    Button(L10n.text("Save")) { Task { await saveToken() } }
-                        .buttonStyle(.hisSecondary)
-                        .disabled(isSaving || token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        VStack(alignment: .leading, spacing: 0) {
+            SettingsPickerRow(
+                L10n.text("Price Zone"), detail: L10n.text("Your bidding zone for European spot prices."),
+                selection: Binding(get: { zone }, set: { selected in
+                    zone = selected
+                    guard hasSavedToken, let selected else { return }
+                    preferences.europeanSpotZone = selected
+                    binder.bump()
+                    binder.notify(.features)
+                }),
+                options: (hasSavedToken ? [] : [nil]) + EuropeanSpotZone.allCases.map(Optional.some)
+            ) { $0?.rawValue ?? L10n.text("Choose") }
+            SettingsRow(L10n.text("ENTSO-E Transparency Platform"),
+                        detail: hasSavedToken ? L10n.text("Key saved") : L10n.text("Spot prices need your own free token.")) {
+                if hasSavedToken {
+                    Button(L10n.text("Remove"), action: removeToken).buttonStyle(.hisSecondary).controlSize(.small)
+                } else {
+                    Link(L10n.text("Get a token"), destination: Links.instructions).hisType(.label)
                 }
             }
-            if let error { InlineValidationLabel(message: error) }
+            if !hasSavedToken {
+                SettingsRow(L10n.text("Token"), isDependent: true) {
+                    HStack(spacing: 8) {
+                        HisSecureField("", text: $token, label: L10n.text("ENTSO-E token")).frame(width: 220)
+                        Button(isSaving ? L10n.text("Checking…") : L10n.text("Save")) { Task { await saveToken() } }
+                            .buttonStyle(.hisSecondary)
+                            .controlSize(.small)
+                            .disabled(isSaving || zone == nil || token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+            }
+            if let error { InlineValidationLabel(message: error).padding(.bottom, 6) }
         }
         .task {
-            zone = preferences.europeanSpotZone ?? .no1
+            zone = preferences.europeanSpotZone
             do {
                 hasSavedToken = try await Self.readToken(preferences.keychain) != nil
             } catch {
@@ -66,7 +68,7 @@ struct SettingsEuropeanSpotSection: View {
     /// leave the planner waiting for prices it will never receive.
     private func saveToken() async {
         let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !isSaving else { return }
+        guard let zone, !trimmed.isEmpty, !isSaving else { return }
         isSaving = true
         defer { isSaving = false }
         switch await ENTSOEDayAheadClient.shared.verify(zone: zone, token: trimmed) {

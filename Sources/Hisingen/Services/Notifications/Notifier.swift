@@ -20,6 +20,7 @@ protocol NotificationDispatching: AnyObject {
     func removeDeliveredNotifications(withIdentifiers identifiers: [String])
     func removeAllDeliveredNotifications()
     func removeAllPendingNotificationRequests()
+    func pendingNotificationRequests() async -> [UNNotificationRequest]
     func setNotificationCategories(_ categories: Set<UNNotificationCategory>)
 }
 
@@ -39,6 +40,9 @@ final class SystemNotificationDispatcher: NotificationDispatching {
     }
     func removeAllPendingNotificationRequests() {
         UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+    }
+    func pendingNotificationRequests() async -> [UNNotificationRequest] {
+        await UNUserNotificationCenter.current().pendingNotificationRequests()
     }
     func setNotificationCategories(_ categories: Set<UNNotificationCategory>) {
         UNUserNotificationCenter.current().setNotificationCategories(categories)

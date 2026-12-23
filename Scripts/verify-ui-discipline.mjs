@@ -161,7 +161,8 @@ const HAPTIC_FILES = [
   // PreferenceBinder.toggle is the single write path for the settings switches
   // (SettingsDisplayCard, NotificationToggleRow and the rest), so its haptic covers them.
   'Sources/Hisingen/UI/Settings/PreferenceBinder.swift',
-  'Sources/Hisingen/UI/Settings/SettingsFeatureToggleRow.swift',
+  // SettingsToggleRow confirms the reader's own press for every switch in Settings.
+  'Sources/Hisingen/UI/Settings/SettingsRow.swift',
   'Sources/Hisingen/UI/Controls/ControlsCommandGate.swift',
   'Sources/Hisingen/UI/Components/CommandReceiptChip.swift',
 ];
@@ -217,7 +218,6 @@ const HELP_FILES = [
   'History/HistoryDashboardView.swift',
   'Settings/SettingsTabsAndCardsCard.swift',
   'Settings/TabItemPickerSheet.swift',
-  'Settings/SettingsNavigation.swift',
 ];
 function checkHelp() {
   for (const rel of HELP_FILES) {
@@ -232,7 +232,6 @@ const WASH_FILES = [
   'Shell/DismissibleNoticeBanner.swift',
   'Controls/ControlsBanners.swift',
   'Components/CommandReceiptChip.swift',
-  'Settings/SettingsNavigation.swift',
   'Settings/TabItemPickerSheet.swift',
   'History/HistoryDashboardView.swift',
 ];

@@ -25,7 +25,8 @@ struct WelcomeSignInView: View {
                                         model: accountConnection, signInError: error)
                     .padding(.horizontal, HisingenTheme.cardPadding)
             }
-            .padding(.vertical, HisingenTheme.sectionSpacing)
+            .padding(HisingenTheme.sectionSpacing)
+            .overlaysScrollBar()
             .hisAnimation(Motion.stateChange, value: error)
         }
         .frame(width: HisingenTheme.layoutWidth)

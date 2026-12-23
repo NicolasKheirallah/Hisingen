@@ -24,7 +24,7 @@ extension StatusItemController {
                 modelYear: state.identity.modelYear,
                 registrationNo: state.identity.registrationNo
             )
-            let battery = state.energy.batteryPercentage.map { String(format: "%.0f%%", locale: L10n.displayLocale, $0) } ?? "--"
+            let battery = state.energy.batteryPercentage.map { Format.percent($0) } ?? "--"
             let range = state.energy.rangeKm.map {
                 "\(preferences.distanceUnit.convert(km: $0)) \(preferences.distanceUnit.suffix)"
             } ?? "--"
@@ -86,7 +86,7 @@ extension StatusItemController {
 
         if let vin = latestState?.identity.vin, !vin.isEmpty {
             let copyItem = menu.addItem(
-                withTitle: L10n.format("Copy VIN (%@)…", String(vin.prefix(8))),
+                withTitle: L10n.text("Copy VIN"),
                 action: #selector(contextCopyVIN),
                 keyEquivalent: ""
             )
@@ -99,26 +99,11 @@ extension StatusItemController {
 
         if vins.count > 1 || otherBrandResumable {
             let switchMenu = NSMenu()
-            for (index, vin) in vins.enumerated() {
-                let snapshot = fleet.snapshot(for: vin)
-                let name: String = {
-                    if let snapshot {
-                        return preferences.formattedVehicleTitle(
-                            vin: snapshot.identity.vin, modelName: snapshot.identity.modelName, modelYear: snapshot.identity.modelYear, registrationNo: snapshot.identity.registrationNo, fallbackBrand: snapshot.model.brand
-                        )
-                    }
-                    if let car = cars.first(where: { $0.vin == vin }) {
-                        return car.displayTitle(preferences: preferences)
-                    }
-                    return preferences.privacyRedactionEnabled ? preferences.activeBrand.displayName : vin
-                }()
-                let battery = snapshot?.energy.batteryPercentage.map { " · \(Int($0))%" } ?? ""
-                let shortcut = index < 9 ? "⌃⌥\(index + 1)" : ""
-                let identifier = preferences.privacyRedactionEnabled ? "" : " (\(vin.prefix(8))...)"
-                let title = "\(name)\(battery)\(identifier)" + (shortcut.isEmpty ? "" : "   [\(shortcut)]")
+            for entry in VehicleMenuEntry.entries(fleet: fleet, activeVin: activeVin, preferences: preferences) {
+                let title = entry.label + (entry.shortcutDigit.map { "   [⌃⌥\($0)]" } ?? "")
                 let item = NSMenuItem(title: title, action: #selector(contextSwitchCar(_:)), keyEquivalent: "")
-                item.representedObject = vin
-                item.state = vin == activeVin ? .on : .off
+                item.representedObject = entry.vin
+                item.state = entry.isActive ? .on : .off
                 item.target = self
                 switchMenu.addItem(item)
             }
@@ -304,7 +289,7 @@ extension StatusItemController {
                 let cleaning = state.airQuality?.cleaningState == .on || state.airQuality?.cleaningState == .pending
                 addTargetItem(
                     to: controlsMenu,
-                    title: cleaning ? L10n.text("Stop Pre-cleaning") : L10n.text("Start Pre-cleaning"),
+                    title: (cleaning ? RemoteCommand.stopPreCleaning : .startPreCleaning).title,
                     action: #selector(contextTogglePreCleaning), target: target)
             }
 

@@ -15,8 +15,8 @@ extension AppDelegate: URLCommandRouterContext {
         statusController.selectVehicleByIndex(index)
     }
 
-    func showSettings() {
-        showSettingsWindow()
+    func showSettings(destination: SettingsDestination?) {
+        showSettingsWindow(destination: destination)
     }
 
     func toggleSettings() {

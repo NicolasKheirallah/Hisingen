@@ -32,30 +32,28 @@ struct SettingsPermissionsCard: View {
     }
 
     var body: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 12) {
-                CardHeader(symbol: "lock.shield", title: L10n.text("System permissions"), color: HisingenTheme.semanticActive)
-                row(L10n.text("Notifications"), status: notificationStatus) {
-                    if notifications == .notDetermined {
-                        open(.notifications)
-                    } else {
-                        showPane("com.apple.preference.notifications", title: L10n.text("Notifications"))
-                    }
+        SettingsCard(L10n.text("System permissions")) {
+            row(L10n.text("Notifications"), status: notificationStatus) {
+                if notifications == .notDetermined {
+                    open(.notifications)
+                } else {
+                    showPane("com.apple.preference.notifications", title: L10n.text("Notifications"))
                 }
-                row(L10n.text("Calendar Preconditioning"), status: Self.calendarStatus(calendar)) {
-                    if calendar == .notDetermined {
-                        open(.automation)
-                    } else {
-                        showPane("com.apple.preference.security?Privacy_Calendars", title: L10n.text("Calendar Preconditioning"))
-                    }
-                }
-                row(L10n.text("Keyboard Shortcuts"), status: trusted
-                    ? L10n.text("Accessibility permission granted")
-                    : L10n.text("Accessibility permission not granted")) {
-                    showPane("com.apple.preference.security?Privacy_Accessibility", title: L10n.text("Keyboard Shortcuts"))
-                }
-                NavigationRow(title: L10n.text("Remote Command Permissions")) { open(.remoteAuthorization) }
             }
+            row(L10n.text("Calendar Preconditioning"), status: Self.calendarStatus(calendar)) {
+                if calendar == .notDetermined {
+                    open(.automation)
+                } else {
+                    showPane("com.apple.preference.security?Privacy_Calendars", title: L10n.text("Calendar Preconditioning"))
+                }
+            }
+            row(L10n.text("Keyboard Shortcuts"), status: trusted
+                ? L10n.text("Accessibility permission granted")
+                : L10n.text("Accessibility permission not granted")) {
+                showPane("com.apple.preference.security?Privacy_Accessibility", title: L10n.text("Keyboard Shortcuts"))
+            }
+            NavigationRow(title: L10n.text("Remote Command Permissions")) { open(.remoteAuthorization) }
+                .settingsNavigationRow()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             calendar = EKEventStore.authorizationStatus(for: .event)
@@ -65,7 +63,7 @@ struct SettingsPermissionsCard: View {
 
     private func row(_ title: String, status: String, action: @escaping () -> Void) -> some View {
         let detail = failedPane == title ? L10n.format("%@ · %@", status, L10n.text("Unavailable")) : status
-        return NavigationRow(title: title, detail: detail, action: action)
+        return NavigationRow(title: title, detail: detail, action: action).settingsNavigationRow()
     }
 
     private func showPane(_ identifier: String, title: String) {

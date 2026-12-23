@@ -26,7 +26,14 @@
     "Pause",
     "Destination",
     "Journey Log",
-    "Server"
+    "Server",
+    "%@ (build %@)",
+    "Find",
+    "Mac",
+    "Send",
+    "Send…",
+    "Token",
+    "Version"
   ],
   "de": [
     "Details",
@@ -48,7 +55,6 @@
     "Trend",
     "Route",
     "Name",
-    "Updates",
     "Infotainment",
     "Software",
     "Software & Updates",
@@ -57,7 +63,10 @@
     "Tab",
     "Wind",
     "Journey Log",
-    "Server"
+    "Server",
+    "Mac",
+    "Token",
+    "Version"
   ],
   "es": [
     "Exterior",
@@ -66,9 +75,13 @@
     "Normal",
     "Software",
     "Error",
-    "Journey Log"
+    "Journey Log",
+    "Mac",
+    "Token"
   ],
-  "fi": [],
+  "fi": [
+    "Mac"
+  ],
   "fr": [
     "%d sessions",
     "Altitude",
@@ -92,6 +105,7 @@
     "Cloud",
     "Compact",
     "Kilopascals (kPa)",
+    "Liters (L)",
     "Segment",
     "Session",
     "Volume (litres)",
@@ -105,7 +119,12 @@
     "Services",
     "Action",
     "Distance (%@)",
-    "Journey Log"
+    "Journey Log",
+    "%@ (build %@)",
+    "%@ × %@ points",
+    "Mac",
+    "Version",
+    "Phone service"
   ],
   "it": [
     "Account",
@@ -121,9 +140,14 @@
     "Privacy",
     "Software",
     "Endpoint",
-    "Journey Log"
+    "Journey Log",
+    "%@ (build %@)",
+    "Mac",
+    "Token"
   ],
-  "ko": [],
+  "ko": [
+    "Mac"
+  ],
   "nb": [
     "Normal",
     "Optimal",
@@ -142,7 +166,11 @@
     "Pause",
     "Tariff",
     "Journey Log",
-    "Server"
+    "Server",
+    "Mac",
+    "Send",
+    "Send…",
+    "Token"
   ],
   "nl": [
     "%@ open",
@@ -166,8 +194,6 @@
     "Trend",
     "Week",
     "Route",
-    "Accounts",
-    "Updates",
     "Infotainment",
     "Model",
     "Privacy",
@@ -175,7 +201,11 @@
     "Meter",
     "Wind",
     "Journey Log",
-    "Server"
+    "Server",
+    "%@ (build %@)",
+    "Mac",
+    "Token",
+    "button.open"
   ],
   "nn": [
     "Normal",
@@ -193,11 +223,17 @@
     "Infotainment",
     "Pause",
     "Tariff",
-    "Journey Log"
+    "Journey Log",
+    "Mac",
+    "Send",
+    "Send…",
+    "Token"
   ],
   "pl": [
     "Online",
-    "Timer"
+    "Timer",
+    "Mac",
+    "Token"
   ],
   "pt": [
     "Altitude",
@@ -206,7 +242,9 @@
     "Normal",
     "Online",
     "Software",
-    "Journey Log"
+    "Journey Log",
+    "Mac",
+    "Token"
   ],
   "sv": [
     "Live",
@@ -231,7 +269,12 @@
     "Tariff",
     "Destination",
     "Journey Log",
-    "Server"
+    "Server",
+    "Mac",
+    "Token",
+    "Version"
   ],
-  "zh": []
+  "zh": [
+    "Mac"
+  ]
 }

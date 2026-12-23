@@ -53,7 +53,7 @@ struct HomeChargingInspectionTests {
     private func makeModel(_ scenario: Scenario, output: URL) async throws -> (HomeChargingModel, PreferencesStore, UserDefaults) {
         let suite = TestDefaults.suite("io.kheirallah.hisingen.tests.home-render.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
-        let keychain = KeychainStore(service: suite)
+        let keychain = KeychainStore(service: "io.kheirallah.hisingen.tests.\(UUID())")
         let preferences = PreferencesStore(defaults: defaults, keychain: keychain)
         preferences.features = FeatureSelection(enabled: [.smartChargingPlanner, .remoteCharging])
         let store = HomeChargingStore(defaults: defaults, keychain: keychain)
@@ -108,6 +108,30 @@ struct HomeChargingInspectionTests {
         }
         if scenario.sendStart { await model.send(.start) }
         return (model, preferences, defaults)
+    }
+
+    @Test func aRefusedChargerCommandIsAnnounced() async throws {
+        let (model, preferences, _) = try await makeModel(
+            Scenario(name: "announce", charger: ("connected", "0", "0", 20), rejectSwitch: true),
+            output: FileManager.default.temporaryDirectory)
+        var state = vehicle(vin: "YSMTEST", battery: 62, connection: .connected, target: 80)
+        state.chargeLocationPresence = ChargeLocationPresence(locationID: "home-loc", alias: "Home", since: nil, source: .proximity)
+        var said: [String] = []
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 500), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = NSHostingView(rootView: HomeChargerSection(state: state, model: model)
+            .environment(\.preferencesStore, preferences)
+            .environment(\.announce, Announce { said.append($0) }))
+        window.contentView?.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(200))
+        await model.send(.start)
+        for _ in 0..<30 where said.isEmpty {
+            window.contentView?.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        #expect(said.count == 1)
+        #expect(said.first?.hasPrefix(L10n.text("The charger command was rejected")) == true)
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["HISINGEN_PANEL_RENDERS"] != nil))

@@ -77,13 +77,18 @@ final class LocalDataEraser {
     /// Ends the erased sessions at their providers. Off unless the caller asks for it, so only the
     /// reader's own "erase everything" reaches the network.
     private let revokeGrants: (([StoredGrant]) -> Void)?
+    /// Nil leaves receipts alone. The app passes the real folder; a test that erases everything must
+    /// not reach the files of whoever runs it.
+    private let receipts: ReceiptStore?
 
     init(database: VehicleDatabase, preferences: PreferencesStore, imageCache: CarImageCache,
          artworkStore: VehicleArtworkStore = .shared,
          memoryCaches: VehicleMemoryCacheRegistry = .shared, beforeSQL: (@Sendable () -> Void)? = nil,
          clearWidgetSnapshot: @escaping @Sendable () -> Void = { WidgetSnapshotWriter.remove() },
          clearAccounts: (() throws -> Void)? = nil,
-         revokeGrants: (([StoredGrant]) -> Void)? = nil) {
+         revokeGrants: (([StoredGrant]) -> Void)? = nil,
+         receipts: ReceiptStore? = nil) {
+        self.receipts = receipts
         self.database = database
         self.preferences = preferences
         self.imageCache = imageCache
@@ -199,6 +204,7 @@ final class LocalDataEraser {
             dropArtworkTier(vehicles)
             if !eraseHomeCharging(vehicles) { credentialsCleared = false }
             eraseDiagnosticLogs(vehicles)
+            eraseLogFiles(vehicles)
         case .locations(let vehicles):
             // Turning the preference off is what keeps the cleared coordinates cleared. The
             // snapshot mirror goes with them: it still carries the coordinates that were just
@@ -207,6 +213,15 @@ final class LocalDataEraser {
             preferences.persistLocationHistory = false
             clearSnapshotMirror(vehicles)
             memoryCaches.dropSnapshots(vehicles)
+            // Unlike a nickname, a place the reader named is a coordinate with a label.
+            switch vehicles {
+            case .vehicle(let vin):
+                preferences.forgetNamedPlaces(for: vin)
+                TripSpotlight.remove(vin: vin)
+            case .all:
+                preferences.forgetNamedPlaces()
+                TripSpotlight.remove(vin: nil)
+            }
         case .samples, .compact:
             break
         }
@@ -296,6 +311,21 @@ final class LocalDataEraser {
             APIDiagnosticLogStore.shared.eraseVehicleLogsSynchronously(vin: vin)
         case .all:
             APIDiagnosticLogStore.shared.eraseAllLogsSynchronously()
+        }
+    }
+
+    /// Receipts the reader attached, and the note of which monthly reports were written. Reports
+    /// already saved to a folder the reader chose are theirs and stay.
+    private func eraseLogFiles(_ vehicles: VehicleScope) {
+        switch vehicles {
+        case .vehicle(let vin):
+            receipts?.erase(vin: vin)
+            AutomaticReport.forget(vin: vin, in: preferences.d)
+            TripSpotlight.remove(vin: vin)
+        case .all:
+            receipts?.eraseAll()
+            AutomaticReport.forget(vin: nil, in: preferences.d)
+            TripSpotlight.remove(vin: nil)
         }
     }
 

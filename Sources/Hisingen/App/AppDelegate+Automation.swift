@@ -153,11 +153,10 @@ extension AppDelegate {
         let title: String = report.vehiclesConsidered == 0
             ? L10n.text("Command not sent")
             : (succeeded ? L10n.text("Command sent") : L10n.text("Command failed"))
-        lastRemoteCommandFeedback = RemoteCommandFeedback(
+        showCommandResult(RemoteCommandFeedback(
             title: title, message: message, success: succeeded, remedy: nil, followUp: nil,
             commandIdentifier: command.identifier,
-            targetVIN: vehicleSession.latest?.identity.vin)
-        render()
+            targetVIN: vehicleSession.latest?.identity.vin))
         resultPresenter.present(title: title, message: message, success: succeeded, subtitle: nil)
     }
 }

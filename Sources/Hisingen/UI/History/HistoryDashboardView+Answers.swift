@@ -47,7 +47,7 @@ extension HistoryDashboardView {
         placeColumns(
             name: VStack(alignment: .leading, spacing: 1) {
                 Text(row.name).foregroundStyle(HisingenTheme.ink).lineLimit(1).truncationMode(.tail)
-                Text(L10n.format("%d sessions", row.sessionCount)).hisType(.micro).foregroundStyle(HisingenTheme.inkMuted)
+                Text(L10n.format("%d sessions", row.sessionCount)).hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
             },
             energy: GeometryReader { geometry in
                 let label: CGFloat = 62

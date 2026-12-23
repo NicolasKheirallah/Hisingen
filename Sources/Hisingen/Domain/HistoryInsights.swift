@@ -37,6 +37,8 @@ enum HistoryInsights {
         let timestamp: Date
         /// kWh per 100 km – the canonical internal unit. Presentation converts on display.
         let kwhPer100Km: Double
+        /// What the figure covers, when it covers a known distance.
+        var distanceKm: Double? = nil
     }
 
     struct OdometerPoint: Identifiable, Equatable, Sendable {
@@ -186,6 +188,12 @@ enum HistoryInsights {
         return last.timestamp.timeIntervalSince(tailStart.timestamp)
     }
 
+    /// Mean peak of the sessions that reported one. A stored 0 is an unknown peak, not a slow charge.
+    static func averageObservedPeakKw(_ sessions: [HistoricalChargingSession]) -> Double? {
+        let peaks = sessions.map(\.peakPowerKw).filter { $0 > 0 }
+        return peaks.isEmpty ? nil : peaks.reduce(0, +) / Double(peaks.count)
+    }
+
     /// Mean sessions-per-week across the observed span. `nil` for fewer than 2 sessions, since
     /// a rate isn't meaningful from a single data point.
     static func sessionsPerWeek(from sessions: [HistoricalChargingSession]) -> Double? {
@@ -280,9 +288,31 @@ enum HistoryInsights {
         return SeasonalEfficiency(coldAverage: average(cold), mildAverage: average(mild), warmAverage: average(warm))
     }
 
-    /// Mean of an efficiency series, or nil when empty.
+    /// Seasonal split over whole trips, weighted by distance so a cold errand does not outweigh a
+    /// cold motorway drive.
+    static func seasonalEfficiency(from trips: [TripHistoryEntry]) -> SeasonalEfficiency {
+        let known = trips.compactMap { trip -> (temperature: Double, consumption: Double, distanceKm: Double)? in
+            guard let consumption = trip.averageConsumption, efficiencyBounds.contains(consumption),
+                  let temperature = trip.ambientTemperatureCelsius, trip.distanceKm > 0 else { return nil }
+            return (temperature, consumption, trip.distanceKm)
+        }
+        func average(_ matches: (Double) -> Bool) -> Double? {
+            let rows = known.filter { matches($0.temperature) }
+            let distance = rows.reduce(0) { $0 + $1.distanceKm }
+            return distance > 0 ? rows.reduce(0) { $0 + $1.consumption * $1.distanceKm } / distance : nil
+        }
+        return SeasonalEfficiency(coldAverage: average { $0 < 5 }, mildAverage: average { (5...15).contains($0) },
+                                  warmAverage: average { $0 > 15 })
+    }
+
+    /// Mean of an efficiency series, weighted by distance when every point knows its own, or nil when empty.
     static func averageEfficiency(of points: [EfficiencyPoint]) -> Double? {
         guard !points.isEmpty else { return nil }
+        let distances = points.compactMap(\.distanceKm)
+        let total = distances.reduce(0, +)
+        if distances.count == points.count, total > 0 {
+            return zip(points, distances).reduce(0) { $0 + $1.0.kwhPer100Km * $1.1 } / total
+        }
         return points.reduce(0) { $0 + $1.kwhPer100Km } / Double(points.count)
     }
 
@@ -374,7 +404,7 @@ enum HistoryInsights {
     }
 
     static func longestTrip(from trips: [TripHistoryEntry]) -> TripHistoryEntry? {
-        trips.max { $0.distanceKm < $1.distanceKm }
+        trips.observed.max { $0.distanceKm < $1.distanceKm }
     }
 
     /// Average speed in km/h. `nil` for an implausibly short duration, which would otherwise
@@ -384,7 +414,7 @@ enum HistoryInsights {
     /// often) and the quotient would be our invention, not the car's. The same goes for 20 km or
     /// more at under 10 km/h: the duration then counts hours parked between two reports.
     static func averageSpeedKmh(_ trip: TripHistoryEntry) -> Double? {
-        guard trip.duration >= 30 else { return nil }
+        guard trip.duration >= 30, !trip.isReconciledGap else { return nil }
         let average = trip.distanceKm / (trip.duration / 3_600)
         if trip.distanceKm >= 20, average < 10 { return nil }
         return average <= 200 ? average : nil
@@ -857,7 +887,7 @@ extension HistoryInsights {
                                  calendar: Calendar = .current) -> [HourBucket] {
         var counts = Array(repeating: 0, count: 24)
         var distances = Array(repeating: 0.0, count: 24)
-        for trip in trips {
+        for trip in trips.observed {
             let hour = calendar.component(.hour, from: trip.startedAt)
             guard (0..<24).contains(hour) else { continue }
             counts[hour] += 1
@@ -884,6 +914,8 @@ extension HistoryInsights {
     static func weekdayWeekendDistance(from trips: [TripHistoryEntry],
                                        calendar: Calendar = .current) -> WeekdayWeekendSplit {
         var weekdayKm = 0.0, weekendKm = 0.0, weekdayCount = 0, weekendCount = 0
+        // A gap inside one day still says which day it was driven; a longer one does not.
+        let trips = trips.filter { !$0.isReconciledGap || calendar.isDate($0.startedAt, inSameDayAs: $0.endedAt) }
         for trip in trips {
             if calendar.isDateInWeekend(trip.startedAt) {
                 weekendKm += trip.distanceKm; weekendCount += 1

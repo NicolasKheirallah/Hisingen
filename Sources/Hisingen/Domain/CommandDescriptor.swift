@@ -62,7 +62,8 @@ extension RemoteCommand {
                 optimisticPatch: { state, _, _ in
                     state.climateStatus = VehicleClimateStatus(
                         activity: .heating,
-                        timeRemainingMinutes: 30,
+                        // How long the car will run is its own answer, so nothing is claimed yet.
+                        timeRemainingMinutes: nil,
                         timerTriggered: false,
                         interiorTemperatureCelsius: state.climateStatus?.interiorTemperatureCelsius,
                         requestedTemperatureCelsius: Double(temperature > 0 ? temperature : 22.0)

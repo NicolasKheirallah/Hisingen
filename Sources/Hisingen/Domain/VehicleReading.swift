@@ -35,8 +35,8 @@ extension VehicleState {
 
     var chargingEstimateDestination: String {
         if (energy.estimatedTimeToTargetMinutes ?? energy.diagnostics?.timeToTargetMinutes ?? 0) > 0 {
-            return energy.targetPercentage.map { L10n.format("Target %@", Format.percent(Double($0))) }
-                ?? L10n.text("Charge target")
+            return energy.targetPercentage.map { L10n.format("Charge limit %@", Format.percent(Double($0))) }
+                ?? L10n.text("Charge limit")
         }
         return L10n.text("Full charge")
     }

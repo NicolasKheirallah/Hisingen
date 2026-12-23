@@ -17,11 +17,6 @@ struct SettingsElectricityRateSection: View {
     /// whether the other-charges row still has a grid fee to ask for.
     var gridTariff: GridTariff = .none
 
-    @State private var electricityPrice = "2.00"
-    @State private var currencySymbol = "kr"
-    @State private var nightElectricityPrice = "2.00"
-    @State private var markupText = "0"
-    @State private var otherChargesText = "0"
     @State private var priceLookup: PriceLookup = .loading
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -43,47 +38,16 @@ struct SettingsElectricityRateSection: View {
     }
 
     var body: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L10n.text("Electricity Rate"))
-                        .hisType(.body, weight: .medium)
-                    Text(L10n.text("For charge cost estimates"))
-                        .hisType(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                if offersAutomatic {
-                    Picker("", selection: modeBinding) {
-                        ForEach(ElectricityRateMode.allCases) { mode in
-                            Text(mode.title).tag(mode)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .accessibilityLabel(L10n.text("Electricity rate mode"))
-                    .controlSize(.small)
-                    .frame(maxWidth: 210)
-                }
+        VStack(alignment: .leading, spacing: 0) {
+            if offersAutomatic {
+                SettingsPickerRow(L10n.text("Rate"), detail: L10n.text("For charge cost estimates"),
+                                  selection: modeBinding, options: ElectricityRateMode.allCases) { $0.title }
             }
-
-            if policy.isAutomatic {
-                automaticRows
-                    .transition(.hisDrop)
-            } else {
-                fixedRows
-                    .transition(.hisDrop)
-            }
+            Group { if policy.isAutomatic { automaticRows } else { fixedRows } }
+                .transition(.hisDrop)
         }
         .hisAnimation(Motion.layout, value: preferences.electricityRateMode)
         .hisAnimation(Motion.layout, value: preferences.nightTariffEnabled)
-        .onAppear {
-            electricityPrice = String(format: "%.2f", locale: L10n.displayLocale, preferences.electricityPricePerKwh)
-            currencySymbol = preferences.currencySymbol
-            nightElectricityPrice = String(format: "%.2f", locale: L10n.displayLocale, preferences.nightElectricityPricePerKwh)
-            markupText = Self.oreText(preferences.electricityMarkupOrePerKwh)
-            otherChargesText = Self.oreText(preferences.electricityOtherChargesOrePerKwh)
-        }
         .task(id: lookupID) { await loadCurrentPrice() }
     }
 
@@ -99,7 +63,6 @@ struct SettingsElectricityRateSection: View {
                 preferences.electricityRateMode = newMode
                 if newMode == .automatic {
                     preferences.currencySymbol = "kr"
-                    currencySymbol = "kr"
                 }
                 binder.bump()
                 binder.notify(.presentation)
@@ -109,84 +72,31 @@ struct SettingsElectricityRateSection: View {
 
     // MARK: - Automatic
 
+    @ViewBuilder
     private var automaticRows: some View {
-        VStack(spacing: 10) {
-            currentPriceRow
-            PanelRule()
-
-            pickerRow(
-                title: "Contract", detail: "How your contract settles the market price",
-                accessibility: "Electricity contract type"
-            ) {
-                Picker("", selection: binder(\.electricityPriceContract, .presentation)) {
-                    ForEach(ElectricityPriceContract.allCases) { contract in
-                        Text(contract.title).tag(contract)
-                    }
-                }
-            }
-
-            pickerRow(
-                title: "Provider", detail: "Your electricity retailer",
-                accessibility: "Electricity provider"
-            ) {
-                Picker("", selection: binder(\.electricityProvider, .presentation)) {
-                    ForEach(ElectricityProvider.allCases) { provider in
-                        Text(provider.title).tag(provider)
-                    }
-                }
-            }
-
-            oreRow(
-                title: "Provider markup",
-                detail: preferences.electricityProvider == .other
-                    ? L10n.text("Påslag from your price list, excluding VAT")
-                    : L10n.format("Find the påslag on your %@ price list or invoice", preferences.electricityProvider.title),
-                text: $markupText
-            ) { value in
-                preferences.electricityMarkupOrePerKwh = value
-                binder.bump()
-                binder.notify(.presentation)
-            }
-
-            oreRow(
-                title: gridTariff.hasFee ? "Energy tax" : "Tax and grid fee",
-                detail: gridTariff.hasFee
-                    ? L10n.text("Energy tax per kWh, excluding VAT. Your grid fee comes from Grid Tariff, so leave it out here.")
-                    : L10n.text("Optional: energy tax and grid fee per kWh, excluding VAT"),
-                text: $otherChargesText
-            ) { value in
-                preferences.electricityOtherChargesOrePerKwh = value
-                binder.bump()
-                binder.notify(.presentation)
-            }
-
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L10n.text("Add 25% VAT"))
-                        .hisType(.body, weight: .medium)
-                    Text(L10n.text("Spot prices exclude VAT; households pay it on the total"))
-                        .hisType(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Toggle("", isOn: binder.toggle(\.electricityIncludesVAT, .presentation))
-                    .labelsHidden()
-                    .accessibilityLabel(L10n.text("Add 25% VAT"))
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-            }
-
-            rateField(
-                title: "Rate without market prices",
-                detail: "Used for sessions the market prices do not cover",
-                symbolEditable: false
-            )
-
-            Text(L10n.text("Market prices from elprisetjustnu.se. A changed contract type applies to sessions priced from now on; earlier ones keep their settlement."))
-                .hisType(.caption)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
+        currentPriceRow
+        SettingsPickerRow(L10n.text("Contract"), detail: L10n.text("How your contract settles the market price"),
+                          selection: binder(\.electricityPriceContract, .presentation), options: ElectricityPriceContract.allCases) { $0.title }
+        SettingsPickerRow(L10n.text("Provider"), detail: L10n.text("Your electricity retailer"),
+                          selection: binder(\.electricityProvider, .presentation), options: ElectricityProvider.allCases) { $0.title }
+        oreRow(
+            "Provider markup",
+            detail: preferences.electricityProvider == .other
+                ? L10n.text("Påslag from your price list, excluding VAT")
+                : L10n.format("Find the påslag on your %@ price list or invoice", preferences.electricityProvider.title),
+            \.electricityMarkupOrePerKwh)
+        oreRow(
+            gridTariff.hasFee ? "Energy tax" : "Tax and grid fee",
+            detail: gridTariff.hasFee
+                ? L10n.text("Energy tax per kWh, excluding VAT. Your grid fee comes from Grid Tariff, so leave it out here.")
+                : L10n.text("Optional: energy tax and grid fee per kWh, excluding VAT"),
+            \.electricityOtherChargesOrePerKwh)
+        SettingsToggleRow(L10n.text("Add 25% VAT"), detail: L10n.text("Spot prices exclude VAT; households pay it on the total"),
+                          isOn: binder(\.electricityIncludesVAT, .presentation))
+        rateField("Rate without market prices", detail: "Used for sessions the market prices do not cover", \.electricityPricePerKwh,
+                  problem: "Enter a rate between 0.01 and 1,000.")
+        SettingsNote(L10n.text("Market prices from elprisetjustnu.se. A changed contract type applies to sessions priced from now on; earlier ones keep their settlement."))
+            .padding(.top, 10)
     }
 
     /// What the settings produce right now, so a wrong markup shows up as a wrong number
@@ -195,7 +105,7 @@ struct SettingsElectricityRateSection: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Text(L10n.text("What you pay now"))
-                    .hisType(.body, weight: .medium)
+                    .hisType(.body)
                 Spacer()
                 switch priceLookup {
                 case .loading:
@@ -226,11 +136,14 @@ struct SettingsElectricityRateSection: View {
             }
             if let basis = priceBasis {
                 Text(basis)
-                    .hisType(.caption)
-                    .foregroundStyle(.secondary)
+                    .hisType(.label)
+                    .foregroundStyle(HisingenTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .padding(12)
+        .background(HisingenTheme.palette.studioFill)
+        .padding(.vertical, 8)
         .accessibilityElement(children: .combine)
     }
 
@@ -262,181 +175,68 @@ struct SettingsElectricityRateSection: View {
 
     // MARK: - Fixed
 
+    @ViewBuilder
     private var fixedRows: some View {
-        VStack(spacing: 10) {
-            rateField(title: "Price per kWh", detail: "Typed-in rate for every session", symbolEditable: true)
-
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L10n.text("Night Tariff"))
-                        .hisType(.body, weight: .medium)
-                    Text(L10n.text("Splits session cost by when energy actually flowed"))
-                        .hisType(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Toggle("", isOn: binder.toggle(\.nightTariffEnabled))
-                    .labelsHidden()
-                    .accessibilityLabel(L10n.text("Night Tariff"))
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
+        rateField("Price per kWh", detail: "Typed-in rate for every session", \.electricityPricePerKwh,
+                  problem: "Enter a rate between 0.01 and 1,000.")
+        SettingsFieldRow(L10n.text("Currency symbol"), placeholder: "kr", width: 60, value: preferences.currencySymbol) { text in
+            guard SettingsValidation.isValidCurrencySymbol(text) else {
+                return L10n.text("Enter a currency symbol or code using 1–8 characters.")
             }
-            if preferences.nightTariffEnabled {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 4) {
-                        HisTextField("2.00", text: $nightElectricityPrice)
-                            .frame(width: 55)
-                            .multilineTextAlignment(.trailing)
-                            .controlSize(.small)
-                            .accessibilityLabel(L10n.text("Night rate"))
-                            .onChange(of: nightElectricityPrice) { _, _ in
-                                if let price = NumberParsing.decimal(from: nightElectricityPrice),
-                                   (0.01...1_000).contains(price) {
-                                    preferences.nightElectricityPricePerKwh = price
-                                }
-                            }
-                        Text(L10n.text("/kWh from"))
-                            .hisType(.label)
-                            .foregroundStyle(.secondary)
-                        Stepper(value: binder(\.nightTariffStartHour), in: 0...23) {
-                            Text(Format.clockTime(hour: preferences.nightTariffStartHour))
-                                .hisType(.label, design: .monospaced)
-                        }
-                        .controlSize(.small)
-                        Text(L10n.text("to"))
-                            .hisType(.label)
-                            .foregroundStyle(.secondary)
-                        Stepper(value: binder(\.nightTariffEndHour), in: 0...23) {
-                            Text(Format.clockTime(hour: preferences.nightTariffEndHour))
-                                .hisType(.label, design: .monospaced)
-                        }
-                        .controlSize(.small)
-                    }
-                    if !SettingsValidation.isValidElectricityPrice(nightElectricityPrice) {
-                        InlineValidationLabel(message: L10n.text("Enter a night rate between 0.01 and 1,000."))
-                    }
+            preferences.currencySymbol = text
+            changed()
+            return nil
+        }
+        SettingsToggleRow(L10n.text("Night tariff"), detail: L10n.text("Splits session cost by when energy actually flowed"),
+                          isOn: binder(\.nightTariffEnabled, .presentation))
+        if preferences.nightTariffEnabled {
+            rateField("Night rate", detail: nil, \.nightElectricityPricePerKwh,
+                      problem: "Enter a night rate between 0.01 and 1,000.", isDependent: true)
+            SettingsRow(L10n.text("Night hours"), isDependent: true) {
+                HStack(spacing: 6) {
+                    SettingsMenuPicker(L10n.text("Night starts"), selection: binder(\.nightTariffStartHour, .presentation),
+                                       options: Array(0...23)) { Format.clockTime(hour: $0) }
+                    Text(L10n.text("to")).hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
+                    SettingsMenuPicker(L10n.text("Night ends"), selection: binder(\.nightTariffEndHour, .presentation),
+                                       options: Array(0...23)) { Format.clockTime(hour: $0) }
                 }
-                .transition(.hisDrop)
             }
         }
     }
 
     // MARK: - Rows
 
-    /// The typed-in rate with its currency symbol. Fixed mode edits both; automatic mode edits
-    /// only the rate, because the currency is already SEK.
-    private func rateField(title: String, detail: String, symbolEditable: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L10n.text(title))
-                        .hisType(.body, weight: .medium)
-                    Text(L10n.text(detail))
-                        .hisType(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                HStack(spacing: 4) {
-                    HisTextField("2.00", text: $electricityPrice)
-                        .frame(width: 55)
-                        .multilineTextAlignment(.trailing)
-                        .controlSize(.small)
-                        .accessibilityLabel(L10n.text(title))
-                        .onChange(of: electricityPrice) { _, _ in
-                            if let price = NumberParsing.decimal(from: electricityPrice),
-                               (0.01...1_000).contains(price) {
-                                preferences.electricityPricePerKwh = price
-                            }
-                        }
-                    if symbolEditable {
-                        HisTextField("kr", text: $currencySymbol)
-                            .frame(width: 45)
-                            .controlSize(.small)
-                            .accessibilityLabel(L10n.text("Currency symbol"))
-                            .onChange(of: currencySymbol) { _, _ in
-                                if SettingsValidation.isValidCurrencySymbol(currencySymbol) {
-                                    preferences.currencySymbol = currencySymbol.trimmingCharacters(in: .whitespacesAndNewlines)
-                                }
-                            }
-                    } else {
-                        Text(preferences.currencySymbol)
-                            .hisType(.label)
-                            .foregroundStyle(.secondary)
-                    }
-                    Text(L10n.text("/kWh"))
-                        .hisType(.label)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            if !SettingsValidation.isValidElectricityPrice(electricityPrice) {
-                InlineValidationLabel(message: L10n.text("Enter a rate between 0.01 and 1,000."))
-            }
-            if symbolEditable, !SettingsValidation.isValidCurrencySymbol(currencySymbol) {
-                InlineValidationLabel(message: L10n.text("Enter a currency symbol or code using 1–8 characters."))
-            }
+    private func changed() {
+        binder.bump()
+        binder.notify(.presentation)
+    }
+
+    private func rateField(_ title: String, detail: String?, _ path: ReferenceWritableKeyPath<PreferencesStore, Double>,
+                           problem: String, isDependent: Bool = false) -> some View {
+        SettingsFieldRow(
+            L10n.text(title), detail: detail.map { L10n.text($0) }, placeholder: "2.00",
+            unit: L10n.format("%@/kWh", preferences.currencySymbol), width: 70, isDependent: isDependent,
+            value: Format.number(preferences[keyPath: path], decimals: 2)
+        ) { text in
+            guard let price = NumberParsing.decimal(from: text), (0.01...1_000).contains(price) else { return L10n.text(problem) }
+            preferences[keyPath: path] = price
+            changed()
+            return nil
         }
     }
 
-    private func pickerRow<Control: View>(
-        title: String, detail: String, accessibility: String,
-        @ViewBuilder control: () -> Control
-    ) -> some View {
-        HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(L10n.text(title))
-                    .hisType(.body, weight: .medium)
-                Text(L10n.text(detail))
-                    .hisType(.caption)
-                    .foregroundStyle(.secondary)
+    private func oreRow(_ title: String, detail: String, _ path: ReferenceWritableKeyPath<PreferencesStore, Double>) -> some View {
+        let value = preferences[keyPath: path]
+        return SettingsFieldRow(
+            L10n.text(title), detail: detail, placeholder: "0", unit: L10n.text("öre/kWh"), width: 70,
+            value: Format.number(value, decimals: value == value.rounded() ? 0 : 1)
+        ) { text in
+            guard SettingsValidation.isValidOre(text), let ore = NumberParsing.decimal(from: text) else {
+                return L10n.text("Enter an amount between 0 and 1,000 öre.")
             }
-            Spacer()
-            control()
-                .labelsHidden()
-                .accessibilityLabel(L10n.text(accessibility))
-                .controlSize(.small)
-                .frame(maxWidth: 220)
+            preferences[keyPath: path] = ore
+            changed()
+            return nil
         }
-    }
-
-    private func oreRow(
-        title: String, detail: String, text: Binding<String>,
-        commit: @escaping (Double) -> Void
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L10n.text(title))
-                        .hisType(.body, weight: .medium)
-                    Text(detail)
-                        .hisType(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                HStack(spacing: 4) {
-                    HisTextField("0", text: text)
-                        .frame(width: 55)
-                        .multilineTextAlignment(.trailing)
-                        .controlSize(.small)
-                        .accessibilityLabel(L10n.text(title))
-                        .onChange(of: text.wrappedValue) { _, newText in
-                            if SettingsValidation.isValidOre(newText), let value = NumberParsing.decimal(from: newText) {
-                                commit(value)
-                            }
-                        }
-                    Text(L10n.text("öre/kWh"))
-                        .hisType(.label)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            if !SettingsValidation.isValidOre(text.wrappedValue) {
-                InlineValidationLabel(message: L10n.text("Enter an amount between 0 and 1,000 öre."))
-            }
-        }
-    }
-
-    private static func oreText(_ value: Double) -> String {
-        value == value.rounded()
-            ? String(format: "%.0f", locale: L10n.displayLocale, value)
-            : String(format: "%.1f", locale: L10n.displayLocale, value)
     }
 }

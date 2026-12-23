@@ -1,41 +1,34 @@
 import SwiftUI
+@testable import HisingenDomain
 @testable import HisingenSupport
 
 extension SettingsDestination {
-    var controlLabels: [String] {
+    /// The names of the rows on this page, so a search can point at the row itself.
+    @MainActor var controlLabels: [String] {
+        SettingsCatalog.items.filter { $0.page == self }.map(\.title)
+            + AppFeature.allCases.filter { Self.owner(of: $0) == self }.map(\.title)
+            + extraLabels
+    }
+
+    /// Rows that hold no stored setting.
+    private var extraLabels: [String] {
         switch self {
-        case .account:
-            [L10n.text("Connected Services")]
-        case .menuBar:
-            [L10n.text("Menu bar display")]
-        case .vehicleAppearance:
-            [L10n.text("First reading")]
-        case .panel:
-            [L10n.text("Panel auto-close"), L10n.text("Floating Charging Panel"),
-             L10n.text("Panel Size"), L10n.text("Text Size"), L10n.text("Content Density"),
-             L10n.text("Charge level chart")]
-        case .general:
-            [L10n.text("Language"), L10n.text("Time Format"), L10n.text("Distance unit"),
-             L10n.text("Temperature unit"), L10n.text("Tyre pressure unit"), L10n.text("Fuel volume unit"),
-             L10n.text("Fuel economy unit"), L10n.text("Electric consumption unit"),
-             L10n.text("Launch at login"), L10n.text("Keyboard Shortcuts")]
-        case .nowControls:
-            [L10n.text("Compact summary"), L10n.text("First control"), L10n.text("Customize controls for this vehicle"), L10n.text("Limit step")]
-        case .privacy:
-            [L10n.text("System permissions")]
-        case .tabLayout:
-            [L10n.text("Saved layouts")]
+        case .overview: [L10n.text("Recent Changes"), L10n.text("Connected Services")]
+        case .account: [L10n.text("Add Account"), L10n.text("Sign-in details"), L10n.text("Demo mode")]
+        case .privacy: [L10n.text("System permissions")]
+        case .tabLayout: [L10n.text("Saved layouts")]
+        case .homeCharging: [L10n.text("Find on this network"), L10n.text("Home Assistant address")]
+        case .backup:
+            [L10n.text("Save settings to a file"), L10n.text("Use settings from a file"),
+             L10n.text("Share settings between Macs"), L10n.text("Reset Preferences")]
         default: []
         }
     }
 
-    func matchedLabel(_ text: String) -> String? {
+    @MainActor func matchedLabel(_ text: String) -> String? {
         let terms = Self.searchTerms(text)
         guard !terms.isEmpty else { return nil }
-        return controlLabels.first { label in
-            let words = Self.searchTerms(label)
-            return terms.allSatisfy { term in words.contains { $0.hasPrefix(term) } }
-        }
+        return controlLabels.first { Self.words(in: $0, satisfy: terms) }
     }
 }
 

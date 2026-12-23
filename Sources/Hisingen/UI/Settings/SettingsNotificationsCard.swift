@@ -3,658 +3,447 @@ import SwiftUI
 @testable import HisingenDomain
 @testable import HisingenSupport
 
-/// The Notifications section of Settings – the master switch plus every per-event alert
-/// toggle and its threshold picker. Extracted from `SettingsView`; binds through
-/// `PreferenceBinder` so it needs no local `@State`.
+/// Settings → Notifications: whether Hisingen alerts at all, which alerts, and how they arrive.
 @MainActor
 struct SettingsNotificationsCard: View {
     let notificationPermission: NotificationPermission
     let state: VehicleState?
     let binder: PreferenceBinder
-    var plannerAlertsOnly = false
+    var onOpen: ((SettingsDestination) -> Void)?
+
+    @State private var testResult: (message: String, isError: Bool)?
 
     private var prefs: PreferencesStore { binder.preferences }
-    private var settingsVehicleVIN: String { state?.identity.vin ?? prefs.vin }
-
-    /// Toggle-dependent rows slide down under their switch; opacity keeps the
-    /// insertion from reading as a pop.
-    private static let dependentRowTransition: AnyTransition =
-        .hisDrop
+    private var isOn: Bool { prefs.features.contains(.notifications) }
 
     var body: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 10) {
-                CardHeader(symbol: "bell.badge", title: plannerAlertsOnly ? L10n.text("Charging Planner Alerts") : L10n.text("Notifications"), color: HisingenTheme.semanticWarning)
-
-                permissionBanner
-
-                VStack(spacing: 4) {
-                    masterSwitchRow
-
-                    Group {
-                        if !plannerAlertsOnly {
-                            chargingAlertRows
-                        }
-                        if prefs.hasPriceSource {
-                            if plannerAlertsOnly {
-                                plannerAlertRows
-                            } else {
-                                plannerAlertRows.id(SettingsDestination.plannerAlerts)
-                            }
-                        }
-                        if !plannerAlertsOnly {
-                            vehicleAlertRows
-                            serviceAndTelemetryRows
-                            environmentRows
-                            summaryRows
-                            soundAndQuietRows
-                            Divider().opacity(HisingenTheme.dividerOpacity).padding(.vertical, 2)
-                            PhoneAlertRows(binder: binder)
-                            Divider().opacity(HisingenTheme.dividerOpacity).padding(.vertical, 2)
-                            badgeAndMuteRows
-                            testAndPrivacyRows
-                        }
-                    }
-                    // A master switch that says it governs "every local alert below" has to govern
-                    // them: disabled, and dimmed so the reason is visible rather than inferred from
-                    // taps that do nothing. Its own row stays live, or it could never be turned
-                    // back on.
-                    .disabled(!prefs.features.contains(.notifications))
-                    .opacity(prefs.features.contains(.notifications) ? 1 : 0.45)
-                    .hisAnimation(Motion.stateChange,
-                                  value: prefs.features.contains(.notifications))
-                }
-                // Preference writes go through the binder with no transaction; these
-                // bindings give each dependent row its reveal/settle animation.
-                .hisAnimation(Motion.layout, value: prefs.notifyOpeningsLeftOpen)
-                .hisAnimation(Motion.layout, value: prefs.notifyPlugInReminder)
-                .hisAnimation(Motion.layout, value: prefs.notifyLowBattery)
-                .hisAnimation(Motion.layout, value: prefs.notifyEveningUnlocked)
-                .hisAnimation(Motion.layout, value: prefs.notifyDailySummary)
-                .hisAnimation(Motion.layout, value: prefs.quietHoursEnabled)
+        VStack(spacing: HisingenTheme.sectionSpacing) {
+            mainCard
+            Group {
+                chargingCard
+                securityCard
+                carCard
+                deliveryCard
             }
-            .hisAnimation(Motion.entrance, value: notificationPermission)
+            // The master switch governs everything below it, and the dimming says so.
+            .disabled(!isOn)
+            .opacity(isOn ? 1 : 0.45)
         }
+        .hisAnimation(Motion.stateChange, value: isOn)
+        .hisAnimation(Motion.entrance, value: notificationPermission)
+        .hisAnimation(Motion.layout, value: prefs.notifyDailySummary)
     }
 
-    // MARK: - Sections
+    // MARK: On, off and pause
 
-    @ViewBuilder
-    private var permissionBanner: some View {
-        if notificationPermission == .denied {
-            HStack(spacing: 8) {
-                Image(systemName: "bell.slash")
-                    .hisType(.body)
-                    .foregroundStyle(HisingenTheme.semanticWarning)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(L10n.text("Notifications Blocked in System Settings"))
-                        .hisType(.label, weight: .semibold)
-                    Text(L10n.text("These toggles won't alert you until notifications are allowed for Hisingen."))
-                        .hisType(.micro)
-                        .hisCaptionLeading()
-                        .fixedSize(horizontal: false, vertical: true)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button {
-                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.notifications") {
-                        NSWorkspace.shared.open(url)
+    private var mainCard: some View {
+        SettingsCard(L10n.text("Notifications")) {
+            if notificationPermission == .denied {
+                SettingsNotice(
+                    symbol: "bell.slash", title: L10n.text("Notifications Blocked in System Settings"),
+                    detail: L10n.text("These toggles won't alert you until notifications are allowed for Hisingen."),
+                    button: L10n.text("Open Settings")) {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.notifications") {
+                            NSWorkspace.shared.open(url)
+                        }
                     }
-                } label: {
-                    Text(L10n.text("Open Settings"))
-                        .hisType(.caption, weight: .medium)
-                }
-                .buttonStyle(.hisSecondary)
-                .controlSize(.mini)
+                    .padding(.bottom, 6)
+                    .transition(.hisDrop)
             }
-            .padding(8)
-            .background(HisingenTheme.semanticWarning.opacity(0.1), in: RoundedRectangle(cornerRadius: 0))
-            .accessibilityElement(children: .combine)
-            .transition(.hisDrop)
-        }
-    }
-
-    @ViewBuilder
-    private var masterSwitchRow: some View {
-        // Master switch – the `.notifications` feature flag lives in
-        // `FeatureSelection`, not a plain bool, so it needs its own binding.
-        // The label promised a "master switch for every local alert below" while the
-        // rows under it stayed enabled and at full strength, so it governed nothing the
-        // reader could see. The list below is now disabled and dimmed by it.
-        notificationRow(
-            symbol: "bell.badge.fill",
-            title: "Notifications",
-            detail: "Enable local alerts on this Mac",
-            isOn: Binding(
-                get: { prefs.features.contains(.notifications) },
-                set: { enabled in
+            SettingsToggleRow(
+                L10n.text("Notifications"), detail: L10n.text("Enable local alerts on this Mac"),
+                isOn: Binding(get: { isOn }, set: { enabled in
                     var updated = prefs.features
                     updated.set(.notifications, enabled: enabled)
                     prefs.features = updated
                     binder.bump()
                     binder.notify(.features)
+                }))
+            Group {
+                presetRow
+                summaryRows
+                snoozeRow
+                mutedRow
+                SettingsActionRow(title: L10n.text("Test alert"), detail: L10n.text("Shows how an alert looks and sounds with these settings."),
+                                  button: L10n.text("Send"), action: sendTest)
+                if let testResult { SettingsFeedbackLine(message: testResult.message, isError: testResult.isError) }
+            }
+            .disabled(!isOn)
+            .opacity(isOn ? 1 : 0.45)
+        }
+    }
+
+    private func sendTest() {
+        Task {
+            switch await Notifier.shared?.sendTestNotification() ?? .blocked {
+            case .shown: testResult = (L10n.text("Sent. Look for it in the corner of the screen."), false)
+            case .blocked: testResult = (L10n.text("macOS does not let Hisingen show alerts yet."), true)
+            case .failed(let reason): testResult = (L10n.format("The alert was not shown: %@", reason), true)
+            }
+        }
+    }
+
+    private var presetRow: some View {
+        SettingsRow(L10n.text("Alert set"), detail: presetDetail) {
+            SettingsMenuPicker(L10n.text("Alert set"), selection: Binding<AlertPreset?>(
+                get: { prefs.alertPreset },
+                set: { preset in
+                    guard let preset else { return }
+                    prefs.applyAlertPreset(preset)
+                    binder.bump()
+                    binder.notify(.notifications)
+                }),
+                options: AlertPreset.allCases.map(Optional.some) + (prefs.alertPreset == nil ? [nil] : [])) {
+                    $0?.title ?? L10n.text("Custom")
                 }
-            )
-        )
+        }
+    }
+
+    private var presetDetail: String {
+        let count = AlertPreset.choosable.filter { prefs[keyPath: $0.isEnabled] }.count
+        return L10n.format("%d of %d alerts on", count, AlertPreset.choosable.count)
+    }
+
+    private var snoozeRow: some View {
+        let paused = prefs.alertsSnoozedUntil
+        return SettingsRow(
+            L10n.text("Pause alerts"),
+            detail: paused.map { L10n.format("Paused until %@. Urgent alerts still arrive.", Format.dateTimeFormatter.string(from: $0)) }
+                ?? (prefs.phoneAlertsEnabled
+                    ? L10n.text("Holds alerts on this Mac for a while. Your phone still gets its copies, without sound.")
+                    : L10n.text("Holds alerts for a while. Urgent ones still arrive."))) {
+                    if paused != nil {
+                        Button(L10n.text("Resume")) { snooze(until: nil) }
+                            .buttonStyle(.hisSecondary)
+                            .controlSize(.small)
+                    } else {
+                        SettingsMenu(L10n.text("Pause"), name: L10n.text("Pause alerts")) {
+                            Button(L10n.text("For 1 hour")) { snooze(until: Date().addingTimeInterval(3_600)) }
+                            Button(L10n.text("For 4 hours")) { snooze(until: Date().addingTimeInterval(4 * 3_600)) }
+                            Button(L10n.text("Until tomorrow morning")) { snooze(until: Self.tomorrowMorning()) }
+                        }
+                    }
+                }
+    }
+
+    private func snooze(until date: Date?) {
+        prefs.alertsSnoozedUntil = date
+        binder.bump()
+        binder.notify(.notifications)
+    }
+
+    static func tomorrowMorning(after now: Date = Date(), calendar: Calendar = .current) -> Date {
+        calendar.nextDate(after: now, matching: DateComponents(hour: 7, minute: 0), matchingPolicy: .nextTime)
+            ?? now.addingTimeInterval(12 * 3_600)
     }
 
     @ViewBuilder
-    private var chargingAlertRows: some View {
-        notificationRow(
-            symbol: "bolt.badge.clock.fill",
-            title: "Charging Started",
-            detail: "Alert when vehicle starts charging",
-            \.notifyChargingStarted
-        )
-        notificationRow(
-            symbol: "battery.100.bolt",
-            title: "Charging Complete",
-            detail: "Alert when target state of charge is reached",
-            \.notifyChargingComplete
-        )
-        notificationRow(
-            symbol: "exclamationmark.triangle.fill",
-            title: "Charging Interrupted",
-            detail: "Alert if charging stops unexpectedly",
-            \.notifyChargingProblem
-        )
-        notificationRow(
-            symbol: "battery.25",
-            title: "Low Battery Warning",
-            detail: "Alert when battery falls below threshold",
-            \.notifyLowBattery
-        )
+    private var mutedRow: some View {
+        let count = prefs.mutedVINs.count
+        if count > 0, let onOpen {
+            NavigationRow(title: count == 1 ? L10n.text("1 vehicle is muted") : L10n.format("%d vehicles are muted", count),
+                          detail: L10n.text("Its banners stay silent while its data keeps updating.")) { onOpen(.garage) }
+                .padding(.vertical, SettingsMetrics.rowPadding)
+        }
     }
 
-    private var plannerAlertRows: some View {
-        VStack(spacing: 4) {
-            notificationRow(
-                symbol: "clock",
-                title: "Notify When the Cheap Window Opens",
-                detail: "One banner per window, respecting quiet hours",
-                \.notifyPlannerWindowStart
-            )
+    // MARK: Alerts
 
-            if prefs.notifyPlannerWindowStart {
-                let standardLeadTimes = [0, 15, 30, 60]
-                let currentLeadTime = prefs.plannerWindowLeadMinutes
-                let leadTimes = standardLeadTimes.contains(currentLeadTime)
-                    ? standardLeadTimes : (standardLeadTimes + [currentLeadTime]).sorted()
-                Picker(L10n.text("Lead Time"), selection: binder(\.plannerWindowLeadMinutes, .notifications)) {
-                    ForEach(leadTimes, id: \.self) { minutes in
-                        Text(plannerLeadLabel(minutes)).tag(minutes)
-                    }
-                }
-                .controlSize(.small)
-                .frame(maxWidth: .infinity, alignment: .trailing)
+    private var chargingCard: some View {
+        SettingsCard(L10n.text("heading.charging")) {
+            alert(.chargingStarted, L10n.text("Alert when vehicle starts charging"))
+            alert(.chargingComplete, L10n.text("Alert when the charge limit is reached"))
+            alert(.chargingProblem, L10n.text("Alert if charging stops unexpectedly"))
+            alert(.lowBattery, L10n.format("Alert at %@ or below", Format.percent(Double(prefs.lowBatteryThreshold))))
+            if prefs.notifyLowBattery {
+                limit(L10n.text("Low battery level"), \.lowBatteryThreshold,
+                      Array(stride(from: 5, through: 50, by: 5))) { Format.percent(Double($0)) }
             }
+            alert(.plugIn, L10n.format("Alert once at %d%% or below while unplugged and not charging", prefs.plugInReminderThreshold))
+            if prefs.notifyPlugInReminder {
+                limit(L10n.text("Plug-in battery threshold"), \.plugInReminderThreshold,
+                      Array(stride(from: 10, through: 80, by: 10))) { Format.percent(Double($0)) }
+                reminderRow
+            }
+            alert(.slowCharging, L10n.format("Alert below %@ for %d minutes while charging",
+                                             Format.kilowatts(watts: prefs.slowChargingWatts), prefs.slowChargingMinutes))
+            if prefs.notifySlowCharging {
+                limit(L10n.text("Slow below"), \.slowChargingWatts,
+                      [1_000, 1_500, 2_000, 3_000, 5_000, 7_000, 11_000, 22_000]) { Format.kilowatts(watts: $0) }
+                limit(L10n.text("Slow for"), \.slowChargingMinutes, [5, 10, 15, 30, 60, 120]) { L10n.format("%d min", $0) }
+            }
+            alert(.cable, L10n.text("Notify when the cable connects or disconnects"))
+        }
+        .hisAnimation(Motion.layout, value: prefs.notifyLowBattery)
+        .hisAnimation(Motion.layout, value: prefs.notifyPlugInReminder)
+        .hisAnimation(Motion.layout, value: prefs.notifySlowCharging)
+    }
 
-            notificationRow(
-                symbol: "calendar",
-                title: "Notify When Tomorrow's Prices Arrive",
-                detail: L10n.format("One daily banner after %@ with the cheapest hour", Format.clockTime(hour: 14, minute: 15)),
-                \.notifyPlannerPricesPublished
-            )
+    private var securityCard: some View {
+        SettingsCard(L10n.text("Security & Weather")) {
+            alert(.warnings, L10n.text("Alert for new service, tyre, light, 12 V, fluid, or alarm warnings"))
+            alert(.openings, L10n.format("Alert after an opening has been left open for %d minutes", prefs.openingsAlertDelayMinutes))
+            if prefs.notifyOpeningsLeftOpen {
+                limit(L10n.text("Open-alert delay"), \.openingsAlertDelayMinutes, [5, 10, 15, 30, 60]) { L10n.format("%d min", $0) }
+            }
+            alert(.evening, L10n.format("Alert if parked and unlocked after %@", Format.clockTime(hour: prefs.eveningUnlockedStartHour)))
+            if prefs.notifyEveningUnlocked {
+                limit(L10n.text("Evening reminder starts"), \.eveningUnlockedStartHour, Array(18...23)) { Format.clockTime(hour: $0) }
+            }
+            alert(.rain, L10n.text("Alert if rain starts while windows or sunroof are open"))
+        }
+        .hisAnimation(Motion.layout, value: prefs.notifyOpeningsLeftOpen)
+        .hisAnimation(Motion.layout, value: prefs.notifyEveningUnlocked)
+    }
 
-            // A threshold is only meaningful against a price that moves. Fixed-rate readers see
-            // the row once they switch to automatic pricing.
-            if prefs.electricityRateMode == .automatic {
-                notificationRow(
-                    symbol: "tag",
-                    title: "Price Threshold Alert",
-                    detail: "Alert when the current or next hour's price crosses a level you set",
-                    isOn: binder(\.notifyPriceThreshold, .notifications)
-                )
-                if prefs.notifyPriceThreshold {
-                    if let currency = prefs.priceAlertCurrency {
-                        priceThresholdRows(currency: currency)
-                            .transition(Self.dependentRowTransition)
-                    } else {
-                        Text(L10n.text("Prices unavailable right now"))
-                            .hisType(.caption)
-                            .foregroundStyle(HisingenTheme.inkMuted)
-                            .padding(.leading, 28)
-                    }
+    private var carCard: some View {
+        SettingsCard(L10n.text("Climate & Upkeep")) {
+            alert(.climate, L10n.text("Notify when cabin climate starts or stops"))
+            alert(.software, L10n.text("Alert when vehicle software becomes available or finishes installing"))
+            alert(.service, L10n.format("Alert %d days or %@ ahead, or when the car asks for service", prefs.serviceDueDays,
+                                        Format.distance(km: prefs.serviceDueKm, grouped: true, unit: prefs.distanceUnit)))
+            if prefs.notifyServiceDue {
+                limit(L10n.text("Days before service"), \.serviceDueDays, [7, 14, 30, 60, 90]) { L10n.format("%d days", $0) }
+                limit(L10n.text("Distance before service"), \.serviceDueKm, [500, 1_000, 2_000, 3_000, 5_000]) {
+                    Format.distance(km: $0, grouped: true, unit: prefs.distanceUnit)
                 }
+            }
+            alert(.convenience, L10n.format("Alert after %d minutes to protect the 12 V battery", prefs.convenienceModeMinutes))
+            if prefs.notifyUsageModeConvenience {
+                limit(L10n.text("Convenience mode for"), \.convenienceModeMinutes, [10, 20, 30, 60, 120]) { L10n.format("%d min", $0) }
+            }
+            alert(.stale, L10n.text("Alert when the car has sent nothing new for longer than usual"))
+        }
+        .hisAnimation(Motion.layout, value: prefs.notifyServiceDue)
+        .hisAnimation(Motion.layout, value: prefs.notifyUsageModeConvenience)
+    }
+
+    @ViewBuilder
+    private var summaryRows: some View {
+        alert(.dailySummary, L10n.text("Battery, range, charging, warnings, service and failed commands"))
+        if prefs.notifyDailySummary {
+            limit(L10n.text("Summary time"), \.dailySummaryHour, Array(0..<24)) { Format.clockTime(hour: $0) }
+        }
+    }
+
+    // MARK: How alerts arrive
+
+    private var deliveryCard: some View {
+        SettingsCard(L10n.text("Delivery")) {
+            SettingsToggleRow(L10n.text("Notification sounds"),
+                              detail: L10n.text("Play sounds for alarms, warnings and charging problems"),
+                              isOn: binder(\.notifySounds, .notifications))
+            SettingsToggleRow(L10n.text("Private Notification Banners"),
+                              detail: L10n.text("Hide license plate and battery % from lock screen"),
+                              isOn: binder(\.privateNotificationDetails, .notifications))
+            SettingsToggleRow(L10n.text("Quiet Hours"), detail: quietDetail,
+                              isOn: binder(\.quietHoursEnabled, .notifications))
+            if prefs.quietHoursEnabled { quietRows }
+            PhoneAlertRows(binder: binder)
+        }
+        .hisAnimation(Motion.layout, value: prefs.quietHoursEnabled)
+        .hisAnimation(Motion.layout, value: prefs.phoneAlertsEnabled)
+    }
+
+    private var quietDetail: String {
+        guard prefs.quietHoursEnabled else { return L10n.text("Delay non-urgent alerts until quiet hours end") }
+        guard prefs.quietHoursStartMinuteOfDay != prefs.quietHoursEndMinuteOfDay else {
+            return L10n.text("The start and end are the same, so nothing is held.")
+        }
+        return L10n.format("%@, starting %@", WeekdayPicker.summary(prefs.quietHoursWeekdays),
+                           Self.clock(prefs.quietHoursStartMinuteOfDay))
+    }
+
+    private static func clock(_ minute: Int) -> String {
+        Format.clockTime(hour: minute / 60, minute: minute % 60)
+    }
+
+    @ViewBuilder
+    private var quietRows: some View {
+        SettingsRow(L10n.text("Hours"), isDependent: true) {
+            HStack(spacing: 8) {
+                ClockTimePicker(label: L10n.text("Quiet hours start time"),
+                                minuteOfDay: binder(\.quietHoursStartMinuteOfDay, .notifications))
+                Text(L10n.text("to")).hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
+                ClockTimePicker(label: L10n.text("Quiet hours end time"),
+                                minuteOfDay: binder(\.quietHoursEndMinuteOfDay, .notifications))
             }
         }
+        SettingsRow(L10n.text("Quiet days"), detail: L10n.text("The day the quiet hours start."), isDependent: true) {
+            WeekdayPicker(title: L10n.text("Quiet days"), days: binder(\.quietHoursWeekdays, .notifications))
+        }
+    }
+
+    // MARK: Rows
+
+    private func alert(_ kind: AlertKind, _ detail: String) -> some View {
+        AlertRow(kind: kind, detail: detail, binder: binder)
+    }
+
+    private func limit(_ title: String, _ keyPath: ReferenceWritableKeyPath<PreferencesStore, Int>,
+                       _ values: [Int], label: @escaping (Int) -> String) -> some View {
+        let current = prefs[keyPath: keyPath]
+        return SettingsPickerRow(
+            title, isDependent: true, selection: binder(keyPath, .notifications),
+            options: values.contains(current) ? values : (values + [current]).sorted(), label: label)
+            .transition(.hisDrop)
+    }
+
+    /// Kept beside the Reminders integration rather than in `PreferencesStore`: the writer reads
+    /// the same key from a background alert.
+    private var reminderRow: some View {
+        SettingsToggleRow(
+            L10n.text("Also Add to Reminders"),
+            detail: L10n.text("Write a Reminder through macOS Reminders each time the plug-in alert fires"),
+            isDependent: true,
+            isOn: Binding(
+                get: { ReminderWriter.pluginAutomationEnabled(in: prefs.d) },
+                set: { enabled in
+                    ReminderWriter.setPluginAutomation(enabled, in: prefs.d)
+                    binder.bump()
+                    guard enabled else { return }
+                    // EventKit asks for access only from a press like this one; a refusal turns the
+                    // switch back off.
+                    Task { @MainActor in
+                        guard await !ReminderWriter.shared.requestAccessIfNeeded() else { return }
+                        ReminderWriter.setPluginAutomation(false, in: prefs.d)
+                        binder.bump()
+                    }
+                }))
+            .transition(.hisDrop)
+    }
+}
+
+/// One alert: its switch, and where it goes when it fires.
+@MainActor
+struct AlertRow: View {
+    let kind: AlertKind
+    let detail: String
+    let binder: PreferenceBinder
+
+    private var prefs: PreferencesStore { binder.preferences }
+
+    var body: some View {
+        let isOn = prefs[keyPath: kind.isEnabled]
+        SettingsToggleRow(kind.title, detail: detail, isOn: binder(kind.isEnabled, .notifications)) {
+            if isOn { deliveryMenu }
+        }
+    }
+
+    private var delivery: AlertDelivery { prefs.alertDelivery(for: kind) }
+
+    private var deliveryMenu: some View {
+        SettingsMenu(summary, name: L10n.format("Delivery for %@", kind.title), value: summary) {
+            Toggle(L10n.text("Show on this Mac"), isOn: prefs.phoneAlertsEnabled ? choice(\.mac, fallback: true) : .constant(true))
+                // With the phone off as well the alert would go nowhere, which is what its own
+                // switch is for.
+                .disabled(!prefs.phoneAlertsEnabled || delivery.phone == false)
+            Toggle(L10n.text("Play a sound"), isOn: choice(\.sound, fallback: kind.soundsByDefault))
+                .disabled(!prefs.notifySounds || !prefs.alertPlaces(for: delivery).mac)
+            Toggle(L10n.text("Send to phone"), isOn: choice(\.phone, fallback: true))
+                .disabled(!prefs.phoneAlertsEnabled || delivery.mac == false)
+            Toggle(L10n.text("Also during quiet hours"), isOn: choice(\.quietHours, fallback: kind.bypassesQuietHoursByDefault))
+            if !delivery.isDefault {
+                Divider()
+                Button(L10n.text("Use Default Delivery")) { save(AlertDelivery()) }
+            }
+        }
+    }
+
+    /// Where the alert goes now, so the choice reads without opening the menu.
+    private var summary: String {
+        let places = prefs.alertPlaces(for: delivery)
+        var parts: [String] = []
+        if places.mac { parts.append(L10n.text("Mac")) }
+        if places.mac, prefs.notifySounds, delivery.sound ?? kind.soundsByDefault { parts.append(L10n.text("Sound")) }
+        if places.phone { parts.append(L10n.text("Phone")) }
+        return parts.joined(separator: " · ")
+    }
+
+    private func choice(_ field: WritableKeyPath<AlertDelivery, Bool?>, fallback: Bool) -> Binding<Bool> {
+        Binding(get: { delivery[keyPath: field] ?? fallback }, set: { value in
+            var updated = delivery
+            updated[keyPath: field] = value == fallback ? nil : value
+            save(updated)
+        })
+    }
+
+    private func save(_ delivery: AlertDelivery) {
+        prefs.setAlertDelivery(delivery, for: kind)
+        binder.bump()
+        binder.notify(.notifications)
+    }
+}
+
+/// The planner's own alerts and the price level.
+@MainActor
+struct SettingsPlannerAlertsCard: View {
+    let binder: PreferenceBinder
+
+    private var prefs: PreferencesStore { binder.preferences }
+    private var isOn: Bool { prefs.features.contains(.notifications) }
+
+    var body: some View {
+        SettingsCard(L10n.text("Charging Planner Alerts")) {
+            AlertRow(kind: .plannerWindow, detail: L10n.text("One banner per window, respecting quiet hours"), binder: binder)
+            if prefs.notifyPlannerWindowStart {
+                let current = prefs.plannerWindowLeadMinutes
+                let standard = [0, 15, 30, 60]
+                SettingsPickerRow(
+                    L10n.text("Lead Time"), isDependent: true,
+                    selection: binder(\.plannerWindowLeadMinutes, .notifications),
+                    options: standard.contains(current) ? standard : (standard + [current]).sorted(), label: Self.lead)
+                    .transition(.hisDrop)
+            }
+            AlertRow(kind: .plannerPrices,
+                     detail: L10n.format("One daily banner after %@ with the cheapest hour", Format.clockTime(hour: 14, minute: 15)),
+                     binder: binder)
+            // A level only means something against a price that moves.
+            if prefs.electricityRateMode == .automatic {
+                AlertRow(kind: .priceThreshold,
+                         detail: L10n.text("Alert when the current or next hour's price crosses a level you set"), binder: binder)
+                if prefs.notifyPriceThreshold { thresholdRows }
+            }
+        }
+        .disabled(!isOn)
+        .opacity(isOn ? 1 : 0.45)
         .hisAnimation(Motion.layout, value: prefs.notifyPlannerWindowStart)
         .hisAnimation(Motion.layout, value: prefs.notifyPriceThreshold)
     }
 
     @ViewBuilder
-    private func priceThresholdRows(currency: String) -> some View {
-        let level = Binding(
-            get: { prefs.priceAlertThresholdPerKwh(currency: currency) },
-            set: { value in
-                prefs.setPriceAlertThresholdPerKwh(value, currency: currency)
-                binder.bump()
-                binder.notify(.notifications)
+    private var thresholdRows: some View {
+        if let currency = prefs.priceAlertCurrency {
+            let level = Binding(
+                get: { prefs.priceAlertThresholdPerKwh(currency: currency) },
+                set: { value in
+                    prefs.setPriceAlertThresholdPerKwh(value, currency: currency)
+                    binder.bump()
+                    binder.notify(.notifications)
+                })
+            let title = L10n.format("Price level, %@/kWh", currency)
+            SettingsRow(title, detail: level.wrappedValue > 0
+                        ? L10n.text("Compared with the price you pay under Electricity settings. One alert per crossing, then quiet for the period above.")
+                        : L10n.text("Enter a price level to start alerts."), isDependent: true) {
+                TextField("", value: level, format: .number.locale(L10n.displayLocale).precision(.fractionLength(2)))
+                    .hisField()
+                    .frame(width: 76)
+                    .multilineTextAlignment(.trailing)
+                    .accessibilityLabel(title)
             }
-        )
-        HStack(spacing: 8) {
-            HisSymbol("slider.horizontal.3")
-                .hisType(.label)
-                .foregroundStyle(.secondary)
-                .frame(width: 16)
-            Text(L10n.format("Price level, %@/kWh", currency))
-                .hisType(.caption)
-                .foregroundStyle(.secondary)
-            Spacer()
-            TextField("", value: level,
-                      format: .number.precision(.fractionLength(2)))
-                .hisField()
-                .frame(width: 76)
-                .multilineTextAlignment(.trailing)
-                .accessibilityLabel(L10n.format("Price level, %@/kWh", currency))
+            SettingsPickerRow(
+                L10n.text("Quiet period"), isDependent: true, selection: binder(\.priceAlertQuietMinutes, .notifications),
+                options: [15, 30, 60, 120, 180, 360, 720]) { L10n.format("%d min", $0) }
+        } else {
+            SettingsNote(L10n.text("Prices unavailable right now")).padding(.leading, SettingsMetrics.dependentInset)
         }
-        .padding(.leading, 12)
-        .padding(.vertical, 2)
-
-        HStack(spacing: 8) {
-            Image(systemName: "timer")
-                .hisType(.label)
-                .foregroundStyle(.secondary)
-                .frame(width: 16)
-            Text(L10n.text("Quiet period"))
-                .hisType(.caption)
-                .foregroundStyle(.secondary)
-            Spacer()
-            Picker("", selection: binder(\.priceAlertQuietMinutes, .notifications)) {
-                ForEach([15, 30, 60, 120, 180, 360, 720], id: \.self) { minutes in
-                    Text(L10n.format("%d min", minutes)).tag(minutes)
-                }
-            }
-            .labelsHidden()
-            .accessibilityLabel(L10n.text("Quiet period"))
-            .controlSize(.small)
-            .frame(maxWidth: 100)
-        }
-        .padding(.leading, 12)
-        .padding(.vertical, 2)
-
-        Text(level.wrappedValue > 0
-             ? L10n.text("Compared with the price you pay under Electricity settings. One alert per crossing, then quiet for the period above.")
-             : L10n.text("Enter a price level to start alerts."))
-            .hisType(.micro)
-            .foregroundStyle(HisingenTheme.inkMuted)
-            .hisCaptionLeading()
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.leading, 28)
     }
 
-    private func plannerLeadLabel(_ minutes: Int) -> String {
+    private static func lead(_ minutes: Int) -> String {
         switch minutes {
-        case 0: return L10n.text("When the window opens")
-        case 60: return L10n.text("1 hour before")
-        default: return L10n.format("%d minutes before", minutes)
+        case 0: L10n.text("When the window opens")
+        case 60: L10n.text("1 hour before")
+        default: L10n.format("%d minutes before", minutes)
         }
-    }
-
-    @ViewBuilder
-    private var vehicleAlertRows: some View {
-        notificationRow(
-            symbol: "arrow.triangle.2.circlepath",
-            title: "Software Updates",
-            detail: "Alert when vehicle software becomes available or finishes installing",
-            \.notifySoftwareUpdates
-        )
-
-        notificationRow(
-            symbol: "exclamationmark.triangle.fill",
-            title: "Vehicle Warnings & Alarm",
-            detail: "Alert for new service, tyre, light, 12 V, fluid, or alarm warnings",
-            \.notifyVehicleWarnings
-        )
-
-        notificationRow(
-            symbol: "door.left.hand.open",
-            title: "Open Door or Window",
-            detail: L10n.format("Alert after an opening has been left open for %d minutes", prefs.openingsAlertDelayMinutes),
-            \.notifyOpeningsLeftOpen
-        )
-        if prefs.notifyOpeningsLeftOpen {
-            notificationThresholdRow(
-                title: L10n.text("Open-alert delay"),
-                \.openingsAlertDelayMinutes,
-                values: [5, 10, 15, 30, 60],
-                label: { L10n.format("%d min", $0) }
-            )
-            .transition(Self.dependentRowTransition)
-        }
-
-        notificationRow(
-            symbol: "bolt.car",
-            title: "Left in convenience mode",
-            detail: "Alert after 30 minutes to protect the 12 V battery",
-            \.notifyUsageModeConvenience
-        )
-    }
-
-    @ViewBuilder
-    private var serviceAndTelemetryRows: some View {
-        notificationRow(
-            symbol: "wrench.and.screwdriver",
-            title: "Service Due Soon",
-            detail: "Alert at 30 days, 1,000 km, or a provider service warning",
-            \.notifyServiceDue
-        )
-
-        notificationRow(
-            symbol: "clock.badge.exclamationmark",
-            title: "Stale Vehicle Data",
-            detail: "Alert when provider telemetry remains older than its freshness limit",
-            \.notifyStaleTelemetry
-        )
-
-        notificationRow(
-            symbol: "bolt.trianglebadge.exclamationmark.fill",
-            title: "Unusually Slow Charging",
-            detail: "Alert below 2 kW for 15 minutes while actively charging",
-            \.notifySlowCharging
-        )
-
-        notificationRow(
-            symbol: "powerplug",
-            title: "Plug-In Reminder",
-            detail: L10n.format("Alert once at %d%% or below while unplugged and not charging", prefs.plugInReminderThreshold),
-            \.notifyPlugInReminder
-        )
-        if prefs.notifyPlugInReminder {
-            notificationThresholdRow(
-                title: L10n.text("Plug-in battery threshold"),
-                \.plugInReminderThreshold,
-                values: Array(stride(from: 10, through: 80, by: 10)),
-                label: { "\($0)%" }
-            )
-            .transition(Self.dependentRowTransition)
-            pluginReminderAutomationRow
-                .transition(Self.dependentRowTransition)
-        }
-
-        notificationRow(
-            symbol: "cable.connector",
-            title: "Charging cable",
-            detail: "Notify when the cable connects or disconnects",
-            \.notifyChargerConnection
-        )
-
-        notificationRow(
-            symbol: "windshield.front.and.heat.waves",
-            title: "Climate start & stop",
-            detail: "Notify when cabin climate starts or stops",
-            \.notifyClimateChanges
-        )
-
-        if prefs.notifyLowBattery {
-            HStack(spacing: 8) {
-                Image(systemName: "slider.horizontal.below.rectangle")
-                    .hisType(.label)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 16)
-                Text(L10n.text("Alert Threshold"))
-                    .hisType(.label)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Picker("", selection: binder(\.lowBatteryThreshold, .notifications)) {
-                    ForEach(stride(from: 5, through: 50, by: 5).map { $0 }, id: \.self) { v in
-                        Text("\(v)%").tag(v)
-                    }
-                }
-                .labelsHidden()
-                .accessibilityLabel(L10n.text("Low battery alert threshold"))
-                .controlSize(.small)
-                .frame(maxWidth: 80)
-            }
-            .padding(.leading, 12)
-            .padding(.vertical, 2)
-            .transition(Self.dependentRowTransition)
-        }
-    }
-
-    @ViewBuilder
-    private var environmentRows: some View {
-        Divider().opacity(HisingenTheme.dividerOpacity)
-            .padding(.vertical, 2)
-
-        notificationRow(
-            symbol: "cloud.rain",
-            title: "Rain Alert (Windows Open)",
-            detail: "Alert if rain starts while windows or sunroof are open",
-            \.notifyRainWithWindowsOpen
-        )
-
-        notificationRow(
-            symbol: "lock.shield",
-            title: "Evening Unlocked Reminder",
-            detail: L10n.format("Alert if parked and unlocked after %@", Format.clockTime(hour: prefs.eveningUnlockedStartHour)),
-            \.notifyEveningUnlocked
-        )
-        if prefs.notifyEveningUnlocked {
-            notificationThresholdRow(
-                title: L10n.text("Evening reminder starts"),
-                \.eveningUnlockedStartHour,
-                values: Array(18...23),
-                label: { Format.clockTime(hour: $0) }
-            )
-            .transition(Self.dependentRowTransition)
-        }
-    }
-
-    @ViewBuilder
-    private var summaryRows: some View {
-        Divider().opacity(HisingenTheme.dividerOpacity)
-            .padding(.vertical, 2)
-
-        notificationRow(
-            symbol: "list.bullet.rectangle",
-            title: "Daily summary",
-            detail: "Battery, range, charging, warnings, service and failed commands",
-            \.notifyDailySummary
-        )
-        if prefs.notifyDailySummary {
-            notificationThresholdRow(
-                title: L10n.text("Summary time"),
-                \.dailySummaryHour,
-                values: Array(0..<24),
-                label: { Format.clockTime(hour: $0) }
-            )
-            .transition(Self.dependentRowTransition)
-        }
-    }
-
-    @ViewBuilder
-    private var soundAndQuietRows: some View {
-        Divider().opacity(HisingenTheme.dividerOpacity)
-            .padding(.vertical, 2)
-
-        notificationRow(
-            symbol: "speaker.wave.2",
-            title: "Notification sounds",
-            detail: "Play sounds for alarms, warnings and charging problems",
-            \.notifySounds
-        )
-
-        notificationRow(
-            symbol: "moon.zzz",
-            title: "Quiet Hours",
-            detail: "Delay non-urgent alerts until quiet hours end",
-            \.quietHoursEnabled
-        )
-        if prefs.quietHoursEnabled {
-            HStack(spacing: 8) {
-                Image(systemName: "clock.arrow.circlepath")
-                    .hisType(.label)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 16)
-                Text(L10n.text("Window"))
-                    .hisType(.label)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Picker("", selection: binder(\.quietHoursStartHour, .notifications)) {
-                    ForEach(0..<24, id: \.self) { h in
-                        Text(Format.clockTime(hour: h)).tag(h)
-                    }
-                }
-                .labelsHidden()
-                .accessibilityLabel(L10n.text("Quiet hours start time"))
-                .controlSize(.small)
-                .frame(maxWidth: 76)
-                Text(L10n.text("to"))
-                    .hisType(.label)
-                    .foregroundStyle(.secondary)
-                Picker("", selection: binder(\.quietHoursEndHour, .notifications)) {
-                    ForEach(0..<24, id: \.self) { h in
-                        Text(Format.clockTime(hour: h)).tag(h)
-                    }
-                }
-                .labelsHidden()
-                .accessibilityLabel(L10n.text("Quiet hours end time"))
-                .controlSize(.small)
-                .frame(maxWidth: 76)
-            }
-            .padding(.leading, 12)
-            .padding(.vertical, 2)
-            .transition(Self.dependentRowTransition)
-        }
-    }
-
-    @ViewBuilder
-    private var badgeAndMuteRows: some View {
-        notificationRow(
-            symbol: "app.badge.fill",
-            title: "Warning badge",
-            // A badge on a hidden tile paints nothing, so the row says what it needs instead
-            // of reading as broken. The badge shows once the Dock icon is on.
-            detail: prefs.showDockIcon
-                ? "Show a dock badge while any vehicle reports warnings or an alarm"
-                : "Show a dock badge while any vehicle reports warnings or an alarm. Turn on the Dock icon (Appearance → Menu Bar) for the badge to show.",
-            \.showWarningBadge
-        )
-
-        Group {
-            // Shown when there is no VIN too, with the reason. The row used to vanish
-            // entirely, so a reader who had muted a vehicle and then signed out had no
-            // way to unmute it and the list changed length between visits.
-            let hasVehicle = !settingsVehicleVIN.isEmpty
-            let nickname = hasVehicle ? prefs.vehicleNickname(for: settingsVehicleVIN) : ""
-            let carLabel = nickname.isEmpty
-                ? (hasVehicle ? String(settingsVehicleVIN.suffix(6)) : "")
-                : String(nickname.prefix(24))
-            notificationRow(
-                symbol: "bell.slash",
-                title: "Mute This Vehicle",
-                detail: hasVehicle
-                    ? "Silence banners for \(carLabel) while telemetry keeps updating"
-                    : "Choose a vehicle first; muting applies to one car at a time.",
-                isOn: Binding(
-                    get: { prefs.isMuted(vin: settingsVehicleVIN) },
-                    set: { enabled in
-                        prefs.setMuted(enabled, for: settingsVehicleVIN)
-                        Notifier.shared?.vehicleMuteDidChange(vin: settingsVehicleVIN)
-                        binder.bump()
-                        binder.notify(.notifications)
-                    }
-                )
-            )
-        }
-    }
-
-    @ViewBuilder
-    private var testAndPrivacyRows: some View {
-        Button {
-            Notifier.shared?.sendTestNotification()
-        } label: {
-            Label(L10n.text("Send Test Notification"), systemImage: "bell.and.waves.left.and.right")
-                .hisType(.caption, weight: .medium)
-        }
-        .buttonStyle(.hisSecondary)
-        .controlSize(.small)
-
-        Divider().opacity(HisingenTheme.dividerOpacity)
-            .padding(.vertical, 2)
-
-        notificationRow(
-            symbol: "eye.slash",
-            title: "Private Notification Banners",
-            detail: "Hide license plate and battery % from lock screen",
-            \.privateNotificationDetails
-        )
-    }
-
-    // MARK: - Row builders
-
-    /// Opt-in for the Reminders write-back on the plug-in alert. The preference rides
-    /// with the Reminders integration rather than in `PreferencesStore` because the
-    /// persistence layer is being reworked in another session; the key follows the
-    /// same UserDefaults pattern and should move to the notifications preferences
-    /// with the rest.
-    private var pluginReminderAutomationRow: some View {
-        notificationRow(
-            symbol: "checklist",
-            title: "Also Add to Reminders",
-            detail: "Write a Reminder through macOS Reminders each time the plug-in alert fires",
-            isOn: Binding(
-                get: { ReminderWriter.pluginAutomationEnabled(in: UserDefaults.standard) },
-                set: { enabled in
-                    ReminderWriter.setPluginAutomation(enabled, in: UserDefaults.standard)
-                    if enabled {
-                        // The toggle press is the user gesture EventKit needs for its
-                        // access prompt; a refusal snaps the toggle back off.
-                        Task { @MainActor in
-                            guard await ReminderWriter.shared.requestAccessIfNeeded() else {
-                                ReminderWriter.setPluginAutomation(false, in: UserDefaults.standard)
-                                binder.bump()
-                                return
-                            }
-                            binder.bump()
-                        }
-                    }
-                }
-            )
-        )
-    }
-
-    private func notificationRow(
-        symbol: String,
-        title: String,
-        detail: String,
-        _ keyPath: ReferenceWritableKeyPath<PreferencesStore, Bool>
-    ) -> some View {
-        notificationRow(symbol: symbol, title: title, detail: detail, isOn: binder(keyPath, .notifications))
-    }
-
-    private func notificationRow(
-        symbol: String,
-        title: String,
-        detail: String,
-        isOn: Binding<Bool>
-    ) -> NotificationToggleRow {
-        NotificationToggleRow(symbol: symbol, title: title, detail: detail, isOn: isOn)
-    }
-
-    private func notificationThresholdRow(
-        title: String,
-        _ keyPath: ReferenceWritableKeyPath<PreferencesStore, Int>,
-        values: [Int],
-        label: @escaping (Int) -> String
-    ) -> some View {
-        HStack(spacing: 8) {
-            HisSymbol("slider.horizontal.3")
-                .hisType(.label)
-                .foregroundStyle(.secondary)
-                .frame(width: 16)
-            Text(title).hisType(.caption).foregroundStyle(.secondary)
-            Spacer()
-            Picker("", selection: binder(keyPath, .notifications)) {
-                ForEach(values, id: \.self) { value in Text(label(value)).tag(value) }
-            }
-            .labelsHidden()
-            .controlSize(.small)
-            .frame(maxWidth: 90)
-            .accessibilityLabel(title)
-        }
-        .padding(.leading, 12)
-        .padding(.vertical, 2)
     }
 }

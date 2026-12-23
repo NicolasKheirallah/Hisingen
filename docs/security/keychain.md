@@ -78,7 +78,7 @@ The active account's secrets live in the items above. Every other account keeps 
 `account-credentials-<account id>`, and a finished switch deletes the bundle of the account that
 became active, so no secret is stored twice. A switch that cannot clear the previous account's
 items stops and keeps that account active. Signing out restores the next account only after the
-provider client has deleted its own items. **Remove** beside an inactive account in Settings, Accounts
+provider client has deleted its own items. **Remove** beside an inactive account in Settings, Connections
 deletes its bundle and asks the provider to end that session.
 
 The app and the `hisingen` command line share these items. A read, change and write of the Volvo

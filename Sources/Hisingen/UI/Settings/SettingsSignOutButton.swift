@@ -72,14 +72,10 @@ struct SettingsSignOutButton: View {
                 showsVehicleConfirmation = true
             }
         } label: {
-            HStack {
-                Image(systemName: "rectangle.portrait.and.arrow.right")
-                Text(buttonTitle)
-            }
-            .frame(maxWidth: .infinity)
+            Text(buttonTitle)
         }
         .buttonStyle(.hisSecondary(HisingenTheme.semanticCritical))
-        .controlSize(.regular)
+        .controlSize(.small)
         .confirmationDialog(
             L10n.format("Sign out of %@?", confirmedVehicleTitle),
             isPresented: $showsVehicleConfirmation,

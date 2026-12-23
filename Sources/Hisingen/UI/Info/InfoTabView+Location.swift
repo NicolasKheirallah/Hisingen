@@ -42,7 +42,7 @@ extension InfoTabView {
                     if let onNavigateToChargeLocation {
                         NavigationRow(title: title) { onNavigateToChargeLocation(location.id) }
                     } else {
-                        KVRow(title, location.ampLimit > 0 ? Format.amps(location.ampLimit) : L10n.text("Vehicle default"))
+                        KVRow(title, location.ampLimitText)
                     }
                 }
             }
@@ -80,7 +80,7 @@ extension InfoTabView {
                 CardHeaderWithAccessory(
                     heading: CardHeader(symbol: "location", title: L10n.text("Parking Location"), color: HisingenTheme.semanticActive)
                 ) {
-                    Menu {
+                    SettingsMenu(L10n.text("Open in Maps")) {
                         Button {
                             if let url = MapLinks.appleMapsPin(latitude: lat, longitude: lon,
                                                                label: modelTitle.isEmpty ? L10n.text("Car") : modelTitle) {
@@ -102,14 +102,7 @@ extension InfoTabView {
                         } label: {
                             Label(L10n.text("Copy Coordinates"), systemImage: "doc.on.doc")
                         }
-                    } label: {
-                        Text(L10n.text("Open in Maps"))
-                            .hisType(.body, weight: .semibold)
-                            .foregroundStyle(HisingenTheme.ink)
                     }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.visible)
-                    .fixedSize(horizontal: false, vertical: true)
                 }
 
                 VStack(alignment: .leading, spacing: 3) {
@@ -279,7 +272,7 @@ extension InfoTabView {
                                     .frame(width: 60)
                                     .tint(filterLife > 20 ? .teal : HisingenTheme.semanticWarning)
                                     .hisAnimation(Motion.progress, value: filterLife)
-                                Text("\(filterLife)%")
+                                Text(Format.percent(Double(filterLife)))
                                     .hisType(.label, weight: .bold)
                                     .foregroundStyle(filterLife > 20 ? Color.primary : HisingenTheme.semanticWarning)
                                     .hisTelemetryValue(filterLife, reduceMotion: reduceMotion)
@@ -288,7 +281,7 @@ extension InfoTabView {
                         .padding(.vertical, 2)
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(L10n.text("HEPA filter life"))
-                        .accessibilityValue("\(filterLife)%")
+                        .accessibilityValue(Format.percent(Double(filterLife)))
                     }
                     if let estimate = HistoryInsights.filterLifeEstimate(from: asyncData.airQualityHistory) {
                         KVRow(L10n.text("Filter Replacement (estimate)"),
