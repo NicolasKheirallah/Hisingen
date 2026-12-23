@@ -194,6 +194,27 @@ struct PolestarGRPCRemoteTests {
     }
 
     @Test
+    func anUnknownStatusIsNamedInTheError() {
+        func operation(_ parse: () throws -> RemoteCommandResult) -> String? {
+            do {
+                _ = try parse()
+            } catch PolestarError.commandOutcomeUnknown(let operation) {
+                return operation
+            } catch {}
+            return nil
+        }
+
+        #expect(operation { try PolestarGRPC.parseInvocationResult(invocation(status: 77, message: nil)) }
+            == "command result status 77")
+        #expect(operation { try PolestarGRPC.parseInvocationResult(Data()) }
+            == "command result without a status")
+        #expect(operation { try PolestarGRPC.chronosResult(Protobuf.intField(1, 99), statusField: 1) }
+            == "command result status 99")
+        #expect(operation { try PolestarGRPC.chronosResult(Data(), statusField: 1) }
+            == "command result without a status")
+    }
+
+    @Test
     func chronosStatusTableMapsEachCodeToItsOutcome() throws {
         func chronos(_ status: Int) -> Data {
             Protobuf.intField(1, status)

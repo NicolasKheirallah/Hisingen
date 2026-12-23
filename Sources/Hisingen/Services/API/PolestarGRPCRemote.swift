@@ -404,7 +404,7 @@ extension PolestarGRPC {
             response = outer
         }
         guard let status = response.uint(3) else {
-            throw PolestarError.commandOutcomeUnknown(operation: "command result")
+            throw PolestarError.commandOutcomeUnknown(operation: "command result without a status")
         }
         let messageText = response.bytes(4).flatMap { String(data: $0, encoding: .utf8) } ?? ""
         switch status {
@@ -421,7 +421,7 @@ extension PolestarGRPC {
         case 12:
             throw RemoteCommandError.rejected(L10n.text("Another vehicle command conflicts with this request."))
         default:
-            throw PolestarError.commandOutcomeUnknown(operation: "command result")
+            throw PolestarError.commandOutcomeUnknown(operation: "command result status \(status)")
         }
     }
 
@@ -536,17 +536,17 @@ extension PolestarGRPC {
     }
     static func chronosResult(_ data: Data, statusField: Int) throws -> RemoteCommandResult {
         guard let status = try commandMessage(data).uint(statusField) else {
-            throw PolestarError.commandOutcomeUnknown(operation: "command result")
+            throw PolestarError.commandOutcomeUnknown(operation: "command result without a status")
         }
         switch status {
         case 1: return RemoteCommandResult(outcome: .accepted, message: nil)
         case 2: return RemoteCommandResult(outcome: .delivered, message: nil)
         case 3, 4, 8: return RemoteCommandResult(outcome: .completed, message: nil)
-        case 0: throw PolestarError.commandOutcomeUnknown(operation: "command result")
+        case 0: throw PolestarError.commandOutcomeUnknown(operation: "command result status \(status)")
         case 5: throw RemoteCommandError.rejected(L10n.text("The vehicle is offline. Try again when it wakes up."))
         case 6: throw RemoteCommandError.rejected(L10n.text("The vehicle reported an error processing this command."))
         case 7: throw RemoteCommandError.rejected(L10n.text("The command failed. Please try again."))
-        default: throw PolestarError.commandOutcomeUnknown(operation: "command result")
+        default: throw PolestarError.commandOutcomeUnknown(operation: "command result status \(status)")
         }
     }
     private static func commandMessage(_ data: Data) throws -> ProtoMessage {

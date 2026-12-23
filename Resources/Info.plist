@@ -106,6 +106,16 @@
 				<string>public.data</string>
 			</array>
 			<key>UTTypeDescription</key>
+			<string>Hisingen Tab</string>
+			<key>UTTypeIdentifier</key>
+			<string>io.kheirallah.hisingen.tab</string>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
 			<string>Hisingen Tab Item</string>
 			<key>UTTypeIdentifier</key>
 			<string>io.kheirallah.hisingen.tab-item</string>
