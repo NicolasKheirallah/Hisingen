@@ -46,14 +46,19 @@ struct OpeningChipView: View {
     private var symbol: String {
         if reading.state == .unknown { return "questionmark.circle" }
         switch reading.opening {
-        case .frontLeftDoor, .rearLeftDoor: return isOpen ? "door.left.hand.open" : "door.left.hand.closed"
-        case .frontRightDoor, .rearRightDoor: return isOpen ? "door.right.hand.open" : "door.right.hand.closed"
-        case .frontLeftWindow, .frontRightWindow, .rearLeftWindow, .rearRightWindow: return "window.vertical.closed"
-        case .hood: return "car.front.waves.up"
-        case .tailgate: return isOpen ? "car.side.rear.open" : "car.side"
-        case .chargeLid: return "powerplug"
-        case .fuelFlap: return "fuelpump"
-        case .sunroof: return "sun.max"
+        case .frontLeftDoor: return isOpen ? "his.doorFrontLeft" : "his.doorFrontLeftShut"
+        case .frontRightDoor: return isOpen ? "his.doorFrontRight" : "his.doorFrontRightShut"
+        case .rearLeftDoor: return isOpen ? "his.doorRearLeft" : "his.doorRearLeftShut"
+        case .rearRightDoor: return isOpen ? "his.doorRearRight" : "his.doorRearRightShut"
+        case .frontLeftWindow: return "his.windowFrontLeft"
+        case .frontRightWindow: return "his.windowFrontRight"
+        case .rearLeftWindow: return "his.windowRearLeft"
+        case .rearRightWindow: return "his.windowRearRight"
+        case .hood: return "his.hood"
+        case .tailgate: return isOpen ? "his.tailgateOpen" : "his.tailgate"
+        case .chargeLid: return "his.chargeLid"
+        case .fuelFlap: return "his.fuelFlap"
+        case .sunroof: return "his.sunroof"
         }
     }
 
@@ -70,10 +75,9 @@ struct OpeningChipView: View {
     }
 
     private var symbolView: some View {
-        Image(systemName: symbol)
+        HisSymbol(symbol)
             .hisType(.micro)
             .foregroundStyle(isOpen ? HisingenTheme.semanticWarning : HisingenTheme.inkMuted)
-            .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
             .frame(width: 12)
     }
 
@@ -136,7 +140,7 @@ struct DoorsAndOpeningsCardView: View {
     private var cardChangeAnimation: Animation? { reduceMotion ? nil : Motion.cardChange }
     /// Reduce Motion keeps the fade and drops the movement.
     private var pillTransition: AnyTransition {
-        reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.95))
+        .hisPop
     }
 
     private var openItems: [VehicleOpening] {
@@ -163,7 +167,7 @@ struct DoorsAndOpeningsCardView: View {
                             color: HisingenTheme.semanticWarning,
                             symbol: "exclamationmark.triangle.fill"
                         )
-                        .contentTransition(reduceMotion ? .identity : .numericText())
+                        .contentTransition(reduceMotion ? .opacity : .numericText())
                         .transition(pillTransition)
                     } else if let isLocked, !ext.openings.isEmpty, ext.openings.allSatisfy({ $0.state == .closed }) {
                         Pill(
@@ -171,7 +175,7 @@ struct DoorsAndOpeningsCardView: View {
                             color: isLocked ? HisingenTheme.semanticGood : HisingenTheme.inkMuted,
                             symbol: isLocked ? "lock" : "lock.open"
                         )
-                        .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                        .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
                         .transition(pillTransition)
                     }
                     if let isTailgateLocked {
@@ -180,7 +184,7 @@ struct DoorsAndOpeningsCardView: View {
                             color: isTailgateLocked ? HisingenTheme.semanticGood : HisingenTheme.semanticWarning,
                             symbol: isTailgateLocked ? "lock" : "lock.open"
                         )
-                        .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                        .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
                         .transition(pillTransition)
                     }
                 }
@@ -317,7 +321,7 @@ struct TireStatusCardView: View {
                     )
                     Spacer()
                     Pill(text: summary.text, color: summary.color, symbol: summary.symbol)
-                        .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                        .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
                         .hisAnimation(Motion.stateChange, value: summary.text)
                 }
 
@@ -704,7 +708,7 @@ struct LocationCardView: View {
 
                         if let weather, let temp = weather.temperatureCelsius {
                             HStack(spacing: 4) {
-                                Image(systemName: "cloud.sun")
+                                HisSymbol("cloud.sun")
                                     .hisType(.micro)
                                     .foregroundStyle(HisingenTheme.semanticWarning)
                                 Text(Format.temperature(celsius: temp, unit: preferences.temperatureUnit))

@@ -142,20 +142,13 @@ extension HistoryDashboardView {
                     HistorySectionHeading(symbol: "chart.dots.scatter", title: L10n.text("Charging Curve"), color: HisingenTheme.semanticGood)
                     if selectedSession?.endedAt == nil {
                         HStack(spacing: 3) {
-                            Circle().fill(HisingenTheme.chartPositive)
-                                .frame(width: 5, height: 5)
-                                .opacity(curveLivePulse ? 1.0 : 0.45)
-                                .animation(Motion.resolve(Motion.livePulse), value: curveLivePulse)
+                            LiveDot(color: HisingenTheme.chartPositive)
                             Text(L10n.text("Live")).hisType(.nano, weight: .bold, design: .rounded)
                             .monospacedDigit()
                         }
                         .padding(.horizontal, 5).padding(.vertical, 2)
                         .background(HisingenTheme.semanticGood.opacity(0.15), in: RoundedRectangle(cornerRadius: 0))
                         .accessibilityLabel(L10n.text("Session in progress"))
-                        .onAppear {
-                            curveLivePulse = false
-                            withAnimation(Motion.resolve(Motion.livePulse)) { curveLivePulse = true }
-                        }
                     }
                     if let badgeColor = chargingTypeBadgeColor(chargingType) {
                         Text(chargingType.displayName)
@@ -172,9 +165,9 @@ extension HistoryDashboardView {
                 if let session {
                     HStack(spacing: 8) {
                         Label(session.place.displayName,
-                              systemImage: session.place == .home ? "house" : "bolt.car")
+                              hisSymbol: session.place == .home ? "house" : "ev.charger")
                         if !preferences.privacyRedactionEnabled, let name = session.locationName, !name.isEmpty {
-                            Label(name, systemImage: "mappin.and.ellipse")
+                            Label(name, hisSymbol: "mappin.and.ellipse")
                         }
                     }
                     .hisType(.micro, weight: .medium)
@@ -273,7 +266,7 @@ extension HistoryDashboardView {
                 .disabled(selectedSession.flatMap { comparisonSession(for: $0) } == nil)
                 if overlayPreviousSession, !previousSessionCurve.isEmpty {
                     previousSessionOverlayChart
-                        .transition(.opacity.combined(with: .move(edge: .top)))
+                        .transition(.hisDrop)
                     fastChargeBands
                 }
                 Text(L10n.text("Curves are drawn from locally recorded polls of vehicle telemetry, so resolution follows how often the vehicle reported while plugged in."))
@@ -648,7 +641,7 @@ extension HistoryDashboardView {
             .map { Format.currency($0.amount, symbol: $0.currency) }
         let added = (session.endSoc ?? session.startSoc) - session.startSoc
         return HStack(spacing: 8) {
-            Image(systemName: selectedSessionID == session.id ? "chart.dots.scatter" : "bolt.circle")
+            HisSymbol(selectedSessionID == session.id ? "chart.dots.scatter" : "bolt.circle")
                 .hisType(.body)
                 .foregroundStyle(selectedSessionID == session.id ? HisingenTheme.accent : .secondary)
             VStack(alignment: .leading, spacing: 2) {

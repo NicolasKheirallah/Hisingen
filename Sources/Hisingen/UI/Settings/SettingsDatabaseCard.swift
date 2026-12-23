@@ -226,7 +226,7 @@ struct SettingsDatabaseCard: View {
     @ViewBuilder
     private var retentionRow: some View {
         HStack(spacing: 8) {
-            Image(systemName: "calendar.badge.clock")
+            HisSymbol("calendar.badge.clock")
                 .hisType(.body)
                 .foregroundStyle(.secondary)
                 .frame(width: 16)
@@ -321,7 +321,7 @@ struct SettingsDatabaseCard: View {
                 .hisType(.caption, weight: .medium)
                 .foregroundStyle(feedback.isError ? HisingenTheme.semanticCritical : HisingenTheme.semanticGood)
                 .textSelection(.enabled)
-                .transition(.opacity.combined(with: .move(edge: .top)))
+                .transition(.hisDrop)
         }
     }
 

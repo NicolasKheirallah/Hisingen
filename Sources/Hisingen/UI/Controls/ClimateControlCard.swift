@@ -57,7 +57,7 @@ struct ClimateControlCard: View {
                             color: HisingenTheme.semanticWarning,
                             symbol: "fan"
                         )
-                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.95)))
+                        .transition(.hisPop)
                     }
                 }
                 .hisAnimation(Motion.entrance, value: climateActive)
@@ -113,7 +113,7 @@ struct ClimateControlCard: View {
                             onShowSchedule(.climate)
                         } label: {
                             HStack(spacing: 4) {
-                                Image(systemName: "calendar.badge.clock")
+                                HisSymbol("calendar.badge.clock")
                                 Text(L10n.text("Schedule departure preconditioning…"))
                                     .hisType(.caption, weight: .medium)
                             }
@@ -125,7 +125,7 @@ struct ClimateControlCard: View {
                             || (state.energy.pendingClimateTimerDeletionCount ?? 0) > 0
                             || state.energy.pendingTimerSettings == true {
                             HStack(spacing: 4) {
-                                Image(systemName: "clock.badge.clock")
+                                Image(systemName: "hourglass")
                                     .hisType(.micro)
                                     .foregroundStyle(.secondary)
                                     .accessibilityHidden(true)
@@ -147,7 +147,7 @@ struct ClimateControlCard: View {
                         gate.send(actionCommand)
                     } label: {
                         HStack(spacing: 6) {
-                            Image(systemName: "aqi.medium")
+                            HisSymbol("aqi.medium")
                                 .foregroundStyle(isCleaning ? HisingenTheme.semanticGood : .secondary)
                             Text(L10n.text(isCleaning
                                 ? "Stop Air Cleaning" : "Clean Cabin Air (PM2.5 Pre-Clean)"))
@@ -219,7 +219,7 @@ struct ClimateControlCard: View {
         VStack(spacing: 10) {
             if let interior = state.climateStatus?.interiorTemperatureCelsius {
                 HStack(spacing: 6) {
-                    Image(systemName: "thermometer.medium")
+                    HisSymbol("thermometer.medium")
                         .foregroundStyle(HisingenTheme.accent)
                         .hisType(.caption)
                     Text(L10n.text("Current Cabin:"))
@@ -262,7 +262,7 @@ struct ClimateControlCard: View {
                     gate.send(maxHeatCommand)
                 } label: {
                     HStack(spacing: 3) {
-                        Image(systemName: "windshield.front.heat")
+                        HisSymbol("windshield.front.and.heat.waves")
                         Text(L10n.text("Max Heat")).hisType(.micro, weight: .semibold)
                         gate.sendingOverlay(maxHeatCommand)
                     }
@@ -293,7 +293,7 @@ struct ClimateControlCard: View {
                     .hisType(.displaySmall, weight: .bold)
                     .monospacedDigit()
                     .foregroundStyle(HisingenTheme.temperatureColor(celsius: targetTemperature))
-                    .hisTelemetryValue(targetTemperature, reduceMotion: reduceMotion)
+                    .hisAdjustedValue(targetTemperature, reduceMotion: reduceMotion)
                     .accessibilityLabel(L10n.text("Target temperature"))
                     .accessibilityValue(Format.temperature(celsius: targetTemperature, unit: preferences.temperatureUnit))
             }
@@ -446,7 +446,7 @@ struct ClimateControlCard: View {
             }
             .padding(9)
             .background(HisingenTheme.semanticWarning.opacity(0.08), in: RoundedRectangle(cornerRadius: 0, style: .continuous))
-            .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.95, anchor: .top)))
+            .transition(.hisPop)
         } else {
             HStack {
                 Text(L10n.text("Preconditions the cabin to comfortable temperature using in-car climate settings."))
@@ -516,7 +516,7 @@ struct ClimateControlCard: View {
                         .disabled(gate.isDisabled(Self.probe))
                         Spacer(minLength: 0)
                     }
-                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
+                    .transition(.hisDrop)
                 } else {
                     Button {
                         withAnimation(Motion.resolve(Motion.layout)) { showRearSeats = true }
@@ -599,14 +599,13 @@ struct ClimateControlCard: View {
                         SpinningFanView(isSpinning: !reduceMotion, size: 13, color: HisingenTheme.canvas)
                             .transition(.opacity)
                     } else {
-                        Image(systemName: "fan")
-                            .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                        HisSymbol("fan")
                             .transition(.opacity)
                     }
                 }
                 Text(climateActive ? L10n.text("Stop Climate") : L10n.text("Start Climate"))
                     .hisType(.body, weight: .semibold)
-                    .contentTransition(reduceMotion ? .identity : .opacity)
+                    .contentTransition(.opacity)
                 gate.sendingOverlay(climateActive ? .stopClimate : startClimateCommand)
             }
             .frame(maxWidth: .infinity, minHeight: 34)

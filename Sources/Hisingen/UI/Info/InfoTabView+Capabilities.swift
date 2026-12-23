@@ -18,7 +18,7 @@ extension InfoTabView {
             Flag(title: L10n.text("Cloud Download Consent"), reported: caps.supportsCloudBasedOtaDownloadConsent, symbol: "icloud.and.arrow.down"),
             Flag(title: L10n.text("Tailgate Open/Close"), reported: caps.supportsTrunkControl, symbol: "car.side.rear.open"),
             Flag(title: L10n.text("Trunk Unlock"), reported: caps.supportsTrunkUnlock, symbol: "lock.open"),
-            Flag(title: L10n.text("Honk & Flash"), reported: caps.supportsHonkAndFlash, symbol: "light.beacon"),
+            Flag(title: L10n.text("Honk & Flash"), reported: caps.supportsHonkAndFlash, symbol: "light.beacon.max"),
             Flag(title: L10n.text("Windows Control"), reported: caps.supportsWindowsControl, symbol: "rectangle.arrowtriangle.2.outward"),
             Flag(title: L10n.text("Charging Functions"), reported: caps.supportsChargingFunctions, symbol: "bolt")
         ]
@@ -43,7 +43,7 @@ extension InfoTabView {
                     if caps.supportsPlugAndCharge {
                         // The flag and the certificate are two separate reports, and neither says
                         // that a charging contract is active. The ID is never shown.
-                        KVRow(L10n.text("Plug & Charge"), L10n.text("Reported supported"), symbol: "plug")
+                        KVRow(L10n.text("Plug & Charge"), L10n.text("Reported supported"), symbol: "powerplug")
                         KVRow(L10n.text("Contract certificate"),
                               caps.hasPlugAndChargeCertificate ? L10n.text("Present") : L10n.text("Not reported"),
                               symbol: "checkmark.seal",
@@ -67,10 +67,10 @@ extension InfoTabView {
                     }
                     if let owner = caps.userIsOwner {
                         KVRow(L10n.text("Account Owns Vehicle"),
-                              owner ? L10n.text("Yes") : L10n.text("No"), symbol: "person.crop.square.badge.checkmark")
+                              owner ? L10n.text("Yes") : L10n.text("No"), symbol: "person.crop.circle")
                     }
                     if caps.hasPerformanceSoftwareUpgrade {
-                        KVRow(L10n.text("Performance Software Upgrade"), L10n.text("Available"), symbol: "gauge.with.needle.100percent.high")
+                        KVRow(L10n.text("Performance Software Upgrade"), L10n.text("Available"), symbol: "gauge.with.needle")
                     }
                     if let installed = caps.installedSoftwareVersion {
                         KVRow(L10n.text("Backend-Reported Software"), installed, symbol: "checkmark.seal",

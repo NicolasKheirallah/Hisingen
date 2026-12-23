@@ -18,7 +18,7 @@ struct SettingsFeatureToggleRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: symbol)
+            HisSymbol(symbol)
                 .hisType(.body)
                 .foregroundStyle(isSupported ? .secondary : .tertiary)
                 .frame(width: 16)

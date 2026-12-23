@@ -162,7 +162,7 @@ struct VehiclePreCleaningControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: VehicleControlAction.preCleaning.kind, provider: SelectedVehicleProvider()) { value in
             ControlWidgetButton(action: WidgetStartPreCleaningIntent(vehicle: value.vin)) {
-                Label("Start Cabin Pre-Cleaning", systemImage: "wind")
+                Label("Start Cabin Pre-Cleaning", systemImage: "aqi.medium")
             }
         }
         .displayName("Start Cabin Pre-Cleaning")
@@ -186,7 +186,7 @@ struct VehicleOpenTailgateControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: VehicleControlAction.openTailgate.kind, provider: SelectedVehicleProvider()) { value in
             ControlWidgetButton(action: WidgetOpenTailgateIntent(vehicle: value.vin)) {
-                Label("Open Tailgate", systemImage: "car.rear.and.tire.marks")
+                Label("Open Tailgate", systemImage: "car.side.rear.open")
             }
         }
         .displayName("Open Tailgate")
@@ -198,7 +198,7 @@ struct VehicleCloseTailgateControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: VehicleControlAction.closeTailgate.kind, provider: SelectedVehicleProvider()) { value in
             ControlWidgetButton(action: WidgetCloseTailgateIntent(vehicle: value.vin)) {
-                Label("Close Tailgate", systemImage: "car.rear")
+                Label("Close Tailgate", systemImage: "car.side")
             }
         }
         .displayName("Close Tailgate")
@@ -210,7 +210,7 @@ struct VehicleOpenWindowsControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: VehicleControlAction.openWindows.kind, provider: SelectedVehicleProvider()) { value in
             ControlWidgetButton(action: WidgetOpenWindowsIntent(vehicle: value.vin)) {
-                Label("Open Windows", systemImage: "window.shade.open")
+                Label("Open Windows", systemImage: "rectangle.arrowtriangle.2.outward")
             }
         }
         .displayName("Open Windows")
@@ -222,7 +222,7 @@ struct VehicleCloseWindowsControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: VehicleControlAction.closeWindows.kind, provider: SelectedVehicleProvider()) { value in
             ControlWidgetButton(action: WidgetCloseWindowsIntent(vehicle: value.vin)) {
-                Label("Close Windows", systemImage: "window.shade.closed")
+                Label("Close Windows", systemImage: "rectangle.arrowtriangle.2.inward")
             }
         }
         .displayName("Close Windows")

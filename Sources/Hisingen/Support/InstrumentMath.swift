@@ -47,6 +47,14 @@ enum InstrumentMath {
         return min(count - 1, max(0, target))
     }
 
+    /// How far the page follows a tab swipe. It trails the hand at a fixed share of its travel
+    /// while there is a tab to go to, and resists harder the further it is pulled when there is
+    /// not, so the end of the row can be felt before letting go.
+    static func swipeDisplacement(translation: CGFloat, hasDestination: Bool) -> CGFloat {
+        hasDestination ? translation * 0.35
+            : rubberBandDisplacement(overshoot: translation * 0.35, dimension: 48)
+    }
+
     /// Whether a downward pull at the scroll top has earned a refresh: the drag must pass the
     /// distance threshold and the release must still carry downward intent. Position alone
     /// does not commit; a slow release with downward momentum does, per the velocity rule.

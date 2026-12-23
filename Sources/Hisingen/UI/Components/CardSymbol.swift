@@ -8,8 +8,8 @@ import SwiftUI
 /// - `breathe`: a slow opacity swell while a charge or an air-cleaning session is live.
 /// - `still`: everything else.
 ///
-/// Two motions apply to every card. A symbol that changes (lock to unlock) is replaced rather than
-/// swapped, and while a command waits for the car the symbol pulses, so control latency stays
+/// Two motions apply to every card. A symbol that changes (lock to unlock) crossfades rather than
+/// swapping, and while a command waits for the car the symbol breathes, so control latency stays
 /// visible. Ambient motion stops under Reduce Motion and while the panel is hidden.
 struct CardSymbol: View {
     enum Kind: Equatable { case still, spin, breathe }
@@ -23,24 +23,25 @@ struct CardSymbol: View {
     @Environment(\.ambientMotionAllowed) private var ambientMotionAllowed
     @State private var dimmed = false
 
-    private var breathing: Bool { kind == .breathe && !reduceMotion && ambientMotionAllowed }
+    private var breathing: Bool { (kind == .breathe || waiting) && !reduceMotion && ambientMotionAllowed }
 
     var body: some View {
         Group {
             if kind == .spin {
                 SpinningFanView(isSpinning: true, size: 12, color: color)
+                    .transition(.opacity)
             } else {
-                Image(systemName: name)
+                HisSymbol(name)
                     .hisSymbolSize(12)
                     .foregroundStyle(color)
-                    .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
-                    .symbolEffect(.pulse, isActive: waiting && !reduceMotion)
                     .opacity(dimmed ? 0.55 : 1)
-                    .animation(breathing ? Motion.breath : nil, value: dimmed)
+                    .hisAnimation(breathing ? Motion.breath : Motion.interaction, value: dimmed)
                     .task(id: breathing) { dimmed = breathing }
+                    .transition(.opacity)
             }
         }
         .hisAnimation(Motion.stateChange, value: name)
+        .hisAnimation(Motion.stateChange, value: kind)
         .accessibilityHidden(true)
     }
 }

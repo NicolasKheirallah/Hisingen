@@ -19,7 +19,7 @@ struct SettingsNotificationsCard: View {
     /// Toggle-dependent rows slide down under their switch; opacity keeps the
     /// insertion from reading as a pop.
     private static let dependentRowTransition: AnyTransition =
-        .opacity.combined(with: .move(edge: .top))
+        .hisDrop
 
     var body: some View {
         Card {
@@ -138,7 +138,7 @@ struct SettingsNotificationsCard: View {
             .padding(8)
             .background(HisingenTheme.semanticWarning.opacity(0.1), in: RoundedRectangle(cornerRadius: 0))
             .accessibilityElement(children: .combine)
-            .transition(.opacity.combined(with: .move(edge: .top)))
+            .transition(.hisDrop)
         }
     }
 
@@ -261,7 +261,7 @@ struct SettingsNotificationsCard: View {
             }
         )
         HStack(spacing: 8) {
-            Image(systemName: "slider.horizontal.3")
+            HisSymbol("slider.horizontal.3")
                 .hisType(.label)
                 .foregroundStyle(.secondary)
                 .frame(width: 16)
@@ -619,7 +619,7 @@ struct SettingsNotificationsCard: View {
     /// with the rest.
     private var pluginReminderAutomationRow: some View {
         notificationRow(
-            symbol: "reminder",
+            symbol: "checklist",
             title: "Also Add to Reminders",
             detail: "Write a Reminder through macOS Reminders each time the plug-in alert fires",
             isOn: Binding(
@@ -668,7 +668,7 @@ struct SettingsNotificationsCard: View {
         label: @escaping (Int) -> String
     ) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: "slider.horizontal.3")
+            HisSymbol("slider.horizontal.3")
                 .hisType(.label)
                 .foregroundStyle(.secondary)
                 .frame(width: 16)

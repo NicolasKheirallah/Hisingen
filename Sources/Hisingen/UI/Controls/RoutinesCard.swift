@@ -251,7 +251,7 @@ struct RoutineEditorSheet: View {
 
     private var header: some View {
         HStack {
-            Image(systemName: "list.number")
+            HisSymbol("list.number")
                 .foregroundStyle(HisingenTheme.accent)
                 .hisType(.title)
             Text(initial == nil ? L10n.text("New Routine") : L10n.text("Edit Routine"))

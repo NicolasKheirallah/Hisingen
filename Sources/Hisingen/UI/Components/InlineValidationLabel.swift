@@ -13,7 +13,7 @@ struct InlineValidationLabel: View {
         Label(message, systemImage: "exclamationmark.circle.fill")
             .hisType(.label, weight: .medium)
             .foregroundStyle(HisingenTheme.semanticCritical)
-            .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
+            .transition(.hisDrop)
             .accessibilityLabel(message)
             // macOS has no live-region modifier (the typecheck confirms
             // `accessibilityLiveRegion` is unavailable here), so an appearing message announces

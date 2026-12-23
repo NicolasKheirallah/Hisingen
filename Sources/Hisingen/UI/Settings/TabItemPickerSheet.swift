@@ -154,7 +154,7 @@ struct TabItemPickerSheet: View {
                 Image(systemName: selected.contains(entry.id) ? "checkmark.circle.fill" : "circle")
                     .hisType(.body)
                     .foregroundStyle(selected.contains(entry.id) ? AnyShapeStyle(HisingenTheme.accent) : AnyShapeStyle(.tertiary))
-                Image(systemName: entry.symbol)
+                HisSymbol(entry.symbol)
                     .hisType(.caption)
                     .foregroundStyle(.secondary)
                     .frame(width: 16)

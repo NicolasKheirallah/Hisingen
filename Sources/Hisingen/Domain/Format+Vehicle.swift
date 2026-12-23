@@ -2,21 +2,6 @@ import Foundation
 @testable import HisingenSupport
 
 extension Format {
-    static func icon(for data: VehicleState?, includeConnection: Bool = true) -> String {
-        guard let data else { return "car" }
-        if data.powertrain.isCombustionOnly {
-            return "fuelpump.fill"
-        }
-        if data.powertrain.isHybrid {
-            if includeConnection, data.isCharging { return "bolt.car.fill" }
-            if data.fuelSystem.isEngineRunning == true { return "engine.combustion.fill" }
-            return "bolt.and.leaf.fill"
-        }
-        if includeConnection, data.isCharging { return "bolt.car.fill" }
-        if includeConnection, data.isPluggedIn == true { return "bolt.car" }
-        return "car"
-    }
-
     /// A crisp SF Symbol for the security state. Keeping this separate from the menu-bar
     /// text lets AppKit render a real template image instead of a tiny, ambiguous emoji.
     static func lockStatusSymbol(for data: VehicleState?) -> String? {

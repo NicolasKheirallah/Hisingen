@@ -53,7 +53,11 @@ struct CardHeader: View {
     var glyph: AnyView? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var pulse = false
+    @Environment(\.ambientMotionAllowed) private var ambientMotionAllowed
+    @State private var dimmed = false
+
+    /// The same breath the Now control cards use for the same state.
+    private var breathing: Bool { isPulsing && !reduceMotion && ambientMotionAllowed }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -62,20 +66,12 @@ struct CardHeader: View {
                     .accessibilityHidden(true)
             } else if isSemantic || isPulsing {
                 // Polestar headings are words alone; a symbol stays only when it carries state.
-                Image(systemName: symbol)
+                HisSymbol(symbol)
                     .foregroundStyle(isSemantic || isPulsing ? color : HisingenTheme.inkMuted)
                     .hisType(.body)
-                    // A quiet breath, not a throb: a ~6 % swell on a slow cycle.
-                    .scaleEffect(isPulsing && pulse ? 1.06 : 1.0)
-                    .animation(
-                        Motion.resolve(isPulsing ? Motion.breath : nil),
-                        value: pulse
-                    )
-                    .onAppear {
-                        if isPulsing && !reduceMotion {
-                            pulse = true
-                        }
-                    }
+                    .opacity(dimmed ? 0.55 : 1)
+                    .hisAnimation(breathing ? Motion.breath : Motion.interaction, value: dimmed)
+                    .task(id: breathing) { dimmed = breathing }
             }
             Text(title)
                 .hisType(.displaySmall, weight: HisingenTheme.headingWeight)

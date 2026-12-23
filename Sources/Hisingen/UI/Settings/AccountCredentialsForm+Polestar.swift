@@ -374,7 +374,7 @@ extension AccountCredentialsForm {
                             Text(polestarSaveButtonTitle)
                         }
                     }
-                    .transition(reduceMotion ? .opacity : .scale(scale: 0.85).combined(with: .opacity))
+                    .transition(.hisPop)
                     .id(showSavedFeedback)
                     .frame(maxWidth: .infinity)
                 }
@@ -397,7 +397,7 @@ extension AccountCredentialsForm {
                             if isTestingConnection {
                                 ProgressView().controlSize(.mini)
                             } else {
-                                Image(systemName: "antenna.radiowaves.left.and.right")
+                                HisSymbol("antenna.radiowaves.left.and.right")
                             }
                             Text(L10n.text("Test Connection"))
                         }
@@ -476,7 +476,7 @@ extension AccountCredentialsForm {
         )
         return VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 4) {
-                Image(systemName: "gauge.with.needle")
+                HisSymbol("gauge.with.needle")
                     .hisType(.micro)
                     .foregroundStyle(.secondary)
                 Text(L10n.format("Daily API usage: %d / %d calls", PolestarDataPortalAPI.dailyCallCount, PolestarDataPortalAPI.dailyCallLimit))

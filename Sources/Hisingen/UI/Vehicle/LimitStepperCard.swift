@@ -70,8 +70,7 @@ struct LimitStepperCard: View {
                 Text((draft ?? current).map(format) ?? L10n.text("Unavailable"))
                     .hisType(.title)
                     .foregroundStyle(HisingenTheme.ink)
-                    .contentTransition(reduceMotion ? .identity : .numericText())
-                    .hisAnimation(Motion.stateChange, value: draft)
+                    .hisAdjustedValue(draft ?? current, reduceMotion: reduceMotion)
                 if let detail {
                     Text(detail)
                         .hisType(.label)

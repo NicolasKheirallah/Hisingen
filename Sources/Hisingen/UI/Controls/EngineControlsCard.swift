@@ -9,7 +9,6 @@ struct EngineControlsCard: View {
 
     @State private var engineRuntimeMinutes: Int = 15
     /// Drives the "running" status-dot breath (opacity 1.0 ↔ 0.55), CardHeader-style.
-    @State private var liveDotPulse = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -99,14 +98,7 @@ struct EngineControlsCard: View {
     private var engineStatus: some View {
         if state.fuelSystem.isEngineRunning == true {
             HStack(spacing: 4) {
-                Circle()
-                    .fill(HisingenTheme.semanticGood)
-                    .frame(width: 6, height: 6)
-                    .opacity(liveDotPulse ? 0.55 : 1.0)
-                    .animation(Motion.resolve(Motion.livePulse), value: liveDotPulse)
-                    .onAppear {
-                        if !reduceMotion { liveDotPulse = true }
-                    }
+                LiveDot(color: HisingenTheme.semanticGood, size: 6)
                 Text(L10n.text("Engine Running"))
                     .hisType(.caption, weight: .semibold)
                     .foregroundStyle(HisingenTheme.semanticGood)
@@ -114,7 +106,7 @@ struct EngineControlsCard: View {
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
             .background(HisingenTheme.semanticGood.opacity(0.12), in: RoundedRectangle(cornerRadius: 0))
-            .transition(.opacity.combined(with: .scale(scale: 0.95)))
+            .transition(.hisPop)
         } else if state.fuelSystem.isEngineRunning == false {
             statusPill(L10n.text("Engine Stopped"))
         } else {

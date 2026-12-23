@@ -254,7 +254,7 @@ struct SettingsTabsAndCardsCard: View {
             withAnimation(Motion.resolve(Motion.selection)) { selectedTabKey = tab.storageKey }
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: composition.symbol(for: tab)).hisType(.micro)
+                HisSymbol(composition.symbol(for: tab)).hisType(.micro)
                 Text(composition.title(for: tab))
                     .hisType(.caption, weight: selected ? .semibold : .regular)
                     .lineLimit(1)
@@ -286,7 +286,7 @@ struct SettingsTabsAndCardsCard: View {
                 .accessibilityAction(named: L10n.text("Move Left")) { moveTab(tab, -1) }
                 .accessibilityAction(named: L10n.text("Move Right")) { moveTab(tab, 1) }
                 .draggable(TabDragPayload(tab: tab)) {
-                    Label(composition.title(for: tab), systemImage: composition.symbol(for: tab))
+                    Label(composition.title(for: tab), hisSymbol: composition.symbol(for: tab))
                         .hisType(.caption)
                         .padding(4)
                 }
@@ -356,7 +356,7 @@ struct SettingsTabsAndCardsCard: View {
     private var tabControls: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Image(systemName: composition.symbol(for: selectedTab))
+                HisSymbol(composition.symbol(for: selectedTab))
                     .hisType(.caption)
                     .foregroundStyle(.secondary)
                 Text(composition.title(for: selectedTab))
@@ -517,11 +517,11 @@ struct SettingsTabsAndCardsCard: View {
                     updated.setSymbol(symbol, for: tab.id)
                     save(updated)
                 } label: {
-                    Label(symbolLabel(symbol), systemImage: symbol)
+                    Label { Text(symbolLabel(symbol)) } icon: { Image(menuSymbol: symbol) }
                 }
             }
         } label: {
-            Image(systemName: tab.symbol).hisType(.micro)
+            HisSymbol(tab.symbol).hisType(.micro)
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
@@ -622,7 +622,7 @@ struct SettingsTabsAndCardsCard: View {
                 .opacity(isHeader || isExtra ? 0 : 1)
                 .help(L10n.text("Drag to reorder"))
                 .accessibilityHidden(true)
-            Image(systemName: TabItemCatalog.symbol(item))
+            HisSymbol(TabItemCatalog.symbol(item))
                 .hisType(.body)
                 .foregroundStyle(shown ? .secondary : .tertiary)
                 .frame(width: 16)
@@ -764,7 +764,7 @@ struct SettingsTabsAndCardsCard: View {
             } else {
                 base
                     .draggable(TabItemDragPayload(item: item)) {
-                        Label(TabItemCatalog.title(item), systemImage: TabItemCatalog.symbol(item))
+                        Label(TabItemCatalog.title(item), hisSymbol: TabItemCatalog.symbol(item))
                             .hisType(.caption)
                             .padding(4)
                     }
@@ -957,7 +957,7 @@ struct SettingsTabsAndCardsCard: View {
                         Button {
                             newTabSymbol = symbol
                         } label: {
-                            Image(systemName: symbol)
+                            HisSymbol(symbol)
                                 .hisType(.body)
                                 .frame(width: 26, height: 26)
                                 .contentShape(Rectangle())

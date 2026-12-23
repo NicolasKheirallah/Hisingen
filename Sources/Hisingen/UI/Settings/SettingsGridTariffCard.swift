@@ -125,7 +125,7 @@ struct SettingsGridTariffCard: View {
     /// Offered rather than applied: crossing a border clears the rates, so the reader asks for it.
     private func regionOffer(_ region: GridTariffRegion) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: "mappin.and.ellipse")
+            HisSymbol("mappin.and.ellipse")
                 .hisType(.caption)
                 .foregroundStyle(HisingenTheme.accent)
             Text(L10n.format("Tibber puts this home in %@", region.displayName))

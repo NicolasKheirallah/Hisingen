@@ -206,8 +206,19 @@ struct AccessibilityPassTests {
         // sanctioned forms, the same ones `MotionSystemTests` proves resolve to nil or a
         // cross-fade.
         let shell = Self.codeOnly(try Self.source("Sources/Hisingen/UI/Shell/HisingenContentView.swift"))
-        #expect(shell.contains("reduceMotion ? nil : Motion.interaction"))
-        #expect(shell.contains("reduceMotion ? .opacity"))
+        #expect(shell.contains(".hisAnimation(tabTravel.animation, value: tab)"))
+        #expect(!shell.contains("withAnimation(Motion.flick"), "a gesture's settle must resolve first")
+    }
+
+    @Test func rowsAndChipsArriveThroughTheSharedTransitions() throws {
+        // `ArrivalTransition` answers Reduce Motion itself. A hand-written slide or scale does not,
+        // and that is how the command banners kept sliding with the setting on.
+        for file in try Self.uiSources() where file.path != "Components/ArrivalTransition.swift" {
+            for line in Self.codeOnly(file.text).split(separator: "\n") where line.contains("ransition") {
+                #expect(!line.contains(".move(edge:") && !line.contains(".scale(scale:"),
+                        "\(file.path) moves without asking Reduce Motion: \(line.trimmingCharacters(in: .whitespaces))")
+            }
+        }
     }
 
     // MARK: - Helpers

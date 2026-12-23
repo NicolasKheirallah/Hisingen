@@ -426,13 +426,13 @@ struct VehicleChargingCard: View {
                 HStack(spacing: 6) {
                     CardHeader(symbol: "bolt", title: L10n.text("Charging"), color: HisingenTheme.semanticGood, isSemantic: true,
                                isPulsing: state.isCharging && !hasLastKnownChargingReadings)
-                    if state.isComplete { Image(systemName: "checkmark.circle.fill").hisType(.heading, weight: .semibold).foregroundStyle(HisingenTheme.semanticGood).transition(.scale(scale: 0.86).combined(with: .opacity)).accessibilityLabel(L10n.text("Complete")) }
+                    if state.isComplete { Image(systemName: "checkmark.circle.fill").hisType(.heading, weight: .semibold).foregroundStyle(HisingenTheme.semanticGood).transition(.hisPop).accessibilityLabel(L10n.text("Complete")) }
                     if state.energy.chargeNowActive == true {
                         Spacer()
                     }
                     if state.energy.chargeNowActive == true {
                         Pill(text: L10n.text("Charge Now"), color: HisingenTheme.semanticGood, symbol: "bolt")
-                            .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.95)))
+                            .transition(.hisPop)
                     }
                 }
                 // Keyed to the flag so the pill's insertion slides instead of snapping in from

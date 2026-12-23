@@ -149,7 +149,7 @@ extension InfoTabView {
                         .hisType(.title)
                         .foregroundStyle(addressText == nil ? HisingenTheme.inkMuted : HisingenTheme.ink)
                         .fixedSize(horizontal: false, vertical: true)
-                        .contentTransition(reduceMotion ? .identity : .opacity)
+                        .contentTransition(.opacity)
                         .hisAnimation(Motion.theme, value: addressText)
                     Text(L10n.text("Address"))
                         .hisType(.label)

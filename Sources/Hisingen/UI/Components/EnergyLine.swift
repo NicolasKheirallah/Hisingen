@@ -2,6 +2,10 @@ import SwiftUI
 @testable import HisingenSupport
 
 /// Reported charge on a straight scale. Missing readings leave the track empty.
+///
+/// The fill travels to a new level at the pace ``CountingFigure`` counts to it, so the figure above
+/// and the line below arrive together. While energy is arriving a light runs along the fill
+/// toward its leading edge; when the charge finishes the whole fill lights once.
 struct EnergyLine: View {
     /// Reported state of charge, 0–100. `nil` draws the track only.
     let level: Double?
@@ -11,9 +15,37 @@ struct EnergyLine: View {
     /// where the charge is heading, not where it is.
     var isCharging: Bool = false
     var isHistorical: Bool = false
+    var isComplete: Bool = false
     var thickness: CGFloat = 2
+    /// Names this line so it can start from the level the reader last saw. See ``SeenFigureLedger``.
+    var figure: SeenFigure?
+    var onComplete: (() -> Void)?
+
+    private struct Session: Equatable {
+        let level: Double?
+        let isCharging: Bool
+        let isComplete: Bool
+    }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.ambientMotionAllowed) private var ambientMotionAllowed
+    @State private var drawn: Double?
+    @State private var hasArrived = false
+    @State private var completionLit = 0
+
+    init(level: Double?, target: Double? = nil, isCharging: Bool = false, isHistorical: Bool = false,
+         isComplete: Bool = false, thickness: CGFloat = 2, figure: SeenFigure? = nil,
+         onComplete: (() -> Void)? = nil) {
+        self.level = level
+        self.target = target
+        self.isCharging = isCharging
+        self.isHistorical = isHistorical
+        self.isComplete = isComplete
+        self.thickness = thickness
+        self.figure = figure
+        self.onComplete = onComplete
+        _drawn = State(initialValue: CountingFigure.opening(level, figure: figure))
+    }
 
     var body: some View {
         VStack(spacing: 3) {
@@ -30,30 +62,66 @@ struct EnergyLine: View {
             }
         }
         .environment(\.layoutDirection, .leftToRight)
-        .animation(reduceMotion ? nil : Motion.telemetry, value: level)
-        .animation(reduceMotion ? nil : Motion.telemetry, value: target)
+        .hisAnimation(Motion.telemetry, value: target)
+        .hisAnimation(Motion.stateChange, value: isCharging)
+        .task(id: level) { await fill() }
+        .onChange(of: Session(level: level, isCharging: isCharging, isComplete: isComplete)) { old, new in
+            // Lowering the target below the current level also completes it, with no charge to finish.
+            guard old.isCharging, !old.isComplete, new.isComplete else { return }
+            // The last reading and the finish usually arrive together; the line fills first.
+            let wait = reduceMotion ? 0 : CountPace.duration(from: old.level ?? 0, to: new.level ?? old.level ?? 0)
+            Task {
+                try? await Task.sleep(for: .seconds(wait))
+                completionLit += 1
+            }
+            onComplete?()
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(L10n.text("Battery"))
         .accessibilityValue(accessibilityValue)
     }
 
+    private func fill() async {
+        let opening = !hasArrived
+        hasArrived = true
+        if let level, let figure { SeenFigureLedger.shared.record(level, for: figure) }
+        guard drawn != level else { return }
+        guard let from = drawn, let level, !reduceMotion else {
+            withAnimation(Motion.resolveCrossfade(Motion.telemetry)) { drawn = level }
+            return
+        }
+        if opening {
+            try? await Task.sleep(for: .seconds(CountingDelay.afterPanelArrival))
+            guard !Task.isCancelled else { return }
+        }
+        withAnimation(CountPace.animation(from: from, to: level)) { drawn = level }
+    }
+
     private var scale: some View {
         GeometryReader { proxy in
             let width = proxy.size.width
-            let fill = Self.fraction(level) * width
+            let fill = Self.fraction(drawn) * width
             VStack(spacing: 4) {
                 ZStack(alignment: .leading) {
                     Rectangle()
                         .fill(HisingenTheme.hairline)
-                    if isCharging, let target, Self.fraction(target) > Self.fraction(level) {
+                    if isCharging, let target, Self.fraction(target) > Self.fraction(drawn) {
                         Rectangle()
                             .fill(HisingenTheme.liveSignal.opacity(0.28))
                             .frame(width: Self.fraction(target) * width)
+                            .transition(.opacity)
                     }
                     if fill > 0 {
                         Rectangle()
                             .fill(isHistorical ? HisingenTheme.inkMuted
                                   : (isCharging ? HisingenTheme.liveSignal : HisingenTheme.accent))
+                            .overlay {
+                                if isCharging, ambientMotionAllowed, !reduceMotion {
+                                    ChargeSweep(color: HisingenTheme.ink.opacity(0.6))
+                                        .transition(.opacity)
+                                }
+                            }
+                            .overlay { completionLight }
                             .frame(width: fill)
                     }
                 }
@@ -81,6 +149,20 @@ struct EnergyLine: View {
                 .frame(height: 3)
             }
         }
+    }
+
+    /// One pass of light over the finished fill. Opacity only, so Reduce Motion keeps it.
+    private var completionLight: some View {
+        // Whichever of the two colours the fill is not, so the light shows on both.
+        (isCharging ? HisingenTheme.ink : HisingenTheme.liveSignal)
+            .keyframeAnimator(initialValue: 0.0, trigger: completionLit) { view, opacity in
+                view.opacity(opacity)
+            } keyframes: { _ in
+                CubicKeyframe(1, duration: 0.25)
+                LinearKeyframe(1, duration: 0.35)
+                CubicKeyframe(0, duration: 0.7)
+            }
+            .allowsHitTesting(false)
     }
 
     private var accessibilityValue: String {

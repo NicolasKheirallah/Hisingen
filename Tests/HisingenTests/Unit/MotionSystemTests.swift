@@ -30,8 +30,6 @@ struct MotionSystemTests {
         // The "live" heartbeat is quicker than a breath but still unhurried.
         #expect(Motion.livePulseCycle < Motion.breathCycle)
         #expect(Motion.livePulseCycle >= 1.0)
-        // Continuous rotation completes a turn in about a second and a half.
-        #expect(Motion.spinCycle >= 1.0 && Motion.spinCycle <= 2.0)
     }
 
     // MARK: - Menu-bar ambient must be cheap

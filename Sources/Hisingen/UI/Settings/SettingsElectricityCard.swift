@@ -118,7 +118,7 @@ struct SettingsElectricityCard: View {
 
     private func zoneSuggestion(_ zone: ElspotZone, message: String) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: "location")
+            HisSymbol("location")
                 .hisType(.caption)
                 .accessibilityHidden(true)
             Text(message)

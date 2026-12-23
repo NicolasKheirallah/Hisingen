@@ -30,7 +30,7 @@ struct KVRow: View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             // A spec row is words; the symbol stays only when it carries a warning.
             if let symbol, warning || critical {
-                Image(systemName: symbol)
+                HisSymbol(symbol)
                     .hisType(.label, weight: .medium)
                     .foregroundStyle(critical ? HisingenTheme.semanticCritical
                                               : (warning ? HisingenTheme.semanticWarning : .secondary))

@@ -104,7 +104,7 @@ struct ChargingPlannerCard: View {
     private var cardChangeAnimation: Animation? { reduceMotion ? nil : Motion.cardChange }
     /// Reduce Motion keeps the fade and drops the movement.
     private var plannerTransition: AnyTransition {
-        reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.95))
+        .hisPop
     }
 
     /// Changes with the reader's panel settings, so the forecast is asked again for the new tilt.

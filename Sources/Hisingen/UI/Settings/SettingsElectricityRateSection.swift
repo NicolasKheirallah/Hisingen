@@ -69,10 +69,10 @@ struct SettingsElectricityRateSection: View {
 
             if policy.isAutomatic {
                 automaticRows
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    .transition(.hisDrop)
             } else {
                 fixedRows
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    .transition(.hisDrop)
             }
         }
         .hisAnimation(Motion.layout, value: preferences.electricityRateMode)
@@ -316,7 +316,7 @@ struct SettingsElectricityRateSection: View {
                         InlineValidationLabel(message: L10n.text("Enter a night rate between 0.01 and 1,000."))
                     }
                 }
-                .transition(.opacity.combined(with: .move(edge: .top)))
+                .transition(.hisDrop)
             }
         }
     }

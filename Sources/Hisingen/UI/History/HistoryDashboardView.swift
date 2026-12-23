@@ -79,7 +79,6 @@ struct HistoryDashboardView: View {
 
     /// Drives the selected-session curve card's live dot (same treatment as the live
     /// curve in ChargingCurveView).
-    @State var curveLivePulse = false
 
     /// One base value the whole dashboard scales from, so the OS "larger text" setting grows
     /// the charts and captions instead of being ignored by hard-coded point sizes.
@@ -838,7 +837,7 @@ struct HistoryDashboardView: View {
 
     func footnote(_ symbol: String, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 4) {
-            Image(systemName: symbol).hisType(.nano)
+            HisSymbol(symbol).hisType(.nano)
             .hisCaptionLeading()
             Text(text).hisType(.micro).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)

@@ -49,7 +49,7 @@ struct StateSummaryChip: View {
         HStack(spacing: 6) {
             Image(systemName: symbol)
                 .hisType(prominence == .quiet ? .micro : .label, weight: HisingenTheme.headingWeight)
-                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
                 .accessibilityHidden(true)
             Text(message)
                 .hisType(prominence == .quiet ? .label : .body,

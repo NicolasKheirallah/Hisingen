@@ -153,7 +153,7 @@ struct PlanTimeline: View {
                 || (state.energy.pendingClimateTimerDeletionCount ?? 0) > 0
                 || state.energy.pendingTimerSettings == true {
                 PanelRule()
-                Label(L10n.text("Timer update queued · applies when the car wakes"), systemImage: "clock.badge.clock")
+                Label(L10n.text("Timer update queued · applies when the car wakes"), systemImage: "hourglass")
                     .hisType(.label)
                     .foregroundStyle(HisingenTheme.inkMuted)
                     .padding(.vertical, 8)
@@ -193,7 +193,7 @@ struct PlanTimeline: View {
         .sheet(item: $inspectedEntry) { entry in
             VStack(alignment: .leading, spacing: 10) {
                 row(entry, leads: entry.next != nil)
-                Label(L10n.text("View only"), systemImage: "lock")
+                Label(L10n.text("View only"), hisSymbol: "lock")
                     .hisType(.label)
                     .foregroundStyle(HisingenTheme.inkMuted)
                 if let locationID = entry.locationID, let onOpenLocation {

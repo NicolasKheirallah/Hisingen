@@ -116,7 +116,7 @@ struct SettingsFleetCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                     ForEach(detachedVehicles, id: \.vin) { vehicle in
                         HStack(spacing: 8) {
-                            Image(systemName: vehicle.brand == .polestar ? "bolt.car" : "car")
+                            HisSymbol(vehicle.brand == .polestar ? "bolt.car" : "car")
                                 .hisType(.caption)
                                 .foregroundStyle(.secondary)
                                 .frame(width: 28)
@@ -163,7 +163,7 @@ struct SettingsFleetCard: View {
         return HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
-                    Image(systemName: "gauge.with.needle")
+                    HisSymbol("gauge.with.needle")
                         .hisType(.micro)
                         .foregroundStyle(HisingenTheme.accent)
                     Text(L10n.text("Fleet Range"))
@@ -180,7 +180,7 @@ struct SettingsFleetCard: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
-                    Image(systemName: summary.chargingCount == 0 ? "bolt.slash" : "bolt")
+                    HisSymbol(summary.chargingCount == 0 ? "bolt.slash" : "bolt")
                         .hisType(.micro)
                         .foregroundStyle(summary.chargingCount == 0 ? Color.secondary : HisingenTheme.semanticGood)
                     Text(L10n.text("Charging"))
@@ -211,7 +211,7 @@ struct SettingsFleetCard: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
-                    Image(systemName: "road.lanes")
+                    HisSymbol("road.lanes")
                         .hisType(.micro)
                         .foregroundStyle(HisingenTheme.accent)
                     Text(L10n.text("Fleet Mileage"))
@@ -253,7 +253,7 @@ struct SettingsFleetThumbnailView: View {
                     RoundedRectangle(cornerRadius: 0)
                         .fill(isActive ? HisingenTheme.accent.opacity(0.12) : Color.primary.opacity(0.05))
                         .frame(width: 28, height: 28)
-                    Image(systemName: brandIcon)
+                    HisSymbol(brandIcon)
                         .hisType(.body)
                         .foregroundStyle(isActive ? HisingenTheme.accent : Color.secondary)
                 }
@@ -315,7 +315,7 @@ struct FleetVehicleCardRow: View {
                                 .padding(.vertical, 1.5)
                                 .background(HisingenTheme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 0))
                                 .foregroundStyle(HisingenTheme.accent)
-                                .transition(.opacity.combined(with: .scale(scale: 0.98)))
+                                .transition(.hisPop)
                         }
                     }
                     HStack(spacing: 4) {
@@ -341,7 +341,7 @@ struct FleetVehicleCardRow: View {
                     }
                     .buttonStyle(.hisSecondary)
                     .controlSize(.small)
-                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
+                    .transition(.hisPop)
                 }
             }
             .contentShape(Rectangle())
@@ -363,7 +363,7 @@ struct FleetVehicleCardRow: View {
                 HStack(spacing: 12) {
                     if let battery = vehicleState.energy.batteryPercentage {
                         HStack(spacing: 4) {
-                            Image(systemName: vehicleState.isCharging ? "bolt" : "battery.100")
+                            HisSymbol(vehicleState.isCharging ? "bolt" : "battery.100")
                                 .hisType(.micro)
                                 .foregroundStyle(HisingenTheme.fleetBatteryTint(level: vehicleState.batteryLevel))
                             Text(String(format: "%.0f%%", locale: L10n.displayLocale, battery))
@@ -377,7 +377,7 @@ struct FleetVehicleCardRow: View {
                         }
                     } else if let fuel = vehicleState.fuelSystem.levelPercent {
                         HStack(spacing: 4) {
-                            Image(systemName: "fuelpump")
+                            HisSymbol("fuelpump")
                                 .hisType(.micro)
                                 .foregroundStyle(Color.secondary)
                             Text(String(format: "%.0f%%", locale: L10n.displayLocale, fuel))
@@ -388,7 +388,7 @@ struct FleetVehicleCardRow: View {
 
                     if let range = vehicleState.primaryRangeKm {
                         HStack(spacing: 3) {
-                            Image(systemName: "gauge.with.needle")
+                            HisSymbol("gauge.with.needle")
                                 .hisType(.micro)
                                 .foregroundStyle(.secondary)
                             Text(Format.distance(km: range, unit: preferences.distanceUnit))
@@ -399,7 +399,7 @@ struct FleetVehicleCardRow: View {
 
                     if let isLocked = vehicleState.exteriorStatus?.isLocked {
                         HStack(spacing: 3) {
-                            Image(systemName: isLocked ? "lock" : "lock.open")
+                            HisSymbol(isLocked ? "lock" : "lock.open")
                                 .hisType(.micro)
                                 .foregroundStyle(isLocked ? Color.secondary : HisingenTheme.semanticWarning)
                             Text(isLocked ? L10n.text("Locked") : L10n.text("Unlocked"))
