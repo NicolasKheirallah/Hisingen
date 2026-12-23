@@ -31,6 +31,7 @@ build)
     fi
     NOTARIZE=never REQUIRE_SPARKLE_UPDATER=true make app-universal OUTPUT_DIR=. IDENTITY="$IDENTITY" \
         PROVISIONING_PROFILE="$profile" SWIFT_FLAGS=--force-resolved-versions
+    make symbols OUTPUT_DIR=.
     lipo Hisingen.app/Contents/MacOS/Hisingen -verify_arch arm64 x86_64
     codesign --verify --deep --strict --verbose=2 Hisingen.app
     ditto -c -k --keepParent Hisingen.app signed-app.zip
