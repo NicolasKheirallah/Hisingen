@@ -219,11 +219,7 @@ extension PreferencesStore {
     }
     var globalHotkeys: GlobalHotkeySet {
         get {
-            guard let data = d.data(forKey: "global_hotkeys_v1"),
-                  let decoded = try? JSONDecoder().decode(GlobalHotkeySet.self, from: data) else {
-                return .default
-            }
-            return decoded
+            decodedSetting(GlobalHotkeySet.self, forKey: "global_hotkeys_v1") ?? .default
         }
         set {
             if let encoded = try? JSONEncoder().encode(newValue) {

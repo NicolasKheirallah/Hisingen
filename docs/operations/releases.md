@@ -85,7 +85,9 @@ again from main.
    otherwise run the credential-free deterministic tests and package validation here,
    before production signing credentials become available.
 3. **Build:** import a Developer ID certificate, build/sign a universal app and
-   upload `signed-app.zip` plus its digest/identity checkpoint.
+   upload `signed-app.zip` plus its digest/identity checkpoint. The app is stripped, so the
+   job also uploads `release-symbols-<tag>`, which GitHub keeps for 90 days. Download it for any
+   release whose crash reports you expect to read later.
 4. **Notarize:** restore that checkpoint, submit/resume Apple's app request,
    staple and assess the app, package/sign the DMG, submit/resume its request,
    then staple/assess it. Each artifact has one notarization owner.

@@ -13,6 +13,7 @@ the pinned hosted configuration.
 | `make build` | Generates configuration and builds a native release binary. |
 | `make universal` | Builds arm64 and x86_64 in separate scratch directories and combines them with lipo. The widget binary is lipo'd the same way. |
 | `make app` | Builds a native binary, assembles resources/frameworks and the widget extension into `Contents/PlugIns`, configures Sparkle and signs the app. |
+| `make symbols` | Collects debug symbols for the binaries just built into `releases/Hisingen-symbols.zip`. `make app` strips the bundled copies, so a crash report needs these to show file names and line numbers. |
 | `make app-universal` | Assembles and signs the universal binary without replacing it with a native build. |
 | `make dmg` | Builds the native app and packages it. Use `package-dmg` to preserve an existing universal app. |
 | `make package-dmg` | Packages an existing signed app without rebuilding it. |

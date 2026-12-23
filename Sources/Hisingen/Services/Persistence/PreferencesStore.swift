@@ -133,7 +133,21 @@ final class PreferencesStore {
     func boolDefaultTrue(_ key: String) -> Bool { d.object(forKey: key) == nil || d.bool(forKey: key) }
 
     static let tabCompositionKey = "tab_composition_v1"
-    static let unreadableTabCompositionKey = "tab_composition_v1_unreadable"
+    static let unreadableTabCompositionKey = unreadableCopyKey(for: tabCompositionKey)
+
+    /// Where the bytes of a setting that failed to decode are kept.
+    static func unreadableCopyKey(for key: String) -> String { key + "_unreadable" }
+
+    /// Decodes a JSON setting. When the stored bytes cannot be read, the caller falls back to an
+    /// empty or shipped value and the reader's next edit replaces them, so the first unreadable
+    /// bytes are kept under a second key where they stay recoverable.
+    func decodedSetting<Value: Decodable>(_ type: Value.Type, forKey key: String) -> Value? {
+        guard let data = d.data(forKey: key) else { return nil }
+        if let decoded = try? JSONDecoder().decode(type, from: data) { return decoded }
+        let copyKey = Self.unreadableCopyKey(for: key)
+        if d.data(forKey: copyKey) == nil { d.set(data, forKey: copyKey) }
+        return nil
+    }
 
     /// Bundle identifiers the app shipped with before `CFBundleIdentifier` was collapsed to
     /// `io.kheirallah.hisingen`. Each was a distinct `UserDefaults` domain.
