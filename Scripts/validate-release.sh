@@ -75,6 +75,12 @@ fi
 plutil -lint "$APP_PATH/Contents/Info.plist"
 test "$(/usr/libexec/PlistBuddy -c 'Print :LSUIElement' "$APP_PATH/Contents/Info.plist")" = true
 codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+# The linker's debug map is most of an unstripped binary. Finding it means `make app` shipped the
+# binary without stripping it.
+for binary in "$APP_PATH/Contents/MacOS/Hisingen" "$appex/Contents/MacOS/HisingenWidget"; do
+    debug_entries=$(nm -ap "$binary" 2>/dev/null | grep -c ' OSO ' || true)
+    test "$debug_entries" -eq 0 || { echo "Binary is not stripped: $binary" >&2; exit 1; }
+done
 if [ "${REQUIRE_UNIVERSAL:-false}" = true ]; then
     lipo "$APP_PATH/Contents/MacOS/Hisingen" -verify_arch arm64 x86_64
 fi

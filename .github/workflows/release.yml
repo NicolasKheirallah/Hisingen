@@ -248,6 +248,14 @@ jobs:
           retention-days: 14
           if-no-files-found: error
           overwrite: true
+      - name: Save debug symbols for crash reports
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-symbols-${{ env.TAG }}
+          path: Hisingen-symbols.zip
+          retention-days: 90
+          if-no-files-found: error
+          overwrite: true
       - name: Remove signing credentials
         if: always()
         run: sh Scripts/release-build.sh signing-cleanup

@@ -8,11 +8,7 @@ extension PreferencesStore {
     /// decode reads as no routines, so a damaged entry cannot take the Controls tab down with it.
     var commandRoutines: [CommandRoutine] {
         get {
-            guard let data = d.data(forKey: Self.commandRoutinesKey),
-                  let decoded = try? JSONDecoder().decode([CommandRoutine].self, from: data) else {
-                return []
-            }
-            return decoded
+            decodedSetting([CommandRoutine].self, forKey: Self.commandRoutinesKey) ?? []
         }
         set {
             guard let data = try? JSONEncoder().encode(newValue) else { return }

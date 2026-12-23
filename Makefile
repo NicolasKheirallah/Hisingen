@@ -10,6 +10,8 @@ DMG     ?= $(OUTPUT_DIR)/Hisingen.dmg
 ZIP     ?= $(OUTPUT_DIR)/Hisingen.zip
 DMG_STAGING ?= $(OUTPUT_DIR)/dmg-staging
 RESOURCE_BUNDLE = Hisingen_Hisingen.bundle
+SYMBOLS_DIR = .build/symbols
+SYMBOLS_ZIP ?= $(OUTPUT_DIR)/Hisingen-symbols.zip
 # Sparkle is a binary SwiftPM target. It is copied beside a normal build product, but a
 # universal build uses separate scratch paths, so resolve it from whichever build produced it.
 # Keep this recursively expanded: a clean `make app` resolves SwiftPM artifacts only after
@@ -48,7 +50,7 @@ NOTARYTOOL_PROFILE ?= hisingen-notary
 export NOTARIZE
 export NOTARYTOOL_PROFILE
 
-.PHONY: all dist ci doctor build build-arch lipo-universal package-universal universal app app-universal dmg package-dmg notarize run test clean release setup-cert inject-secrets hooks
+.PHONY: all dist ci doctor build build-arch lipo-universal package-universal universal app app-universal symbols dmg package-dmg notarize run test clean release setup-cert inject-secrets hooks
 
 ## Default target: build both .app bundle and .dmg installer
 all: dmg
@@ -125,6 +127,10 @@ app: $(if $(SKIP_BUILD),,build)
 	rm -rf $(APP)
 	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources $(APP)/Contents/Frameworks
 	cp $(BINARY) $(APP)/Contents/MacOS/Hisingen
+	@# More than half of the linked binary is a local symbol table nothing reads at run time. Only
+	@# the bundled copy is stripped: $(BINARY) keeps its symbols for `make symbols`, and this has
+	@# to happen before signing.
+	strip -rSTx $(APP)/Contents/MacOS/Hisingen
 	cp Resources/Info.plist $(APP)/Contents/Info.plist
 	sh Scripts/configure-updater.sh $(APP)/Contents/Info.plist
 	cp Resources/Hisingen.icns $(APP)/Contents/Resources/Hisingen.icns
@@ -159,6 +165,7 @@ app: $(if $(SKIP_BUILD),,build)
 	plutil -lint $(WIDGET_INFO_PLIST)
 	mkdir -p $(WIDGET_APPEX)/Contents/MacOS $(WIDGET_APPEX)/Contents/Resources
 	cp $(WIDGET_BINARY) $(WIDGET_APPEX)/Contents/MacOS/HisingenWidget
+	strip -rSTx $(WIDGET_APPEX)/Contents/MacOS/HisingenWidget
 	cp $(WIDGET_INFO_PLIST) $(WIDGET_APPEX)/Contents/Info.plist
 	@# Keep the appex version strings in lockstep with the app's, so no validation ever
 	@# sees a pair that disagrees.
@@ -223,6 +230,15 @@ endif
 
 app-universal: universal
 	$(MAKE) app SKIP_BUILD=1 IDENTITY="$(IDENTITY)"
+
+## Collect debug symbols for the binaries just built, to read crash reports from the stripped app.
+## Run it where they were compiled: the symbols come from the object files in the scratch directories.
+symbols:
+	mkdir -p $(SYMBOLS_DIR) $(dir $(SYMBOLS_ZIP))
+	dsymutil $(BINARY) -o $(SYMBOLS_DIR)/Hisingen.app.dSYM
+	dsymutil $(WIDGET_BINARY) -o $(SYMBOLS_DIR)/HisingenWidget.appex.dSYM
+	ditto -c -k $(SYMBOLS_DIR) $(SYMBOLS_ZIP)
+	@echo "Done → $(SYMBOLS_ZIP)"
 
 ## Bundle per-architecture builds produced elsewhere (CI builds each on a native runner).
 package-universal: lipo-universal
