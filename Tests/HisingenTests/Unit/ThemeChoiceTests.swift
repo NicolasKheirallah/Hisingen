@@ -32,6 +32,21 @@ struct ThemeChoiceTests {
     }
 
 
+    @MainActor @Test
+    func pickingAThemeReplacesTheShownVehiclesOwnTheme() throws {
+        let (defaults, suite) = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = PreferencesStore(defaults: defaults)
+        store.vin = "YV1TEST0000000001"
+        store.setVehicleTheme(.polestar, for: store.vin)
+        store.setVehicleTheme(.forest, for: "YV1TEST0000000002")
+
+        store.selectTheme(.aurora, forShownVehicle: store.vin)
+
+        #expect(store.appTheme == .aurora)
+        #expect(store.vehicleThemeOverride(for: "YV1TEST0000000002") == .forest)
+    }
+
     private func makeDefaults() throws -> (UserDefaults, String) {
         let suiteName = TestDefaults.suite("HisingenThemeChoiceTests.\(UUID().uuidString)")
         let defaults = try #require(UserDefaults(suiteName: suiteName))

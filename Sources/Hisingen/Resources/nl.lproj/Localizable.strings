@@ -3893,7 +3893,7 @@
 "The saved session and account credentials for this provider will be removed from this Mac." = "De opgeslagen sessie en inloggegevens voor deze aanbieder worden van deze Mac verwijderd.";
 "Theme" = "Thema";
 "This vehicle has no editable warranty or battery references." = "Dit voertuig heeft geen instelbare referentiewaarden voor garantie of accu.";
-"This vehicle uses %@. Change its theme in Garage." = "Dit voertuig gebruikt %@. Wijzig het thema in Garage.";
+"This vehicle has its own theme, %@. Picking one here replaces it." = "Dit voertuig heeft een eigen thema, %@. Een keuze hier vervangt het.";
 "Tibber's price includes energy, taxes and its markup but not the grid fee. Set the grid tariff under Electricity. A paired charger can use its own tariff." = "De prijs van Tibber omvat energie, belastingen en de toeslag van Tibber. Netkosten worden apart berekend. Stel het nettarief in bij Elektriciteit. Een gekoppelde laadpaal kan een eigen tarief gebruiken.";
 "Timer %d" = "Tijdschema %d";
 "Use Brand Default" = "Standaardthema van merk gebruiken";

@@ -3885,7 +3885,7 @@
 "The saved session and account credentials for this provider will be removed from this Mac." = "Den lagra økta og kontolegitimasjonen for denne leverandøren blir fjerna frå denne Macen.";
 "Theme" = "Tema";
 "This vehicle has no editable warranty or battery references." = "Dette køyretøyet har ingen redigerbare garanti- eller batterireferansar.";
-"This vehicle uses %@. Change its theme in Garage." = "Dette køyretøyet brukar %@. Byt tema i Garasjen.";
+"This vehicle has its own theme, %@. Picking one here replaces it." = "Dette køyretøyet har sitt eige tema, %@. Vel du eitt her, blir det erstatta.";
 "Tibber's price includes energy, taxes and its markup but not the grid fee. Set the grid tariff under Electricity. A paired charger can use its own tariff." = "Tibber-prisen omfattar energi, avgifter og påslag. Oppgje nettleiga under Straum. Ein tilkopla ladar kan bruke sin eigen tariff.";
 "Timer %d" = "Tidsur %d";
 "Use Brand Default" = "Bruk standardtemaet for merket";

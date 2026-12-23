@@ -3885,7 +3885,7 @@
 "The saved session and account credentials for this provider will be removed from this Mac." = "이 Mac에서 이 서비스 제공업체의 저장된 세션 및 계정 자격 증명이 제거됩니다.";
 "Theme" = "테마";
 "This vehicle has no editable warranty or battery references." = "이 차량에는 수정할 수 있는 보증 또는 배터리 기준값이 없습니다.";
-"This vehicle uses %@. Change its theme in Garage." = "이 차량은 %@ 테마를 사용합니다. 차고에서 테마를 변경하세요.";
+"This vehicle has its own theme, %@. Picking one here replaces it." = "이 차량에는 %@ 테마가 따로 설정되어 있습니다. 여기에서 선택하면 대체됩니다.";
 "Tibber's price includes energy, taxes and its markup but not the grid fee. Set the grid tariff under Electricity. A paired charger can use its own tariff." = "Tibber 요금에는 전력 비용, 세금 및 추가 요금이 포함되며 전력망 이용료는 별도입니다. 전기에서 전력망 요금을 설정하세요. 연결된 충전기에는 별도 요금을 적용할 수 있습니다.";
 "Timer %d" = "타이머 %d";
 "Use Brand Default" = "브랜드 기본값 사용";

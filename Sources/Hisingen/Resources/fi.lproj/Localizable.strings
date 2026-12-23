@@ -3885,7 +3885,7 @@
 "The saved session and account credentials for this provider will be removed from this Mac." = "Tämän palveluntarjoajan tallennettu istunto ja tilin tunnistetiedot poistetaan tältä Macilta.";
 "Theme" = "Teema";
 "This vehicle has no editable warranty or battery references." = "Tällä ajoneuvolla ei ole muokattavia takuu- tai akkuviitearvoja.";
-"This vehicle uses %@. Change its theme in Garage." = "Tämä ajoneuvo käyttää teemaa %@. Vaihda se Autotallissa.";
+"This vehicle has its own theme, %@. Picking one here replaces it." = "Tällä ajoneuvolla on oma teema, %@. Tästä valitseminen korvaa sen.";
 "Tibber's price includes energy, taxes and its markup but not the grid fee. Set the grid tariff under Electricity. A paired charger can use its own tariff." = "Tibberin hintaan sisältyvät energia, verot ja marginaali. Määritä verkkotariffi Sähkö-osiossa. Pariliitetty laturi voi käyttää omaa tariffiaan.";
 "Timer %d" = "Ajastin %d";
 "Use Brand Default" = "Käytä merkin oletusteemaa";

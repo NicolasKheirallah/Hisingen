@@ -62,7 +62,7 @@ charts and time fields to 12-hour time. Times retain their original time zone an
 - **Notices:** `hisNotice` draws the studio fill with a 2pt edge in the notice colour (4pt under Increase Contrast); text stays ink.
 - **Settings and sign-in:** a text-only sidebar marked by a 2pt ink bar, a search field with a rule beneath, and the brand choice as an underlined row. Sign-in options are outlined tiles; the chosen one takes a 2pt ink edge.
 - **Mini panel:** flat canvas with a hairline edge, battery as a figure, power and time muted, and the gold charge line.
-- **Charts:** in the Monochrome Precision palette, ink for the primary series, greys for supporting ones, a deep gold for attention.
+- **Charts:** in the Monochrome Precision palette, ink for the primary series, greys for supporting ones, a deep gold for attention. A chart with one series, or one mark highlighted against grey, takes the theme's active colour in every palette; charts that tell series apart keep their data colours.
 - **Icons:** the Hisingen family (`Sources/HisingenGlyphs`). The line draws the car or the object, and the one solid part is what the icon is about. 24-unit grid, 1.3-unit line, square-cut ends, one colour. Every side view is the same car: `Roofline` draws the app icon, the menu bar and the glyphs.
   - Call sites name an SF Symbol and draw it with `HisSymbol`; `HisGlyph.bySymbol` decides which names have a Hisingen drawing. A glyph with no SF counterpart is named `his.<glyph>`. One subject has one icon on every surface.
   - SF Symbols stay for warning, success and error marks, chevrons, editing and window controls, the weather condition, and anything the system draws itself (Shortcuts, Control Center).

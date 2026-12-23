@@ -3885,7 +3885,7 @@
 "The saved session and account credentials for this provider will be removed from this Mac." = "此服务商的已保存会话和账户凭证将从这台 Mac 上移除。";
 "Theme" = "主题";
 "This vehicle has no editable warranty or battery references." = "此车辆没有可编辑的保修或电池参考数据。";
-"This vehicle uses %@. Change its theme in Garage." = "此车辆使用 %@。在“车库”中可更改其主题。";
+"This vehicle has its own theme, %@. Picking one here replaces it." = "此车辆使用单独的主题：%@。在此处选择会将其替换。";
 "Tibber's price includes energy, taxes and its markup but not the grid fee. Set the grid tariff under Electricity. A paired charger can use its own tariff." = "Tibber 的价格包含电费、税费和服务加价，电网费另计。请在“电力”中设置电网费率。已配对的充电桩可以使用自己的费率。";
 "Timer %d" = "定时 %d";
 "Use Brand Default" = "使用品牌默认主题";

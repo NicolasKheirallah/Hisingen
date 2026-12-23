@@ -3908,7 +3908,7 @@
 "The saved session and account credentials for this provider will be removed from this Mac." = "The saved session and account credentials for this provider will be removed from this Mac.";
 "Theme" = "Theme";
 "This vehicle has no editable warranty or battery references." = "This vehicle has no editable warranty or battery references.";
-"This vehicle uses %@. Change its theme in Garage." = "This vehicle uses %@. Change its theme in Garage.";
+"This vehicle has its own theme, %@. Picking one here replaces it." = "This vehicle has its own theme, %@. Picking one here replaces it.";
 "Tibber's price includes energy, taxes and its markup but not the grid fee. Set the grid tariff under Electricity. A paired charger can use its own tariff." = "Tibber's price includes energy, taxes and its markup but not the grid fee. Set the grid tariff under Electricity. A paired charger can use its own tariff.";
 "Timer %d" = "Timer %d";
 "Use Brand Default" = "Use Brand Default";

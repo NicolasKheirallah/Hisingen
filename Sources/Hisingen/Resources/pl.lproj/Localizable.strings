@@ -3885,7 +3885,7 @@
 "The saved session and account credentials for this provider will be removed from this Mac." = "Zapisana sesja i dane logowania u tego dostawcy zostaną usunięte z tego Maca.";
 "Theme" = "Motyw";
 "This vehicle has no editable warranty or battery references." = "Ten pojazd nie ma edytowalnych danych referencyjnych gwarancji ani akumulatora.";
-"This vehicle uses %@. Change its theme in Garage." = "Ten pojazd używa motywu %@. Zmień go w garażu.";
+"This vehicle has its own theme, %@. Picking one here replaces it." = "Ten pojazd ma własny motyw: %@. Wybranie motywu tutaj go zastąpi.";
 "Tibber's price includes energy, taxes and its markup but not the grid fee. Set the grid tariff under Electricity. A paired charger can use its own tariff." = "Cena Tibber obejmuje energię, podatki i marżę dostawcy. Opłata sieciowa jest naliczana osobno. Ustaw taryfę sieciową w sekcji Energia elektryczna. Sparowana ładowarka może korzystać z własnej taryfy.";
 "Timer %d" = "Harmonogram %d";
 "Use Brand Default" = "Użyj domyślnego motywu marki";

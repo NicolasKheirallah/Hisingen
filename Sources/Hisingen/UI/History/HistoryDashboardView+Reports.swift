@@ -83,7 +83,7 @@ struct PeriodReportCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 CardHeader(symbol: "doc.text", title: L10n.text("Period Report"),
-                           color: HisingenTheme.chartAttention)
+                           color: HisingenTheme.chartPrimary)
                 Spacer()
                 Button {
                     copyReport()

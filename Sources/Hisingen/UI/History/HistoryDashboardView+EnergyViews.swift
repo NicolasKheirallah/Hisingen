@@ -483,7 +483,7 @@ extension HistoryDashboardView {
                     return .init(id: "\(lower)",
                                  title: L10n.format("%@ to %@ outside", Format.number(unit.convert(celsius: lower), decimals: 0),
                                                     Format.temperature(celsius: lower + 10, unit: unit, decimals: 0)),
-                                 value: minutes, text: L10n.format("%d min", Int(minutes.rounded())), color: HisingenTheme.chartAttention)
+                                 value: minutes, text: L10n.format("%d min", Int(minutes.rounded())), color: HisingenTheme.chartPrimary)
                 })
                 ChartViewNote(text: L10n.text("The middle time to come within a degree of the setpoint. It can be no finer than how often the car reported."))
             }
@@ -492,7 +492,7 @@ extension HistoryDashboardView {
                 record.interiorCelsius.map { (record.timestamp, unit.convert(celsius: $0)) }
             }, by: .day).suffix(90))
             HistorySpanChart(title: L10n.text("Daily low and high"), spans: days, unit: .day, yUnit: unit.suffix,
-                             color: HisingenTheme.chartAttention, height: chartHeight,
+                             color: HisingenTheme.chartPrimary, height: chartHeight,
                              format: { "\(Format.number($0, decimals: 1)) \(unit.suffix)" })
             ChartViewNote(text: L10n.text("The lowest and highest cabin temperature recorded each day."))
         }
@@ -513,7 +513,7 @@ extension HistoryDashboardView {
                 columns: priced.enumerated().map { index, point in
                     let cost = point.litersPer100Km * point.pricePerLiter * (miles ? 1.609344 : 1)
                     return .init(id: index, title: point.date.formatted(style), value: cost, text: Format.number(cost, decimals: 0),
-                                 color: HisingenTheme.chartAttention.opacity(index == priced.count - 1 ? 1 : 0.55))
+                                 color: HisingenTheme.chartPrimary.opacity(index == priced.count - 1 ? 1 : 0.55))
                 }, height: chartHeight)
             ChartViewNote(text: miles ? L10n.format("Fuel cost per 100 mi for each tank, in %@.", preferences.currencySymbol)
                                       : L10n.format("Fuel cost per 100 km for each tank, in %@.", preferences.currencySymbol))

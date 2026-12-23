@@ -182,6 +182,13 @@ extension PreferencesStore {
         syncAppThemeStorageKey()
     }
 
+    /// The Appearance picker's selection: the brand default, replacing the shown vehicle's own
+    /// theme. A vehicle override wins over the default, so leaving it would change nothing.
+    func selectTheme(_ theme: AppTheme, forShownVehicle vin: String) {
+        ThemeChoice.setVehicleOverride(nil, for: vin, defaults: d)
+        setBrandTheme(theme, for: activeBrand)
+    }
+
     func vehicleThemeOverride(for vin: String) -> AppTheme? {
         ThemeChoice.vehicleOverride(for: vin, defaults: d)
     }

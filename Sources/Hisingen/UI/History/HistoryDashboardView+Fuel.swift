@@ -81,7 +81,7 @@ extension HistoryDashboardView {
                             y: .value(L10n.text("Consumption"), fuelUnit.plotValue(lPer100Km: point.litersPer100Km))
                         )
                         .symbolSize(24)
-                        .foregroundStyle(HisingenTheme.chartAttention)
+                        .foregroundStyle(HisingenTheme.chartPrimary)
                     }
                     .historyTimeAxis(spanning: [only.date])
                     .historyYAxis(fuelUnit.suffix)
@@ -97,7 +97,7 @@ extension HistoryDashboardView {
                                     x: .value(L10n.text("Date"), point.date),
                                     y: .value(L10n.text("Economy"), fuelUnit.plotValue(lPer100Km: point.litersPer100Km))
                                 )
-                                .foregroundStyle(HisingenTheme.chartAttention)
+                                .foregroundStyle(HisingenTheme.chartPrimary)
                                 .lineStyle(StrokeStyle(lineWidth: 1.5))
                                 .interpolationMethod(.linear)
                                 PointMark(
@@ -105,7 +105,7 @@ extension HistoryDashboardView {
                                     y: .value(L10n.text("Economy"), fuelUnit.plotValue(lPer100Km: point.litersPer100Km))
                                 )
                                 .symbolSize(14)
-                                .foregroundStyle(HisingenTheme.chartAttention)
+                                .foregroundStyle(HisingenTheme.chartPrimary)
                             }
                         }
                         .historyTimeAxis(spanning: points.map(\.date))

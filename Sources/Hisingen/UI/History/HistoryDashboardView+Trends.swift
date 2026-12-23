@@ -190,7 +190,7 @@ extension HistoryDashboardView {
                                 y: .value(L10n.text("Consumption"), fuelUnit.plotValue(lPer100Km: point.kwhPer100Km)),
                                 series: .value(L10n.text("Segment"), segmentByID[point.id] ?? 0)
                             )
-                            .foregroundStyle(HisingenTheme.chartAttention)
+                            .foregroundStyle(HisingenTheme.chartPrimary)
                             .lineStyle(StrokeStyle(lineWidth: 1.5))
                             .interpolationMethod(.linear)
                             PointMark(
@@ -198,7 +198,7 @@ extension HistoryDashboardView {
                                 y: .value(L10n.text("Consumption"), fuelUnit.plotValue(lPer100Km: point.kwhPer100Km))
                             )
                             .symbolSize(14)
-                            .foregroundStyle(HisingenTheme.chartAttention)
+                            .foregroundStyle(HisingenTheme.chartPrimary)
                         }
                     }
                     .historyTimeAxis(spanning: points.map(\.timestamp))
@@ -214,7 +214,7 @@ extension HistoryDashboardView {
                     .hisAnimation(Motion.progress, value: periodDataKey)
                 } alternative: { view in
                     consumptionAlternative(view, values: points.map { ($0.timestamp, fuelUnit.plotValue(lPer100Km: $0.kwhPer100Km)) },
-                                           unit: fuelUnit.suffix, color: HisingenTheme.chartAttention)
+                                           unit: fuelUnit.suffix, color: HisingenTheme.chartPrimary)
                 }
                 Text(L10n.text("Vehicle-reported litres per 100 km between fill-ups. Short, cold trips raise it."))
                     .hisType(.micro).foregroundStyle(.secondary)

@@ -214,7 +214,7 @@ struct SettingsAppearanceCard: View {
         .task(id: renderAnglesKey) { await loadRenderAngles() }
         .onAppear {
             customThemes = CustomThemeStore.all()
-            appTheme = preferences.brandTheme(for: preferences.activeBrand)
+            appTheme = preferences.appTheme
             appearanceMode = preferences.appearanceMode
             carRenderAngle = preferences.carRenderAngle
             panelSize = preferences.panelSize
@@ -495,7 +495,7 @@ struct SettingsAppearanceCard: View {
             Text(L10n.format("Default theme for %@ vehicles", preferences.activeBrand.displayName))
                 .hisType(.label, weight: .semibold)
             if let override = preferences.vehicleThemeOverride(for: settingsVehicleVIN) {
-                Text(L10n.format("This vehicle uses %@. Change its theme in Garage.", override.title))
+                Text(L10n.format("This vehicle has its own theme, %@. Picking one here replaces it.", override.title))
                     .hisType(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -842,7 +842,7 @@ struct SettingsAppearanceCard: View {
     private func select(_ theme: AppTheme) {
         withAnimation(reduceMotion ? nil : Motion.interaction) {
             appTheme = theme
-            preferences.setBrandTheme(theme, for: preferences.activeBrand)
+            preferences.selectTheme(theme, forShownVehicle: settingsVehicleVIN)
         }
         binder.notify(.presentation)
     }
