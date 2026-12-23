@@ -185,7 +185,8 @@ extension HistoryDashboardView {
                     // total takes over rather than drawing both resolutions of the same trips.
                     if daily.count > 45, weekly.count >= 2 {
                         HistoryScrubChart(items: weekly, date: { $0.week }, ruleUnit: .weekOfYear,
-                                          callout: { "\(Format.dateFormatter.string(from: $0.week)) · \(Format.distance(km: $0.distanceKm, decimals: 0, unit: preferences.distanceUnit))" }) {
+                                          callout: { "\(Format.dateFormatter.string(from: $0.week)) · \(Format.distance(km: $0.distanceKm, decimals: 0, unit: preferences.distanceUnit))" },
+                                          value: { $0.distanceKm }, source: L10n.text("Calculated from recorded trips"), spacing: .every(604_800)) {
                             ForEach(weekly) { bucket in
                                 BarMark(
                                     x: .value(L10n.text("Week"), bucket.week, unit: .weekOfYear),
@@ -205,7 +206,8 @@ extension HistoryDashboardView {
                         .hisAnimation(Motion.progress, value: periodDataKey)
                     } else {
                         HistoryScrubChart(items: daily, date: { $0.day }, ruleUnit: .day,
-                                          callout: { "\(Format.dateFormatter.string(from: $0.day)) · \(Format.distance(km: $0.distanceKm, decimals: 1, unit: preferences.distanceUnit))" }) {
+                                          callout: { "\(Format.dateFormatter.string(from: $0.day)) · \(Format.distance(km: $0.distanceKm, decimals: 1, unit: preferences.distanceUnit))" },
+                                          value: { $0.distanceKm }, source: L10n.text("Calculated from recorded trips"), spacing: .every(86_400)) {
                             ForEach(daily) { day in
                                 BarMark(
                                     x: .value(L10n.text("Date"), day.day, unit: .day),
@@ -256,9 +258,23 @@ extension HistoryDashboardView {
                         .hisCaptionLeading()
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                consumptionAlertNotice
                 temperatureConsumptionSection(trips: trips)
                 dataConfidenceNote(for: aggregateTrips.map(\.endedAt))
             }
+        }
+    }
+
+    @ViewBuilder
+    var consumptionAlertNotice: some View {
+        if let alert = ConsumptionAlert.evaluate(snapshot.reportTrips) {
+            Text(L10n.format("Your last %d trips used %@ more energy than %d earlier trips at similar temperatures (%@ against %@). Hisingen does not know why.",
+                             alert.recentTripCount, Format.percent(alert.percentAbove, decimals: 0), alert.earlierTripCount,
+                             Format.energyConsumption(kwhPer100Km: alert.recentKwhPer100Km, unit: preferences.energyConsumptionUnit),
+                             Format.energyConsumption(kwhPer100Km: alert.earlierKwhPer100Km, unit: preferences.energyConsumptionUnit)))
+                .hisType(.caption, weight: .semibold)
+                .foregroundStyle(HisingenTheme.semanticWarning)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -299,6 +315,7 @@ extension HistoryDashboardView {
                     footer
                 }
                 .hisAnimation(Motion.cardChange, value: tripListKey)
+                RepeatedRoutesSection(trips: aggregateTrips, places: snapshot.namedPlaces, preferences: preferences)
                 hiddenTripsSection
                 Text(L10n.text("Trips are inferred from consecutive odometer or trip-meter changes. They are not a provider trip log and may combine journeys when telemetry is sparse."))
                     .hisType(.micro).foregroundStyle(.secondary)
@@ -433,13 +450,35 @@ extension HistoryDashboardView {
                     if trip.isLogged {
                         KVRow(L10n.text("Source"), L10n.text("Added by you"), symbol: "square.and.pencil")
                     }
-                    if let details = tripDetails[trip.id] {
-                        if !preferences.privacyRedactionEnabled {
-                            if !details.startPlace.isEmpty { KVRow(L10n.text("From"), details.startPlace, symbol: "mappin") }
-                            if !details.endPlace.isEmpty { KVRow(L10n.text("To"), details.endPlace, symbol: "mappin.circle") }
+                    if !preferences.privacyRedactionEnabled {
+                        if let from = placeLabel(tripDetails[trip.id]?.startPlace, trip.startLatitude, trip.startLongitude) {
+                            KVRow(L10n.text("From"), from, symbol: "mappin")
                         }
+                        if let to = placeLabel(tripDetails[trip.id]?.endPlace, trip.endLatitude, trip.endLongitude) {
+                            KVRow(L10n.text("To"), to, symbol: "mappin.circle")
+                        }
+                    }
+                    if let details = tripDetails[trip.id] {
                         if !details.note.isEmpty { KVRow(L10n.text("Reason for the trip"), details.note, symbol: "text.quote") }
                     }
+                    TripExtrasRow(history: history, vin: trip.vin, tripID: trip.id, tripDate: trip.endedAt,
+                                  onChange: { reportMemory.invalidate() })
+                    if let mark = snapshot.tripMarks[trip.id] {
+                        KVRow(L10n.text("Corrected by you"),
+                              mark.kind == .split ? L10n.text("Split") : L10n.text("Joined"), symbol: "scissors")
+                        ForEach(mark.gaps, id: \.start) { gap in
+                            Text(TripCorrectionSheet.describe(gap, unit: preferences.distanceUnit))
+                                .hisType(.micro).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    if !trip.isLogged {
+                        Button { correctingTrip = trip } label: {
+                            Label(L10n.text("Split or Join…"), systemImage: "scissors").hisType(.micro)
+                        }
+                        .buttonStyle(.pressable)
+                    }
+                    TripMapView(data: TripMapData(trip: trip, records: snapshot.telemetryRecords))
                     HStack(spacing: 8) {
                         tripPurposeButton(.privateTrip, trip: trip)
                         tripPurposeButton(.business, trip: trip)
@@ -472,11 +511,12 @@ extension HistoryDashboardView {
                         if let sLat = trip.startLatitude, let sLon = trip.startLongitude,
                            let eLat = trip.endLatitude, let eLon = trip.endLongitude {
                             Button { openRoute(fromLat: sLat, fromLon: sLon, toLat: eLat, toLon: eLon) } label: {
-                                Label(L10n.text("Route"), systemImage: "arrow.triangle.turn.up.right.diamond")
+                                Label(L10n.text("Directions"), systemImage: "arrow.triangle.turn.up.right.diamond")
                                     .hisType(.micro)
                             }
                             .buttonStyle(.pressable)
-                            .accessibilityLabel(L10n.text("Open the trip route in Apple Maps"))
+                            .help(L10n.text("Suggested directions in Apple Maps, not the road driven"))
+                            .accessibilityLabel(L10n.text("Suggested directions in Apple Maps, not the road driven"))
                         }
                         Spacer()
                         Button { tripEntry = .edit(trip) } label: {
@@ -514,6 +554,23 @@ extension HistoryDashboardView {
             Button { tripEntry = .edit(trip) } label: {
                 Label(L10n.text("Trip Details"), systemImage: "square.and.pencil")
             }
+            if !trip.isLogged {
+                Button { correctingTrip = trip } label: {
+                    Label(L10n.text("Split or Join…"), systemImage: "scissors")
+                }
+            }
+            if !preferences.privacyRedactionEnabled {
+                if let latitude = trip.startLatitude, let longitude = trip.startLongitude {
+                    Button(L10n.text("Name Start Place…")) {
+                        placesRequest = PlacesSheet.Request(latitude: latitude, longitude: longitude)
+                    }
+                }
+                if let latitude = trip.endLatitude, let longitude = trip.endLongitude {
+                    Button(L10n.text("Name End Place…")) {
+                        placesRequest = PlacesSheet.Request(latitude: latitude, longitude: longitude)
+                    }
+                }
+            }
             Button {
                 preferences.setTripHidden(true, id: trip.id, for: state.identity.vin)
                 expandedTripIDs.remove(trip.id)
@@ -523,10 +580,16 @@ extension HistoryDashboardView {
             if let sLat = trip.startLatitude, let sLon = trip.startLongitude,
                let eLat = trip.endLatitude, let eLon = trip.endLongitude {
                 Button { openRoute(fromLat: sLat, fromLon: sLon, toLat: eLat, toLon: eLon) } label: {
-                    Label(L10n.text("Route"), systemImage: "arrow.triangle.turn.up.right.diamond")
+                    Label(L10n.text("Directions"), systemImage: "arrow.triangle.turn.up.right.diamond")
                 }
             }
         }
+    }
+
+    /// What was typed for this end of a trip, else the named place it lies in.
+    private func placeLabel(_ typed: String?, _ latitude: Double?, _ longitude: Double?) -> String? {
+        if let typed, !typed.isEmpty { return typed }
+        return NamedPlace.at(latitude: latitude, longitude: longitude, in: snapshot.namedPlaces)?.name
     }
 
     func tripPurposeButton(_ purpose: TripPurpose, trip: TripHistoryEntry) -> some View {

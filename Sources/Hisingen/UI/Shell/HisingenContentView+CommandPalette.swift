@@ -14,7 +14,7 @@ extension HisingenContentView {
         let hotkeys = preferences.globalHotkeys
 
         // Navigation (derived from visible tabs so ⌘1–⌘9 hints match active tab order)
-        let composition = preferences.tabComposition
+        let composition = preferences.displayedTabComposition
         for (index, tab) in composition.visibleTabs().enumerated() {
             let hint = index < 9 ? "⌘\(index + 1)" : nil
             switch tab {

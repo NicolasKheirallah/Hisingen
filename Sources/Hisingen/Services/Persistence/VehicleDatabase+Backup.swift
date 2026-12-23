@@ -17,6 +17,26 @@ extension VehicleDatabase {
         case preRestoreBackupFailed
         /// An export destination that names the live database or one of its side files.
         case destinationIsLiveDatabase
+        /// An encrypted backup was given without a passphrase.
+        case passphraseRequired
+        /// Wrong passphrase, or an encrypted file that was damaged.
+        case cannotDecrypt
+    }
+
+    struct BackupPreview: Equatable, Sendable {
+        struct Summary: Equatable, Sendable {
+            var carCount = 0
+            var chargingSessions = 0
+            var readings = 0
+            var earliest: Date?
+            var latest: Date?
+        }
+        var backupSchemaVersion: Int
+        var currentSchemaVersion: Int
+        var backup: Summary
+        var current: Summary
+        /// An older backup is upgraded to this build's schema as part of the restore.
+        var needsUpgrade: Bool { backupSchemaVersion < currentSchemaVersion }
     }
 
     /// Tables that hold settings or cache state rather than vehicle history. A restore replaces
@@ -31,12 +51,23 @@ extension VehicleDatabase {
     /// marker pragma is not mistaken for one of ours.
     static let restoreRequiredTables = ["charging_samples", "charging_sessions", "telemetry_logs"]
 
-    func exportSQLiteBackup(to destination: URL) throws {
+    /// With a passphrase the backup is written as an encrypted archive.
+    func exportSQLiteBackup(to destination: URL, passphrase: String? = nil) throws {
         let manager = FileManager.default
         let target = destination.resolvingSymlinksInPath().standardizedFileURL.path
         let livePath = URL(fileURLWithPath: db.path).resolvingSymlinksInPath().standardizedFileURL.path
         guard db.path == ":memory:" || ![livePath, livePath + "-wal", livePath + "-shm"].contains(target) else {
             throw DatabaseBackupError.destinationIsLiveDatabase
+        }
+        if let passphrase {
+            let folder = manager.temporaryDirectory.appendingPathComponent("hisingen-export-\(UUID())")
+            try manager.createDirectory(at: folder, withIntermediateDirectories: false,
+                                        attributes: [.posixPermissions: 0o700])
+            defer { try? manager.removeItem(at: folder) }
+            let plain = folder.appendingPathComponent("history.sqlite")
+            try exportSQLiteBackup(to: plain)
+            try PortableBackupArchive.seal(plain, to: destination, passphrase: passphrase)
+            return
         }
         let directory = try manager.url(for: .itemReplacementDirectory, in: .userDomainMask,
                                         appropriateFor: destination, create: true)
@@ -68,7 +99,124 @@ extension VehicleDatabase {
     ///
     /// Before any page is replaced the current database is copied to a `.pre-restore` snapshot,
     /// which also supplies the settings and cache tables this history restore must not replace.
-    func restoreSQLiteBackup(from source: URL) throws {
+    func restoreSQLiteBackup(from source: URL, passphrase: String? = nil) throws {
+        try withStagedBackup(from: source, passphrase: passphrase) { copy, directory, _ in
+            let blocked = beginHistoryErase(scope: .everything(.all))
+            defer { endHistoryErase(blocked) }
+            try eraseWithHistoryBarrier {
+                let snapshot = try writePreRestoreSnapshot(in: directory)
+                try Self.restorePreservedTables(from: snapshot, into: copy)
+                let invalidReference = try copy.query(sql: "PRAGMA foreign_key_check;") { try $0.stepOrThrow() }
+                guard !invalidReference, copy.passesQuickCheck() else { throw DatabaseBackupError.invalidBackup }
+                // Rows removed before the restore belong to the history it replaces.
+                try db.discardUndo()
+                try db.restorePages(from: copy)
+            }
+        }
+    }
+
+    /// What a restore would bring in and what it would replace. It works on a temporary copy of
+    /// the backup and only reads the live database.
+    func previewSQLiteBackup(from source: URL, passphrase: String? = nil) throws -> BackupPreview {
+        try withStagedBackup(from: source, passphrase: passphrase) { copy, _, version in
+            BackupPreview(backupSchemaVersion: version,
+                          currentSchemaVersion: Self.latestSchemaVersion,
+                          backup: try Self.historySummary(of: copy),
+                          current: try Self.historySummary(of: db))
+        }
+    }
+
+    /// Restores the backup into a throwaway database and reads sample records back. The live
+    /// database is not opened, and the private folder is removed whether or not the check passes.
+    func verifySQLiteBackup(from source: URL, passphrase: String? = nil) throws -> BackupPreview.Summary {
+        try withStagedBackup(from: source, passphrase: passphrase) { copy, directory, _ in
+            let isolated = try SQLiteDatabase(path: directory.appendingPathComponent("check.sqlite").path)
+            defer { isolated.close() }
+            try isolated.restorePages(from: copy)
+            let summary = try Self.historySummary(of: isolated)
+            guard isolated.passesQuickCheck(), summary == (try Self.historySummary(of: copy)) else {
+                throw DatabaseBackupError.invalidBackup
+            }
+            try Self.readSamples(of: isolated, table: "telemetry_logs",
+                                 columns: HistoryRowDecoder.Columns.telemetry, decode: HistoryRowDecoder.telemetry)
+            try Self.readSamples(of: isolated, table: "charging_samples",
+                                 columns: HistoryRowDecoder.Columns.chargingSample, decode: HistoryRowDecoder.chargingSample)
+            return summary
+        }
+    }
+
+    /// Every one of the newest rows has to decode the way the history views read it.
+    private static func readSamples<Record>(of database: SQLiteDatabase, table: String, columns: String,
+                                            decode: (SQLiteStatement) -> Record?) throws {
+        let newest = "FROM \(table) ORDER BY timestamp DESC LIMIT 20"
+        let stored = try database.query(sql: "SELECT COUNT(*) FROM (SELECT 1 \(newest));") { statement in
+            try statement.stepOrThrow() ? Int(statement.columnInt64(at: 0) ?? 0) : 0
+        }
+        let decoded = try database.query(sql: "SELECT \(columns) \(newest);") { statement in
+            try HistoryRowDecoder.rows(statement, decode: decode).count
+        }
+        guard decoded == stored else { throw DatabaseBackupError.invalidBackup }
+    }
+
+    /// The cars with stored history in this scope, and how much there is.
+    func storedHistory(_ scope: VehicleScope) -> (vins: [String], chargingSessions: Int, readings: Int) {
+        let tables = ["charging_sessions", "telemetry_logs", "charging_samples", "fuel_entries",
+                      "maintenance_entries", "vehicle_snapshots"]
+        let selects: [String] = tables.map { (table: String) -> String in "SELECT vin FROM \(table)" }
+        let union: String = selects.joined(separator: " UNION ")
+        let vins: [String] = (try? db.query(sql: "SELECT vin FROM (\(union)) ORDER BY vin;") { statement -> [String] in
+            var found: [String] = []
+            while try statement.stepOrThrow() {
+                if let vin = statement.columnText(at: 0), scope.covers(vin) { found.append(vin) }
+            }
+            return found
+        }) ?? []
+        func rows(_ table: String) -> Int {
+            (try? db.query(sql: "SELECT vin, COUNT(*) FROM \(table) GROUP BY vin;") { statement -> Int in
+                var total = 0
+                while try statement.stepOrThrow() {
+                    if scope.covers(statement.columnText(at: 0) ?? "") { total += Int(statement.columnInt64(at: 1) ?? 0) }
+                }
+                return total
+            }) ?? 0
+        }
+        return (vins, rows("charging_sessions"), rows("telemetry_logs"))
+    }
+
+    private static func historySummary(of database: SQLiteDatabase) throws -> BackupPreview.Summary {
+        let sources = [("charging_sessions", "started_at"), ("telemetry_logs", "timestamp"),
+                       ("charging_samples", "timestamp")]
+        let sampled: [String] = sources.map { (table: String, column: String) -> String in
+            "SELECT vin, \(column) AS at FROM \(table)"
+        }
+        let dated: [String] = ["fuel_entries", "maintenance_entries"].map { (table: String) -> String in
+            "SELECT vin, date AS at FROM \(table)"
+        }
+        let union: [String] = sampled + dated
+        let cars = union.joined(separator: " UNION ALL ")
+        var summary = BackupPreview.Summary()
+        try database.query(sql: "SELECT COUNT(DISTINCT vin), MIN(at), MAX(at) FROM (\(cars));") { statement in
+            if try statement.stepOrThrow() {
+                summary.carCount = Int(statement.columnInt64(at: 0) ?? 0)
+                summary.earliest = statement.columnDate(at: 1)
+                summary.latest = statement.columnDate(at: 2)
+            }
+        }
+        func count(_ table: String) throws -> Int {
+            try database.query(sql: "SELECT COUNT(*) FROM \(table);") { statement in
+                try statement.stepOrThrow() ? Int(statement.columnInt64(at: 0) ?? 0) : 0
+            }
+        }
+        summary.chargingSessions = try count("charging_sessions")
+        summary.readings = try count("telemetry_logs")
+        return summary
+    }
+
+    /// Copies the backup to a private folder, checks it and upgrades it to this build's schema,
+    /// then hands it to `body`. Nothing here writes to the live database.
+    func withStagedBackup<Result>(
+        from source: URL, passphrase: String?, _ body: (SQLiteDatabase, URL, _ originalVersion: Int) throws -> Result
+    ) throws -> Result {
         let manager = FileManager.default
         let directory = manager.temporaryDirectory.appendingPathComponent("hisingen-restore-\(UUID())")
         try manager.createDirectory(at: directory, withIntermediateDirectories: false,
@@ -79,7 +227,16 @@ extension VehicleDatabase {
         guard try sourceFile.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
             throw DatabaseBackupError.invalidBackup
         }
-        try manager.copyItem(at: sourceFile, to: staging)
+        if PortableBackupArchive.isArchive(sourceFile) {
+            guard let passphrase else { throw DatabaseBackupError.passphraseRequired }
+            do {
+                try PortableBackupArchive.open(sourceFile, to: staging, passphrase: passphrase)
+            } catch is PortableBackupArchive.ArchiveError {
+                throw DatabaseBackupError.cannotDecrypt
+            }
+        } else {
+            try manager.copyItem(at: sourceFile, to: staging)
+        }
         let copy: SQLiteDatabase
         do {
             copy = try SQLiteDatabase(path: staging.path)
@@ -118,15 +275,7 @@ extension VehicleDatabase {
             throw DatabaseBackupError.invalidBackup
         }
 
-        let blocked = beginHistoryErase(scope: .everything(.all))
-        defer { endHistoryErase(blocked) }
-        try eraseWithHistoryBarrier {
-            let snapshot = try writePreRestoreSnapshot(in: directory)
-            try Self.restorePreservedTables(from: snapshot, into: copy)
-            let invalidReference = try copy.query(sql: "PRAGMA foreign_key_check;") { try $0.stepOrThrow() }
-            guard !invalidReference, copy.passesQuickCheck() else { throw DatabaseBackupError.invalidBackup }
-            try db.restorePages(from: copy)
-        }
+        return try body(copy, directory, Int(version))
     }
 
     /// Structure-only validation. Every table and column the backup declares must also exist in
@@ -158,7 +307,7 @@ extension VehicleDatabase {
     /// Mirrors the migration path's `*.pre-vN.bak`: written with `VACUUM INTO`, mode 0600, and
     /// rotated so only the snapshot for the running schema version survives. A file-backed
     /// database that cannot take a snapshot refuses the restore rather than destroy it.
-    private func writePreRestoreSnapshot(in directory: URL) throws -> URL {
+    func writePreRestoreSnapshot(in directory: URL) throws -> URL {
         let staging = directory.appendingPathComponent("pre-restore.sqlite")
         do {
             try db.query(sql: "VACUUM INTO ?;") { statement in
@@ -310,8 +459,26 @@ extension VehicleDatabase {
         let tripTags: [BackupTripTag]
         let loggedTrips: [BackupLoggedTrip]
         let tripDetails: [BackupTripDetails]
+        let namedPlaces: [BackupNamedPlace]
+        let tripCorrections: [BackupTripCorrection]
+        let tripLogExceptions: [BackupTripLogException]
+        let tripImportBatches: [BackupTripImport]
         let vehicleMetrics: [BackupVehicleMetric]
         let monthlyTotals: [ArchivedMonth]
+        let electricityContracts: [DatedElectricityContract]
+        let importedReceipts: [BackupReceipt]
+        let billLines: [BackupBillLine]
+        let attachments: [BackupAttachment]
+        let dueDates: [VehicleDueDate]
+        let tripExtras: [TripExtra]
+        let ownershipRecords: [BackupOwnershipRecord]
+    }
+
+    private struct BackupOwnershipRecord: Encodable {
+        let vin: String
+        let kind: String
+        let id: String
+        let json: String
     }
 
     func exportBackupJSON(includeCoordinates: Bool) throws -> Data {
@@ -339,13 +506,82 @@ extension VehicleDatabase {
             tripTags: try tripTagsAll(),
             loggedTrips: try loggedTripsAll(includeCoordinates: includeCoordinates),
             tripDetails: try tripDetailsAll(includePlaces: includeCoordinates),
+            namedPlaces: namedPlacesAll(includeCoordinates: includeCoordinates),
+            tripCorrections: try tripCorrectionsAll(),
+            tripLogExceptions: try tripLogExceptionsAll(),
+            tripImportBatches: try tripImportsAll(),
             vehicleMetrics: try vehicleMetricsAll(),
-            monthlyTotals: try archivedMonthsAll()
+            monthlyTotals: try archivedMonthsAll(),
+            electricityContracts: costs.contracts(),
+            importedReceipts: try receiptsAll(),
+            billLines: try billLinesAll(),
+            attachments: try costs.attachmentsAll().map {
+                BackupAttachment(vin: $0.vin, fileName: $0.fileName, addedAt: Format.iso8601String(from: $0.addedAt))
+            },
+            dueDates: dueDates(),
+            tripExtras: tripExtras(),
+            ownershipRecords: try allOwnershipRecords().map {
+                BackupOwnershipRecord(vin: $0.vin, kind: $0.kind, id: $0.id, json: $0.json)
+            }
         )
         return try encoder.encode(document)
     }
 
     // MARK: - Backup internals
+
+    private struct BackupReceipt: Encodable {
+        let vin: String
+        let sessionStartedAt: String
+        let amount: Double
+        let currency: String
+    }
+
+    private struct BackupBillLine: Encodable {
+        let startedAt: String
+        let endedAt: String?
+        let energyKwh: Double?
+        let amount: Double
+        let currency: String
+        let category: String
+        let description: String
+    }
+
+    /// Names only. The files themselves travel in the full database backup.
+    private struct BackupAttachment: Encodable {
+        let vin: String
+        let fileName: String
+        let addedAt: String
+    }
+
+    private func receiptsAll() throws -> [BackupReceipt] {
+        try db.query(sql: """
+        SELECT r.vin, s.started_at, r.amount, r.currency
+        FROM charging_receipts r JOIN charging_sessions s ON s.id = r.session_id ORDER BY s.started_at DESC;
+        """) { _ in } process: { statement in
+            try HistoryRowDecoder.rows(statement) { row -> BackupReceipt? in
+                guard let vin = row.columnText(at: 0), let start = row.columnDate(at: 1),
+                      let amount = row.columnDouble(at: 2), let currency = row.columnText(at: 3) else { return nil }
+                return BackupReceipt(vin: vin, sessionStartedAt: Format.iso8601String(from: start),
+                                     amount: amount, currency: currency)
+            }
+        }
+    }
+
+    private func billLinesAll() throws -> [BackupBillLine] {
+        try db.query(sql: """
+        SELECT started_at, ended_at, energy_kwh, amount, currency, category, description
+        FROM bill_lines ORDER BY started_at DESC;
+        """) { _ in } process: { statement in
+            try HistoryRowDecoder.rows(statement) { row -> BackupBillLine? in
+                guard let start = row.columnDate(at: 0), let amount = row.columnDouble(at: 3),
+                      let currency = row.columnText(at: 4), let category = row.columnText(at: 5) else { return nil }
+                return BackupBillLine(startedAt: Format.iso8601String(from: start),
+                                      endedAt: row.columnDate(at: 1).map(Format.iso8601String(from:)),
+                                      energyKwh: row.columnDouble(at: 2), amount: amount, currency: currency,
+                                      category: category, description: row.columnText(at: 6) ?? "")
+            }
+        }
+    }
 
     private struct BackupSession: Encodable {
         let vin: String
@@ -654,6 +890,86 @@ extension VehicleDatabase {
                     startPlace: includePlaces ? stmt.columnText(at: 2) : nil,
                     endPlace: includePlaces ? stmt.columnText(at: 3) : nil,
                     note: stmt.columnText(at: 4) ?? ""))
+            }
+            return rows
+        }
+    }
+
+    private struct BackupNamedPlace: Encodable {
+        let id: String
+        let name: String
+        let latitude: Double?
+        let longitude: Double?
+        let radiusMeters: Double
+    }
+
+    private struct BackupTripCorrection: Encodable {
+        let id: String
+        let vin: String
+        let kind: String
+        let from: String
+        let to: String
+    }
+
+    private struct BackupTripLogException: Encodable {
+        let issueID: String
+        let vin: String
+    }
+
+    private struct BackupTripImport: Encodable {
+        let tripID: String
+        let vin: String
+        let batchID: String
+        let fileName: String
+        let importedAt: String
+    }
+
+    private func namedPlacesAll(includeCoordinates: Bool) -> [BackupNamedPlace] {
+        history.namedPlaces().map { place -> BackupNamedPlace in
+            BackupNamedPlace(id: place.id, name: place.name,
+                             latitude: includeCoordinates ? place.latitude : nil,
+                             longitude: includeCoordinates ? place.longitude : nil,
+                             radiusMeters: place.radiusMeters)
+        }
+    }
+
+    private func tripCorrectionsAll() throws -> [BackupTripCorrection] {
+        let sql = "SELECT id, vin, kind, from_at, to_at FROM trip_corrections ORDER BY created_at;"
+        return try db.readQuery(sql: sql) { _ in } process: { stmt in
+            var rows: [BackupTripCorrection] = []
+            while try stmt.stepOrThrow() {
+                guard let id = stmt.columnText(at: 0), let vin = stmt.columnText(at: 1),
+                      let kind = stmt.columnText(at: 2), let from = stmt.columnDate(at: 3),
+                      let to = stmt.columnDate(at: 4) else { continue }
+                rows.append(BackupTripCorrection(id: id, vin: vin, kind: kind,
+                                                 from: Format.iso8601String(from: from),
+                                                 to: Format.iso8601String(from: to)))
+            }
+            return rows
+        }
+    }
+
+    private func tripLogExceptionsAll() throws -> [BackupTripLogException] {
+        try db.readQuery(sql: "SELECT issue_id, vin FROM trip_log_exceptions ORDER BY created_at;") { _ in } process: { stmt in
+            var rows: [BackupTripLogException] = []
+            while try stmt.stepOrThrow() {
+                guard let issue = stmt.columnText(at: 0), let vin = stmt.columnText(at: 1) else { continue }
+                rows.append(BackupTripLogException(issueID: issue, vin: vin))
+            }
+            return rows
+        }
+    }
+
+    private func tripImportsAll() throws -> [BackupTripImport] {
+        let sql = "SELECT trip_id, vin, batch_id, file_name, imported_at FROM trip_import_batches ORDER BY imported_at;"
+        return try db.readQuery(sql: sql) { _ in } process: { stmt in
+            var rows: [BackupTripImport] = []
+            while try stmt.stepOrThrow() {
+                guard let trip = stmt.columnText(at: 0), let vin = stmt.columnText(at: 1),
+                      let batch = stmt.columnText(at: 2), let date = stmt.columnDate(at: 4) else { continue }
+                rows.append(BackupTripImport(tripID: trip, vin: vin, batchID: batch,
+                                             fileName: stmt.columnText(at: 3) ?? "",
+                                             importedAt: Format.iso8601String(from: date)))
             }
             return rows
         }

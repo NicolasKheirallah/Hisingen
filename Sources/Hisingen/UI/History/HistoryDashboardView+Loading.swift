@@ -161,9 +161,7 @@ extension HistoryDashboardView {
             loadedSessionCurveID = nil
         }
         guard let session = selection else { return }
-        let previous = overlayPreviousSession
-            ? chargingSessions.drop(while: { $0.id != session.id }).dropFirst().first
-            : nil
+        let previous = overlayPreviousSession ? comparisonSession(for: session) : nil
         let curves = await history.sessionCurves(for: session, overlaying: previous)
         guard !Task.isCancelled else { return }
         selectedSessionSamples = curves.samples

@@ -1,0 +1,1 @@
+- **Compare two electricity contracts on your own charging.** History replays recent months of home charging under fixed, hourly or 15-minute prices with their monthly fees, and leaves a day out of both when either cannot price it.

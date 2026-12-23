@@ -91,6 +91,7 @@ extension VehicleDatabase {
         let agedCharging = try chargingTotals(before: cutoff(chargingSessionsOlderThanDays), policy: ratePolicy)
         var cutoffs: [(sql: String, column: String, days: Int)] = [
             ("DELETE FROM charging_sessions WHERE started_at < ?;", "started_at", chargingSessionsOlderThanDays),
+            ("DELETE FROM charging_plan_records WHERE created_at < ?;", "created_at", chargingSessionsOlderThanDays),
             ("DELETE FROM battery_health_history WHERE timestamp < ?;", "timestamp", batteryHealthOlderThanDays),
             ("DELETE FROM remote_commands_log WHERE executed_at < ?;", "executed_at", commandAuditsOlderThanDays),
             ("DELETE FROM vehicle_activity WHERE timestamp < ?;", "timestamp", commandAuditsOlderThanDays),
@@ -144,6 +145,10 @@ extension VehicleDatabase {
                 try stmt.bindInt64(Int64(vehicleImagesHardCap), at: 1)
                 try stmt.executeUpdate()
             } process: { _ in }
+            // A receipt file goes with its session.
+            _ = try db.query(
+                sql: "DELETE FROM session_attachments WHERE session_id NOT IN (SELECT id FROM charging_sessions);",
+                bindings: { try $0.executeUpdate() }, process: { _ in })
         }
         switch vacuum {
         case .always: try vacuumOrThrow()

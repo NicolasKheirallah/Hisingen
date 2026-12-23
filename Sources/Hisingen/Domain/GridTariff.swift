@@ -68,6 +68,40 @@ struct CapacityPeakTariff: Codable, Equatable, Sendable {
     }
 }
 
+/// A power-peak rule that has been replaced: it applied before `until`. `tariff` is nil for a time
+/// without any peak fee.
+struct CapacityPeakChange: Codable, Equatable, Sendable {
+    var until: Date
+    var tariff: CapacityPeakTariff?
+}
+
+/// An extra rate on top of the two-rate window, such as a summer weekend price or a winter evening
+/// peak. Periods are read in the order listed and the first match wins over the high-load window.
+struct TariffPeriod: Codable, Equatable, Identifiable, Sendable {
+    enum Days: String, Codable, CaseIterable, Sendable {
+        case all, weekdays, weekendsAndHolidays
+    }
+
+    var id = UUID().uuidString
+    var months: Set<Int>
+    var startHour: Int
+    /// Exclusive. A value at or before `startHour` runs past midnight; equal means all day.
+    var endHour: Int
+    var days: Days
+    var orePerKwh: Double
+
+    static func months(from first: Int, to last: Int) -> Set<Int> {
+        Set(first <= last ? Array(first...last) : Array(first...12) + Array(1...last))
+    }
+
+    func covers(month: Int, hour: Int, isFreeDay: Bool) -> Bool {
+        guard months.contains(month) else { return false }
+        if days == .weekdays && isFreeDay || days == .weekendsAndHolidays && !isFreeDay { return false }
+        if startHour == endHour % 24 { return true }
+        return startHour < endHour ? hour >= startHour && hour < endHour : hour >= startHour || hour < endHour
+    }
+}
+
 struct GridTariff: Codable, Equatable, Sendable {
     enum Kind: String, Codable, CaseIterable, Sendable {
         case none
@@ -76,6 +110,10 @@ struct GridTariff: Codable, Equatable, Sendable {
         case vattenfallTime
         /// Ellevio Sweden, main fuses up to 63 A: a fixed fee by fuse size and one transfer fee.
         case ellevioSweden
+        /// Göteborg Energi Nät, houses: transfer fee and a fee on the month's three highest hours.
+        case goteborgHouse
+        /// Göteborg Energi Nät, apartments: transfer fee only.
+        case goteborgApartment
         /// Elvia's day/night tariff, the one Norwegian preset this model can express.
         case elviaNorway
         /// Radius Elnet (Denmark) C-tariff: winter peak vs off-peak transfer fee.
@@ -108,11 +146,65 @@ struct GridTariff: Codable, Equatable, Sendable {
     var priceYear: Int?
     /// Optional monthly power-peak capacity billing ("effektavgift") alongside the per-kWh rate.
     var capacityPeak: CapacityPeakTariff? = nil
+    /// Earlier peak rules, oldest first. `capacityPeak` applies from the last one's end.
+    var capacityPeakHistory: [CapacityPeakChange]? = nil
+    var extraPeriods: [TariffPeriod]? = nil
+    /// Rates a tariff update replaced, oldest first.
+    var earlierRates: [EarlierGridRates]? = nil
+
+    /// This tariff as it read at `date`.
+    private func rates(at date: Date) -> GridTariff {
+        guard let earlier = earlierRates?.first(where: { date < $0.until }) else { return self }
+        var past = self
+        past.earlierRates = nil
+        past.peakOrePerKwh = earlier.peakOrePerKwh
+        past.offPeakOrePerKwh = earlier.offPeakOrePerKwh
+        past.peakMonths = earlier.peakMonths
+        past.peakStartHour = earlier.peakStartHour
+        past.peakEndHour = earlier.peakEndHour
+        past.peakWeekdaysOnly = earlier.peakWeekdaysOnly
+        past.extraPeriods = earlier.extraPeriods
+        return past
+    }
+
+    /// The extra period in force at `date`. A day's kind is that of the calendar day the hour is on.
+    func period(at date: Date) -> TariffPeriod? {
+        guard let extraPeriods, !extraPeriods.isEmpty else { return nil }
+        let calendar = region.calendar
+        let parts = calendar.dateComponents([.year, .month, .day, .hour, .weekday], from: date)
+        guard let month = parts.month, let hour = parts.hour, let weekday = parts.weekday else { return nil }
+        let holiday = region == .sweden
+            && SwedishHolidays.isNamedHoliday(year: parts.year ?? 0, month: month, day: parts.day ?? 0)
+        let free = !(2...6).contains(weekday) || holiday
+        return extraPeriods.first { $0.covers(month: month, hour: hour, isFreeDay: free) }
+    }
+
+    /// The peak rule in force at `date`. A later change never alters an earlier answer.
+    func capacityPeak(on date: Date) -> CapacityPeakTariff? {
+        if let earlier = capacityPeakHistory?.first(where: { date < $0.until }) { return earlier.tariff }
+        return capacityPeak
+    }
+
+    /// This tariff with `previous`'s peak rules kept for the time before `from`.
+    func keepingPeakRules(of previous: GridTariff, from: Date) -> GridTariff {
+        var next = self
+        guard region == previous.region else { return next }
+        var history = previous.capacityPeakHistory ?? []
+        if next.capacityPeak != previous.capacityPeak {
+            history.removeAll { $0.until > from }
+            // A second edit for the same day replaces the first; what came before it stays.
+            if history.last?.until != from { history.append(CapacityPeakChange(until: from, tariff: previous.capacityPeak)) }
+            if history.last?.tariff == next.capacityPeak { history.removeLast() }
+        }
+        next.capacityPeakHistory = history.isEmpty ? nil : history
+        if next.earlierRates == nil { next.earlierRates = previous.earlierRates }
+        return next
+    }
 
     enum CodingKeys: String, CodingKey {
         case region, kind, peakOrePerKwh, offPeakOrePerKwh, peakMonths
         case peakStartHour, peakEndHour, peakWeekdaysOnly, fuseAmps, fixedKrPerYear, priceYear
-        case capacityPeak
+        case capacityPeak, capacityPeakHistory, extraPeriods, earlierRates
     }
 
     static let winterMonths: Set<Int> = [1, 2, 3, 11, 12]
@@ -200,6 +292,69 @@ struct GridTariff: Codable, Equatable, Sendable {
         // 4,380 kr was the fixed fee every fuse size carried under the capacity tariff.
         let published = [4_380] + Self.ellevioPriceLists.compactMap { $0.monthlyFee[fuseAmps ?? 25] }.map { $0 * 12 }
         if let fixedKrPerYear, !published.contains(fixedKrPerYear) { next.fixedKrPerYear = fixedKrPerYear }
+        // Ellevio withdrew the capacity tariff on 1 June 2026; months before that keep it.
+        let withdrawn = region.calendar.date(from: DateComponents(year: 2026, month: 6, day: 1)) ?? date
+        return next.keepingPeakRules(of: self, from: withdrawn)
+    }
+
+    /// One of Göteborg Energi Nät's published lists for main fuses up to 63 A, VAT included. The
+    /// energy tax is billed beside it, as with the other Swedish presets.
+    private struct GoteborgPriceList {
+        let year: Int
+        let monthlyFee: Double
+        let transferOrePerKwh: Double
+        /// Nil where the list has no power fee.
+        let krPerKw: Double?
+    }
+
+    /// Oldest first.
+    private static func goteborgPriceLists(_ kind: Kind) -> [GoteborgPriceList] {
+        kind == .goteborgApartment
+            ? [GoteborgPriceList(year: 2026, monthlyFee: 132.5, transferOrePerKwh: 37.5, krPerKw: nil),
+               GoteborgPriceList(year: 2027, monthlyFee: 140, transferOrePerKwh: 41, krPerKw: nil)]
+            : [GoteborgPriceList(year: 2026, monthlyFee: 205, transferOrePerKwh: 23, krPerKw: 49),
+               GoteborgPriceList(year: 2027, monthlyFee: 215, transferOrePerKwh: 24.5, krPerKw: 53)]
+    }
+
+    /// Göteborg Energi Nät's list in force on `date`, with the earlier lists kept for earlier days.
+    static func goteborg(_ kind: Kind, on date: Date = Date()) -> GridTariff {
+        let kind: Kind = kind == .goteborgApartment ? .goteborgApartment : .goteborgHouse
+        let calendar = GridTariffRegion.sweden.calendar
+        let year = calendar.component(.year, from: date)
+        let lists = goteborgPriceLists(kind)
+        let inForce = lists.lastIndex { $0.year <= year } ?? 0
+
+        func peak(_ list: GoteborgPriceList) -> CapacityPeakTariff? {
+            list.krPerKw.map {
+                CapacityPeakTariff(ratePerKw: $0, topPeaksCount: 3, nightDiscountFactor: 1,
+                                   nightStartHour: 22, nightEndHour: 6)
+            }
+        }
+        let list = lists[inForce]
+        var tariff = GridTariff(region: .sweden, kind: kind, peakOrePerKwh: list.transferOrePerKwh,
+                                offPeakOrePerKwh: list.transferOrePerKwh, peakMonths: [], peakStartHour: 6,
+                                peakEndHour: 22, peakWeekdaysOnly: false, fixedKrPerYear: list.monthlyFee * 12,
+                                priceYear: list.year, capacityPeak: peak(list))
+        for (earlier, next) in zip(lists[..<inForce], lists.dropFirst()) {
+            guard let until = calendar.date(from: DateComponents(year: next.year, month: 1, day: 1)) else { continue }
+            tariff.earlierRates = (tariff.earlierRates ?? []) + [EarlierGridRates(
+                until: until, peakOrePerKwh: earlier.transferOrePerKwh, offPeakOrePerKwh: earlier.transferOrePerKwh,
+                peakMonths: [], peakStartHour: 6, peakEndHour: 22, peakWeekdaysOnly: false, extraPeriods: nil)]
+            if peak(earlier) != peak(next) {
+                tariff.capacityPeakHistory = (tariff.capacityPeakHistory ?? []) + [CapacityPeakChange(until: until, tariff: peak(earlier))]
+            }
+        }
+        return tariff
+    }
+
+    /// A stored Göteborg preset moved to the list that applies on `date`. A fixed fee the reader
+    /// typed over the preset's own figure is kept.
+    func refreshedGoteborgPreset(on date: Date) -> GridTariff {
+        guard kind == .goteborgHouse || kind == .goteborgApartment, region == .sweden else { return self }
+        var next = Self.goteborg(kind, on: date)
+        guard let priceYear, let newYear = next.priceYear, newYear > priceYear else { return self }
+        let published = Self.goteborgPriceLists(kind).map { $0.monthlyFee * 12 }
+        if let fixedKrPerYear, !published.contains(fixedKrPerYear) { next.fixedKrPerYear = fixedKrPerYear }
         return next
     }
 
@@ -234,6 +389,7 @@ struct GridTariff: Codable, Equatable, Sendable {
     /// are Swedish öre, so it is read as the reader's own numbers with the money cleared.
     var normalizedForMarket: GridTariff {
         guard !isPreset, kind == .vattenfallSingle || kind == .vattenfallTime || kind == .ellevioSweden
+                || kind == .goteborgHouse || kind == .goteborgApartment
                 || kind == .elviaNorway || kind == .radiusDenmark || kind == .germanStandard || kind == .lianderNetherlands
         else { return self }
         var next = self
@@ -243,6 +399,9 @@ struct GridTariff: Codable, Equatable, Sendable {
         next.offPeakOrePerKwh = 0
         next.fixedKrPerYear = nil
         next.capacityPeak = nil
+        next.capacityPeakHistory = nil
+        next.extraPeriods = nil
+        next.earlierRates = nil
         return next
     }
 
@@ -253,6 +412,7 @@ struct GridTariff: Codable, Equatable, Sendable {
         switch kind {
         case .vattenfallSingle, .vattenfallTime: return "Vattenfall Eldistribution AB"
         case .ellevioSweden: return "Ellevio AB"
+        case .goteborgHouse, .goteborgApartment: return "Göteborg Energi Nät AB"
         case .elviaNorway: return "Elvia AS"
         case .radiusDenmark: return "Radius Elnet A/S"
         case .germanStandard: return "German Netzentgelte"
@@ -281,10 +441,15 @@ struct GridTariff: Codable, Equatable, Sendable {
         guard region != self.region else { return self }
         var next = self
         next.region = region
+        // Another currency: the earlier rules and extra rates say nothing here.
+        next.capacityPeakHistory = nil
+        next.extraPeriods = nil
+        next.earlierRates = nil
         next.peakOrePerKwh = 0
         next.offPeakOrePerKwh = 0
         next.fixedKrPerYear = nil
         if next.kind == .vattenfallSingle || next.kind == .vattenfallTime || next.kind == .ellevioSweden
+            || next.kind == .goteborgHouse || next.kind == .goteborgApartment
             || next.kind == .elviaNorway || next.kind == .radiusDenmark
             || next.kind == .germanStandard || next.kind == .lianderNetherlands {
             next.kind = .custom
@@ -296,7 +461,8 @@ struct GridTariff: Codable, Equatable, Sendable {
 
     var isPreset: Bool {
         switch kind {
-        case .vattenfallSingle, .vattenfallTime, .ellevioSweden: return region == .sweden
+        case .vattenfallSingle, .vattenfallTime, .ellevioSweden, .goteborgHouse, .goteborgApartment:
+            return region == .sweden
         case .elviaNorway: return region == .norway
         case .radiusDenmark: return region == .denmark
         case .germanStandard: return region == .germany
@@ -306,11 +472,17 @@ struct GridTariff: Codable, Equatable, Sendable {
     }
 
     /// A fee is set somewhere in the tariff.
-    var hasFee: Bool { peakOrePerKwh > 0 || offPeakOrePerKwh > 0 }
+    var hasFee: Bool {
+        peakOrePerKwh > 0 || offPeakOrePerKwh > 0 || (extraPeriods ?? []).contains { $0.orePerKwh > 0 }
+    }
 
     /// The rate really changes with the clock. A window with no months, no hours or the same rate in
     /// both is a flat tariff whatever it is called.
     var isTimeVarying: Bool {
+        extraPeriods?.isEmpty == false || isTwoRate || earlierRates?.isEmpty == false
+    }
+
+    private var isTwoRate: Bool {
         peakOrePerKwh != offPeakOrePerKwh && !peakMonths.isEmpty && peakStartHour < peakEndHour
     }
 
@@ -321,7 +493,8 @@ struct GridTariff: Codable, Equatable, Sendable {
     private var calendar: Calendar { region.calendar }
 
     func isPeak(at date: Date) -> Bool {
-        guard isTimeVarying else { return false }
+        if earlierRates?.contains(where: { date < $0.until }) == true { return rates(at: date).isPeak(at: date) }
+        guard isTwoRate else { return false }
         let calendar = self.calendar
         let parts = calendar.dateComponents([.year, .month, .day, .hour, .weekday], from: date)
         guard let month = parts.month, peakMonths.contains(month),
@@ -338,7 +511,9 @@ struct GridTariff: Codable, Equatable, Sendable {
 
     /// The market's currency units per kWh at one instant.
     func feePerKwh(at date: Date) -> Double {
-        (isPeak(at: date) ? peakOrePerKwh : offPeakOrePerKwh) / 100
+        let tariff = rates(at: date)
+        return (tariff.period(at: date)?.orePerKwh
+            ?? (tariff.isPeak(at: date) ? tariff.peakOrePerKwh : tariff.offPeakOrePerKwh)) / 100
     }
 
     /// The market's currency units per kWh averaged over `[start, end)` by time, split at each full hour
@@ -362,11 +537,11 @@ struct GridTariff: Codable, Equatable, Sendable {
     func nextChange(after date: Date) -> Date? {
         guard isTimeVarying else { return nil }
         let calendar = self.calendar
-        let current = isPeak(at: date)
+        let current = feePerKwh(at: date)
         var cursor = calendar.dateInterval(of: .hour, for: date)?.end ?? date.addingTimeInterval(3_600)
         let limit = date.addingTimeInterval(14 * 86_400)
         while cursor < limit {
-            if isPeak(at: cursor) != current { return cursor }
+            if feePerKwh(at: cursor) != current { return cursor }
             cursor = calendar.dateInterval(of: .hour, for: cursor)?.end ?? cursor.addingTimeInterval(3_600)
         }
         return nil
@@ -474,6 +649,9 @@ extension GridTariff {
         fixedKrPerYear = try container.decodeIfPresent(Double.self, forKey: .fixedKrPerYear)
         priceYear = try container.decodeIfPresent(Int.self, forKey: .priceYear)
         capacityPeak = try container.decodeIfPresent(CapacityPeakTariff.self, forKey: .capacityPeak)
-        self = refreshedEllevioPreset(on: Date())
+        capacityPeakHistory = try container.decodeIfPresent([CapacityPeakChange].self, forKey: .capacityPeakHistory)
+        extraPeriods = try container.decodeIfPresent([TariffPeriod].self, forKey: .extraPeriods)
+        earlierRates = try container.decodeIfPresent([EarlierGridRates].self, forKey: .earlierRates)
+        self = refreshedEllevioPreset(on: Date()).refreshedGoteborgPreset(on: Date())
     }
 }

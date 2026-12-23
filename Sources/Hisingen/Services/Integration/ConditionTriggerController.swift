@@ -20,6 +20,8 @@ final class ConditionTriggerController {
     private struct Reading {
         var battery: Double?
         var pluggedIn: Bool?
+        var charging: Bool?
+        var locked: Bool?
     }
 
     private let logger = AppLog.logger("automation")
@@ -27,6 +29,11 @@ final class ConditionTriggerController {
     private let send: @MainActor (RemoteCommand, String?) async -> AutomationSendResult
     private let runRoutine: @MainActor (UUID, String?) async -> AutomationSendResult
     private let currentPrice: @MainActor () async -> Price?
+    private let isPaused: @MainActor (String?) -> Bool
+    private let namedPlaces: @MainActor () -> [NamedPlace]
+    private let now: @MainActor () -> Date
+    private let perform: @MainActor (RuleEffect, UUID, String) async -> Void
+    private var states: [String: VehicleState] = [:]
     private let scheduler: AsyncTimerLoop
     private var readings: [String: Reading] = [:]
     private var priceMet: [UUID: Bool] = [:]
@@ -36,11 +43,19 @@ final class ConditionTriggerController {
          send: @escaping @MainActor (RemoteCommand, String?) async -> AutomationSendResult,
          runRoutine: @escaping @MainActor (UUID, String?) async -> AutomationSendResult,
          currentPrice: @escaping @MainActor () async -> Price?,
+         isPaused: @escaping @MainActor (String?) -> Bool = { _ in false },
+         namedPlaces: @escaping @MainActor () -> [NamedPlace] = { [] },
+         now: @escaping @MainActor () -> Date = { Date() },
+         perform: @escaping @MainActor (RuleEffect, UUID, String) async -> Void = { _, _, _ in },
          wait: @escaping AsyncTimerLoop.Wait = AsyncTimerLoop.realWait) {
         self.preferences = preferences
         self.send = send
         self.runRoutine = runRoutine
         self.currentPrice = currentPrice
+        self.isPaused = isPaused
+        self.namedPlaces = namedPlaces
+        self.now = now
+        self.perform = perform
         scheduler = AsyncTimerLoop(wait: wait)
     }
 
@@ -67,12 +82,17 @@ final class ConditionTriggerController {
         let previous = readings[vin]
         // A reading the service left out keeps the last known one, so a gap does not hide a change.
         let current = Reading(battery: state.energy.batteryPercentage ?? previous?.battery,
-                              pluggedIn: state.isPluggedIn ?? previous?.pluggedIn)
+                              pluggedIn: state.isPluggedIn ?? previous?.pluggedIn,
+                              charging: (state.chargingState.isRecognised ? state.isCharging : nil) ?? previous?.charging,
+                              locked: state.exteriorStatus?.isLocked ?? previous?.locked)
         readings[vin] = current
+        states[vin] = state
         guard let previous else { return }
         for trigger in preferences.conditionTriggers where trigger.isRunnable && trigger.applies(to: vin) {
             guard trigger.fires(battery: previous.battery, to: current.battery)
-                    || trigger.fires(pluggedIn: previous.pluggedIn, to: current.pluggedIn) else { continue }
+                    || trigger.fires(pluggedIn: previous.pluggedIn, to: current.pluggedIn)
+                    || trigger.fires(charging: previous.charging, to: current.charging)
+                    || trigger.fires(locked: previous.locked, to: current.locked) else { continue }
             await run(trigger, vin: vin)
         }
     }
@@ -88,9 +108,21 @@ final class ConditionTriggerController {
         }
     }
 
+    /// The reading is recorded during a pause as well, so its end does not look like a change.
     private func run(_ trigger: ConditionTrigger, vin: String?) async {
+        guard !isPaused(vin) else { return }
+        if let requirements = trigger.requirements, !requirements.isEmpty {
+            let state = vin.flatMap { states[$0.normalizedVIN] } ?? (states.count == 1 ? states.values.first : nil)
+            let obstacle = ConditionRequirement.obstacle(
+                requirements, state: state, places: namedPlaces(),
+                locationAllowed: preferences.features.contains(.vehicleLocation), now: now())
+            preferences.setConditionTriggerBlock(obstacle?.reason, for: trigger.id)
+            guard obstacle == nil else { return }
+        }
         logger.info("Condition trigger \(trigger.event.rawValue, privacy: .public) firing")
-        if let routineID = trigger.routineID {
+        if let effect = preferences.ruleEffect(for: trigger.id) {
+            await perform(effect, trigger.id, trigger.event.title)
+        } else if let routineID = trigger.routineID {
             _ = await runRoutine(routineID, vin)
         } else {
             _ = await send(trigger.command, vin)

@@ -15,6 +15,7 @@ struct SettingsElectricityCard: View {
     var gridTariff: GridTariff = .none
 
     private var preferences: PreferencesStore { binder.preferences }
+    @State private var showsContracts = false
 
     /// A saved ENTSO-E connection stays reachable in every market, including Sweden, so its
     /// token can be removed or its zone changed without Erase All Data. Outside Sweden the
@@ -71,11 +72,19 @@ struct SettingsElectricityCard: View {
                     gridTariff: gridTariff
                 )
 
+                Button(L10n.text("Dated contracts…")) { showsContracts = true }
+                    .buttonStyle(.hisSecondary)
+                    .controlSize(.small)
+
                 Divider().opacity(HisingenTheme.dividerOpacity)
                 SettingsGridCarbonSection(binder: binder)
             }
         }
         .hisAnimation(Motion.layout, value: preferences.marketCountry)
+        .sheet(isPresented: $showsContracts) {
+            ElectricityContractsSheet(
+                binder: binder, history: HistoryWorkspace(database: .shared, preferences: preferences))
+        }
     }
     @ViewBuilder
     private var priceZoneSection: some View {

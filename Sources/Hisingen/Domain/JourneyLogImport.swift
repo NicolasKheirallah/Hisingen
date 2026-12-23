@@ -20,6 +20,8 @@ struct JourneyLogImport: Equatable, Sendable {
 
     let journeys: [Journey]
     let skippedRows: Int
+    /// Slashed dates that read as well month first as day first.
+    var dateOrderIsAmbiguous = false
 
     var totalKm: Double { journeys.reduce(0) { $0 + $1.trip.distanceKm } }
 
@@ -49,7 +51,9 @@ struct JourneyLogImport: Equatable, Sendable {
         }
     }
 
-    static func parse(_ text: String, vin: String, timeZone: TimeZone = .current) throws -> JourneyLogImport {
+    /// `monthFirst` settles an ambiguous file; a file that only reads one way ignores it.
+    static func parse(_ text: String, vin: String, timeZone: TimeZone = .current,
+                      monthFirst: Bool? = nil) throws -> JourneyLogImport {
         let normalized = text.replacingOccurrences(of: "\u{FEFF}", with: "")
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
@@ -74,7 +78,8 @@ struct JourneyLogImport: Equatable, Sendable {
 
         let body = rows.dropFirst()
         func cells(_ index: Int) -> [String] { body.compactMap { $0.indices.contains(index) ? $0[index] : nil } }
-        let dates = DateReader(samples: cells(startColumn) + cells(endColumn), timeZone: timeZone)
+        let dates = DateReader(samples: cells(startColumn) + cells(endColumn), timeZone: timeZone,
+                               preferMonthFirst: monthFirst ?? false)
 
         var journeys: [Journey] = []
         var skipped = 0
@@ -112,7 +117,7 @@ struct JourneyLogImport: Equatable, Sendable {
             ))
         }
         guard !journeys.isEmpty else { throw Failure.noJourneys }
-        return JourneyLogImport(journeys: journeys, skippedRows: skipped)
+        return JourneyLogImport(journeys: journeys, skippedRows: skipped, dateOrderIsAmbiguous: dates.isAmbiguous)
     }
 
     private static func separator(of text: String) -> Character {
@@ -149,12 +154,18 @@ struct JourneyLogImport: Equatable, Sendable {
         /// By the date's separator. `DateFormatter` reads "06/05/2026" with a dotted format too, so
         /// trying every layout in turn would swap a month with a day.
         private let formatters: [Character: [DateFormatter]]
+        let isAmbiguous: Bool
 
-        init(samples: [String], timeZone: TimeZone) {
-            let monthFirst = samples.contains { sample in
+        init(samples: [String], timeZone: TimeZone, preferMonthFirst: Bool) {
+            // A year-first date has one reading; only "a/b/year" can be read two ways.
+            let pairs = samples.compactMap { sample -> (Int, Int)? in
                 let parts = sample.split { !$0.isNumber }.compactMap { Int($0) }
-                return sample.contains("/") && parts.count >= 2 && parts[0] <= 12 && (13...31).contains(parts[1])
+                return sample.contains("/") && parts.count >= 2 && parts[0] <= 31 ? (parts[0], parts[1]) : nil
             }
+            let provenMonthFirst = pairs.contains { $0.0 <= 12 && (13...31).contains($0.1) }
+            let provenDayFirst = pairs.contains { $0.0 > 12 && $0.1 <= 12 }
+            isAmbiguous = !provenMonthFirst && !provenDayFirst && pairs.contains { $0.0 != $0.1 }
+            let monthFirst = provenMonthFirst || (!provenDayFirst && preferMonthFirst)
             let slashed = monthFirst ? "MM/dd/yyyy" : "dd/MM/yyyy"
             let layouts: [Character: [String]] = [
                 "-": ["yyyy-MM-dd", "dd-MM-yyyy"], ".": ["dd.MM.yyyy", "yyyy.MM.dd"], "/": ["yyyy/MM/dd", slashed]

@@ -1,0 +1,1 @@
+- **Siri shows the battery, status and charging answers as a card.** The spoken answer says the same figures and how old the reading is, and Privacy Mode leaves the car's name out.

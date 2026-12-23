@@ -52,6 +52,8 @@ final class VehicleHistoryLedger: Sendable {
         var energySamples: [VehicleMetricRecord] = []
         var sessionNotes: [String: String] = [:]
         var tripDetails: [String: TripDetails] = [:]
+        var tripMarks: [String: TripCorrection.Mark] = [:]
+        var namedPlaces: [NamedPlace] = []
         /// Hourly "the app was running" marks in the period, for the recording-coverage strip.
         var coverageTimestamps: [Date] = []
         var thisMonth = Comparison(distanceKm: 0, energyKwh: 0, averageConsumption: nil)
@@ -85,6 +87,7 @@ final class VehicleHistoryLedger: Sendable {
         /// Newest year first, including years whose detailed rows have aged out.
         var years: [YearTotals] = []
         var comparableUse: ComparableUse?
+        var months: [String: MonthlyVehicleTotals] = [:]
     }
 
     /// Everything the Info tab derives from the local store. Loaded once per VIN on a
@@ -164,6 +167,8 @@ final class VehicleHistoryLedger: Sendable {
         snap.energySamples = metrics(for: vin, metric: .energySinceCharge, since: range?.lowerBound).filter { inRange($0.timestamp) }
         snap.sessionNotes = sessionNotes(for: vin)
         snap.tripDetails = tripDetails(for: vin)
+        snap.namedPlaces = namedPlaces()
+        snap.tripMarks = inferredTrips(for: vin, limit: tripLimit, since: queryStart).corrected.marks
         snap.coverageTimestamps = recentConnectivity(for: vin, limit: 6_000).map(\.timestamp).filter { inRange($0) }
 
         snap.truncated = rawTrips.count >= tripLimit || rawSessions.count >= rowCap
@@ -213,6 +218,7 @@ final class VehicleHistoryLedger: Sendable {
         snap.fuelEntries = hasCombustionEngine ? recentFuelEntries(for: vin, limit: 500) : []
         snap.cabinClimateRecords = recentCabinClimate(for: vin, limit: 2_000)
         let months = monthlyTotals(for: vin, policy: ratePolicy)
+        snap.months = months
         snap.years = Self.yearTotals(from: months)
         snap.comparableUse = comparableUse(for: vin, months: months)
         return snap
@@ -258,9 +264,7 @@ final class VehicleHistoryLedger: Sendable {
     func derivedTrips(for vin: String, limit: Int = 100, since: Date? = nil) -> [TripHistoryEntry] {
         // Four samples per requested trip is ample for the segmentation algorithm and keeps
         // the unbounded "All" view from turning 3,000 trips into a 60,000-row decode.
-        let telemetryLimit = Self.telemetryRowLimit(forTripLimit: limit)
-        let records = Array(recentTelemetry(for: vin, limit: telemetryLimit, since: since).reversed())
-        let detected = TripSegmentation.trips(from: records, vin: vin, limit: limit, includeReconciledGaps: true)
+        let detected = inferredTrips(for: vin, limit: limit, since: since).corrected.trips
         return Array(LoggedTrip.merge(loggedTrips(for: vin, since: since), into: detected).prefix(limit))
     }
 

@@ -28,6 +28,7 @@ enum TabItemID: String, CaseIterable, Codable, Hashable, Sendable {
     case vehicleWeather = "vehicle-weather"
     case vehicleCharging = "vehicle-charging"
     case vehicleHomeCharger = "vehicle-home-charger"
+    case vehicleHouseEnergy = "vehicle-house-energy"
     case vehicleChargingPlanner = "vehicle-charging-planner"
     case vehicleFuelEngine = "vehicle-fuel-engine"
     case vehicleReadiness = "vehicle-readiness"
@@ -175,6 +176,10 @@ enum TabItemCatalog {
         TabItem(id: .vehicleHomeCharger, title: L10n.text("Home charger"), symbol: "powerplug",
                 sourceTab: .vehicle, kind: .card,
                 detail: "What the home charger reports: wall power, session energy and its plan. Needs a saved charger login.",
+                feature: nil),
+        TabItem(id: .vehicleHouseEnergy, title: L10n.text("House Energy"), symbol: "house",
+                sourceTab: .vehicle, kind: .card,
+                detail: "Live house power, energy use and prices. Needs Tibber or a house meter.",
                 feature: nil),
         TabItem(id: .vehicleFuelEngine, title: L10n.text("Fuel & Engine"), symbol: "fuelpump.fill",
                 sourceTab: .vehicle, kind: .card,
@@ -418,6 +423,7 @@ enum TabItemCatalog {
         .vehicleHero,
         .vehicleCharging,
         .vehicleHomeCharger,
+        .vehicleHouseEnergy,
         .vehicleOpenings,
         .vehicleTyres,
         .vehicleReadiness,

@@ -35,6 +35,7 @@ struct InfoTabView: View {
     var remoteCommandInProgress = false
     var inFlightCommandID: String? = nil
     var onRefresh: () -> Void = {}
+    var diagnostics: DiagnosticsSnapshot? = nil
     var initialSection: TabItemID? = nil
     var onNavigateToSettings: ((SettingsDestination) -> Void)? = nil
     var onNavigateToPlan: ((TabItemID) -> Void)? = nil
@@ -115,6 +116,7 @@ struct InfoTabView: View {
         remoteCommandInProgress: Bool = false,
         inFlightCommandID: String? = nil,
         onRefresh: @escaping () -> Void = {},
+        diagnostics: DiagnosticsSnapshot? = nil,
         layout: TabLayout = .everything,
         initialSection: TabItemID? = nil,
         onNavigateToSettings: ((SettingsDestination) -> Void)? = nil,
@@ -126,6 +128,7 @@ struct InfoTabView: View {
         self.remoteCommandInProgress = remoteCommandInProgress
         self.inFlightCommandID = inFlightCommandID
         self.onRefresh = onRefresh
+        self.diagnostics = diagnostics
         self.state = state
         self.history = history
         self.imageCache = imageCache
@@ -500,8 +503,15 @@ struct InfoTabView: View {
         }
         // Timestamps per reading are reference material: after the specifications, and only when
         // the car reported any.
-        if state.hasReportedDates {
-            add(.freshness, readingFreshnessCard)
+        let log = state.freshness.serviceLog
+        let showsServices = log?.records.values.contains { $0.lastSuccess != nil } == true
+        if state.hasReportedDates || showsServices || diagnostics?.liveConnection != nil {
+            add(.freshness, VStack(alignment: .leading, spacing: 6) {
+                if showsServices || diagnostics?.liveConnection != nil {
+                    ServiceRefreshCard(log: log ?? ServiceRefreshLog(), state: state, diagnostics: diagnostics)
+                }
+                if state.hasReportedDates { readingFreshnessCard }
+            })
         }
         // The reader's order, when they have one. Sections the layout does not name — none by
         // default — keep the position they were added in, after the ones it does.
@@ -510,6 +520,10 @@ struct InfoTabView: View {
 
     private func capabilitySection<Content: View>(_ content: Content) -> some View {
         VStack(alignment: .leading, spacing: 6) {
+            if let log = state.freshness.capabilityLog, !log.changes.isEmpty {
+                CapabilityChangesCard(log: log, routines: preferences.commandRoutines,
+                                      onOpenRoutines: onNavigateToPlan.map { open in { open(.controlsRoutines) } })
+            }
             content
             if let onNavigateToSettings {
                 NavigationRow(title: L10n.text("Vehicle Data Settings")) { onNavigateToSettings(.vehicleCapabilities) }
@@ -658,10 +672,27 @@ struct InfoTabView: View {
 
     // MARK: - Async data
 
+    /// The newest position stored for this car. It exists only while location history is on, and
+    /// erasing locations removes it.
+    private var recordedLocation: VehicleLocation? {
+        asyncData.recentTelemetry.lazy
+            .filter { $0.vin == state.identity.vin }
+            .compactMap { record in
+                guard let latitude = record.latitude, let longitude = record.longitude else { return nil }
+                return VehicleLocation(latitude: latitude, longitude: longitude, timestamp: record.timestamp)
+            }
+            .first
+    }
+
+    var recordedParkingLocation: VehicleLocation? {
+        state.location == nil && preferences.persistLocationHistory ? recordedLocation : nil
+    }
+
     private var coordinateKey: String? {
         guard draws(.infoLocation), preferences.features.contains(.vehicleLocation),
               !preferences.privacyRedactionEnabled,
-              let lat = state.location?.latitude, let lon = state.location?.longitude else { return nil }
+              let location = state.location ?? recordedParkingLocation,
+              let lat = location.latitude, let lon = location.longitude else { return nil }
         return "\(lat),\(lon)"
     }
 
@@ -675,8 +706,8 @@ struct InfoTabView: View {
     private func resolveAddressIfNeeded() async {
         addressResolved = false
         addressText = nil
-        guard coordinateKey != nil,
-              let lat = state.location?.latitude, let lon = state.location?.longitude else { return }
+        guard coordinateKey != nil, let location = state.location ?? recordedParkingLocation,
+              let lat = location.latitude, let lon = location.longitude else { return }
         let resolved = await reverseGeocoder.geocode(latitude: lat, longitude: lon)
         guard !Task.isCancelled else { return }
         addressText = resolved

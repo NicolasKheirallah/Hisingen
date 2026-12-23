@@ -1,0 +1,1 @@
+- **A desktop widget lists every car.** Each row shows the charge and how old the reading is, and marks readings older than a day.

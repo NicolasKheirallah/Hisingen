@@ -28,17 +28,14 @@ struct SettingsPreferenceTests {
         #expect(preferences.timeFormat == .twelveHour)
     }
 
-    @Test
-    func demoModeCannotPersistWithoutBuildSupport() throws {
-        let (preferences, defaults, suite) = try store()
-        defer { defaults.removePersistentDomain(forName: suite) }
-
+    @Test func demoModePersistsAndTheSampleCarIsNeverRemembered() {
+        let scoped = ScopedPreferences(label: "demo-flag")
+        let preferences = scoped.store
         preferences.isDemoMode = true
-
-        #expect(preferences.isDemoMode == PreferencesStore.demoModeAvailable)
-        if !PreferencesStore.demoModeAvailable {
-            #expect(defaults.object(forKey: "demo_mode_v1") == nil)
-        }
+        #expect(PreferencesStore(defaults: scoped.defaults).isDemoMode)
+        preferences.rememberKnownVINs([DemoMode.vin, "YSREAL00000000001"], for: .polestar)
+        preferences.isDemoMode = false
+        #expect(preferences.knownVINs(for: .polestar) == ["YSREAL00000000001"])
     }
 
     @Test

@@ -1,0 +1,1 @@
+- **Tibber can supply the grid fee and energy tax.** Add your own Tibber Data API client in Settings, Electricity, and planning and session costs use Tibber's figure instead of the grid tariff.

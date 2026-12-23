@@ -1,0 +1,1 @@
+- **Command timing is split in two.** History shows how long the vehicle service took to answer and how long until a reading showed the effect, with sample counts, median and 95th percentile. Commands the car cannot prove stay out of the confirmation rate.

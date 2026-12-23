@@ -23,6 +23,9 @@ app. This file lists what that covers, where each part came from, and under whic
 | Electricity Maps | Grid carbon intensity at runtime, only with the reader's own key | Electricity Maps terms | Optional live carbon in the Charging Planner |
 | Tibber | Home name and 15-minute import prices at runtime | Tibber developer terms | Optional Tibber prices in Home Charging |
 | Perific (formerly Enegic) | Whole-house power and meter readings at runtime, read only | No public interface | Optional house meter in Home Charging |
+| Octopus Energy (api.octopus.energy, octopus.energy) | Agile half-hour prices at runtime, only when a UK region is chosen | Public endpoint; API terms not confirmed | Optional UK price zones |
+| evcc | State of the reader's own local evcc, read only | MIT | Optional evcc status |
+| Official mileage rate publishers: www.skatteverket.se, www.skatteetaten.no, skat.dk, www.vero.fi, www.gov.uk | Published rates copied into the app and linked as sources; no data is fetched | Each authority's terms | Mileage rate presets |
 | Home Assistant | Charger status and plans at runtime, through the reader's own instance | Apache 2.0 | Optional Home Charging |
 | Volvo Cars APIs | Vehicle data at runtime | Volvo Cars developer terms | Volvo support |
 | Polestar interfaces | Vehicle data at runtime | Polestar's terms | Polestar support |
@@ -2263,7 +2266,9 @@ Called at runtime. No code from them ships in Hisingen.
 * **[Tibber](https://developer.tibber.com/):** optional Home Charging reads the reader's home name
   and 15-minute import prices from `api.tibber.com`, with the reader's own access token. The
   token stays in the macOS Keychain; see [PRIVACY.md](PRIVACY.md). Used under the
-  [Tibber developer terms](https://developer.tibber.com/). The live-measurement websocket
+  [Tibber developer terms](https://developer.tibber.com/). With the reader's own Data API client it
+  also signs in at `thewall.tibber.com` and reads prices from `data-api.tibber.com`. The sign-in returns to
+  `localhost` on this Mac. The live-measurement websocket
   frames follow the shapes of Tibber's own .NET SDK
   ([tibber/Tibber.SDK.NET](https://github.com/tibber/Tibber.SDK.NET)); Hisingen reimplements
   them in Swift and ships no code from it.

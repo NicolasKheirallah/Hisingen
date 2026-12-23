@@ -26,6 +26,31 @@ enum AutomaticBackup {
     enum Failure: String, Error {
         case folderMissing = "folder_missing"
         case writeFailed = "write_failed"
+        case passphraseMissing = "passphrase_missing"
+    }
+
+    private static let encryptKey = "backup_encrypt"
+
+    static func isEncrypting(in defaults: UserDefaults) -> Bool { defaults.bool(forKey: encryptKey) }
+
+    static func turnEncryptionOn(passphrase: String, keychain: KeychainStore, defaults: UserDefaults) throws {
+        try keychain.saveBackupPassphrase(passphrase)
+        defaults.set(true, forKey: encryptKey)
+    }
+
+    static func turnEncryptionOff(keychain: KeychainStore, defaults: UserDefaults) throws {
+        try keychain.deleteBackupPassphrase()
+        defaults.set(false, forKey: encryptKey)
+    }
+
+    /// The passphrase for a new backup, or nil for a plain one. Encryption that is on never
+    /// falls back to writing a readable copy.
+    static func passphraseForWriting(keychain: KeychainStore?, defaults: UserDefaults) throws -> String? {
+        guard isEncrypting(in: defaults) else { return nil }
+        guard let stored = try? keychain?.readBackupPassphrase(), !stored.isEmpty else {
+            throw Failure.passphraseMissing
+        }
+        return stored
     }
 
     static func folder(in defaults: UserDefaults) -> URL? {
@@ -46,6 +71,18 @@ enum AutomaticBackup {
         defaults.string(forKey: failureKey).flatMap(Failure.init(rawValue:))
     }
 
+    private static let lastCheckKey = "backup_last_verified"
+
+    /// When a backup was last restored in isolation without errors. Separate from when one was written.
+    static func lastSuccessfulCheck(in defaults: UserDefaults) -> Date? { defaults.object(forKey: lastCheckKey) as? Date }
+
+    static func check(_ backup: URL, database: VehicleDatabase, defaults: UserDefaults,
+                      passphrase: String? = nil, now: Date = Date()) throws -> VehicleDatabase.BackupPreview.Summary {
+        let summary = try database.verifySQLiteBackup(from: backup, passphrase: passphrase)
+        defaults.set(now, forKey: lastCheckKey)
+        return summary
+    }
+
     static func isDue(in defaults: UserDefaults, now: Date = Date()) -> Bool {
         guard folder(in: defaults) != nil else { return false }
         // A stamp from the future means the clock was wrong then, so it cannot hold back a copy.
@@ -54,7 +91,8 @@ enum AutomaticBackup {
     }
 
     /// Writes one copy and removes the ones that aged out. Blocking: call it off the main actor.
-    static func run(database: VehicleDatabase, defaults: UserDefaults, now: Date = Date(),
+    static func run(database: VehicleDatabase, defaults: UserDefaults, keychain: KeychainStore? = nil,
+                    now: Date = Date(),
                     calendar: Calendar = .current) throws {
         guard let folder = folder(in: defaults) else { return }
         let started = running.withLock { busy in
@@ -69,8 +107,10 @@ enum AutomaticBackup {
             guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory),
                   isDirectory.boolValue else { throw Failure.folderMissing }
             guard database.storageAvailable else { throw Failure.writeFailed }
+            let passphrase = try passphraseForWriting(keychain: keychain, defaults: defaults)
             do {
-                try database.exportSQLiteBackup(to: folder.appendingPathComponent(name(for: now)))
+                try database.exportSQLiteBackup(to: folder.appendingPathComponent(
+                    name(for: now, encrypted: passphrase != nil)), passphrase: passphrase)
             } catch {
                 logger.error("Automatic backup failed: \(DiagnosticRedaction.describe(error), privacy: .public)")
                 throw Failure.writeFailed
@@ -85,11 +125,12 @@ enum AutomaticBackup {
     }
 
     @MainActor
-    static func startPeriodicChecks(database: VehicleDatabase, defaults: UserDefaults) -> Timer {
+    static func startPeriodicChecks(database: VehicleDatabase, defaults: UserDefaults,
+                                    keychain: KeychainStore) -> Timer {
         let store = Store(defaults: defaults)
         let check: @Sendable () -> Void = {
             guard isDue(in: store.defaults) else { return }
-            Task.detached(priority: .utility) { try? run(database: database, defaults: store.defaults) }
+            Task.detached(priority: .utility) { try? run(database: database, defaults: store.defaults, keychain: keychain) }
         }
         check()
         let timer = Timer(timeInterval: checkInterval, repeats: true) { _ in check() }
@@ -101,7 +142,10 @@ enum AutomaticBackup {
     /// `UserDefaults` is thread-safe; this carries it into the detached task.
     struct Store: @unchecked Sendable { let defaults: UserDefaults }
 
-    static func name(for date: Date) -> String { filePrefix + formatter().string(from: date) + fileSuffix }
+    static func name(for date: Date, encrypted: Bool = false) -> String {
+        filePrefix + formatter().string(from: date)
+            + (encrypted ? "." + PortableBackupArchive.fileExtension : fileSuffix)
+    }
 
     /// Which copies have aged out, given the dates in their names.
     static func expired(_ dates: [Date], calendar: Calendar = .current) -> [Date] {
@@ -114,18 +158,51 @@ enum AutomaticBackup {
         return newestFirst.filter { !kept.contains($0) }
     }
 
-    /// Only files named exactly as this writes them are ever removed.
-    private static func prune(_ folder: URL, calendar: Calendar) {
+    /// Only files named exactly as this writes them are ever listed or removed.
+    static func copies(in folder: URL) -> [(url: URL, date: Date, encrypted: Bool)] {
         let formatter = formatter()
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        let dates = names.compactMap { name -> Date? in
-            guard name.hasPrefix(filePrefix), name.hasSuffix(fileSuffix) else { return nil }
-            let date = formatter.date(from: String(name.dropFirst(filePrefix.count).dropLast(fileSuffix.count)))
-            return date.flatMap { Self.name(for: $0) == name ? $0 : nil }
+        return names.compactMap { name in
+            guard name.hasPrefix(filePrefix) else { return nil }
+            let stem = name.dropFirst(filePrefix.count)
+            guard let date = formatter.date(from: String(stem.prefix { $0 != "." })) else { return nil }
+            for encrypted in [false, true] where Self.name(for: date, encrypted: encrypted) == name {
+                return (folder.appendingPathComponent(name), date, encrypted)
+            }
+            return nil
         }
-        for date in expired(dates, calendar: calendar) {
-            try? FileManager.default.removeItem(at: folder.appendingPathComponent(name(for: date)))
+    }
+
+    private static func prune(_ folder: URL, calendar: Calendar) {
+        let copies = copies(in: folder)
+        let aged = Set(expired(Array(Set(copies.map(\.date))), calendar: calendar))
+        for copy in copies where aged.contains(copy.date) {
+            try? FileManager.default.removeItem(at: copy.url)
         }
+    }
+
+    /// Rewrites the plain automatic copies as archives. A plain copy is removed only after its
+    /// archive has been opened again and matches it byte for byte. Returns how many were converted.
+    @discardableResult
+    static func encryptExistingCopies(in folder: URL, passphrase: String) throws -> Int {
+        let manager = FileManager.default
+        let scratch = manager.temporaryDirectory.appendingPathComponent("hisingen-encrypt-\(UUID())")
+        try manager.createDirectory(at: scratch, withIntermediateDirectories: false,
+                                    attributes: [.posixPermissions: 0o700])
+        defer { try? manager.removeItem(at: scratch) }
+        var converted = 0
+        for copy in copies(in: folder) where !copy.encrypted {
+            let archive = folder.appendingPathComponent(name(for: copy.date, encrypted: true))
+            let reopened = scratch.appendingPathComponent("\(converted).sqlite")
+            try PortableBackupArchive.seal(copy.url, to: archive, passphrase: passphrase)
+            try PortableBackupArchive.open(archive, to: reopened, passphrase: passphrase)
+            guard manager.contentsEqual(atPath: copy.url.path, andPath: reopened.path) else {
+                throw Failure.writeFailed
+            }
+            try manager.removeItem(at: copy.url)
+            converted += 1
+        }
+        return converted
     }
 
     private static func formatter() -> DateFormatter {

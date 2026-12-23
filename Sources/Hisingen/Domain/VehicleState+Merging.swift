@@ -153,6 +153,10 @@ extension VehicleState {
             var unmerged = self
             unmerged.chargeLocationPresence = ChargeLocationPresence.resolve(
                 location: location, locations: energy.locations, previous: nil)
+            unmerged.freshness.serviceLog = ServiceRefreshLog.merging(
+                incoming: self, previous: nil,
+                policy: SnapshotMergePolicy(features: features, refreshedFeatures: refreshedFeatures,
+                                            failedFeatures: unavailableFeatures, isCommandLocked: false, fetchedAt: fetchedAt))
             return unmerged
         }
         let isCommandLocked = (previous.optimisticCommandLockUntil ?? .distantPast) > Date()
@@ -286,6 +290,7 @@ extension VehicleState {
         merged.freshness.retainedDataCategories = retained.sorted { $0.title < $1.title }
         merged.freshness.retainedDataAt = retained.isEmpty ? nil : (previous.retainedDataAt ?? previous.vehicleReportedAt ?? previous.fetchedAt)
         merged.retainReadingsNewerThanIncoming(incoming: self, previous: previous)
+        merged.freshness.serviceLog = ServiceRefreshLog.merging(incoming: self, previous: previous, policy: policy)
         merged.setOptimisticLock(isCommandLocked ? previous.optimisticCommandLockUntil : nil)
         return merged
     }

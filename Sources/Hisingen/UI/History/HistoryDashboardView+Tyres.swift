@@ -88,6 +88,12 @@ extension HistoryDashboardView {
     @ViewBuilder
     private func leakNotice(_ leak: TyrePressureTrend.SlowLeak?) -> some View {
         if let leak {
+            if let days = TyrePressureTrend.projectedDays(for: leak.position, in: tyreRecords) {
+                Text(L10n.format("At this rate it would be 20%% below the other tyres in about %d days.", days))
+                    .hisType(.micro)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Text(L10n.format("Possible slow leak: %@", leak.position.displayName))
                 .hisType(.caption, weight: .semibold)
                 .foregroundStyle(HisingenTheme.semanticWarning)

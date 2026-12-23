@@ -32,6 +32,12 @@ struct HomeChargingPairing: Codable, Equatable, Sendable {
     /// reader has not set one, and recorded as an assumption on every priced session.
     var networkFeeOrePerKwh: Double
     var pairedAt: Date
+    /// What each mapped entity looked like, to recognise it after a rename. Keyed by role.
+    var entityFingerprints: [String: HomeEntityFingerprint]?
+    /// Where plans read prices; `nil` is Tibber.
+    var priceSchedule: HomePriceSchedule?
+    /// Inverter and home battery sensors, when chosen.
+    var energySources: HomeEnergySources?
     /// Optional on disk so a pairing saved before direct chargers existed still decodes, as Home
     /// Assistant. Read it through `source`.
     private var chargerSource: ChargerSource?

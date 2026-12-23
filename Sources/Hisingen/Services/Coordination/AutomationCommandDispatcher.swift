@@ -15,6 +15,8 @@ enum AutomationSendResult: Equatable, Sendable {
     case deferred(reason: String)
     /// Refused before or during the send: gate, authorization, cooldown, provider failure.
     case failed(reason: String)
+    /// The send failed, but the command may have reached the vehicle.
+    case uncertain(reason: String)
     /// The same command was already on its way to that vehicle.
     case alreadyQueued(reason: String)
     /// The same command went to that vehicle inside its cooldown.
@@ -27,7 +29,7 @@ enum AutomationSendResult: Equatable, Sendable {
     var reason: String? {
         switch self {
         case .sent: return nil
-        case .deferred(let reason), .failed(let reason), .alreadyQueued(let reason):
+        case .deferred(let reason), .failed(let reason), .uncertain(let reason), .alreadyQueued(let reason):
             return reason
         case .coolingDown(let reason, _): return reason
         }
@@ -147,6 +149,8 @@ final class AutomationCommandDispatcher {
             return .sent
         case .deferred(let reason):
             return .deferred(reason: reason)
+        case .uncertain(let reason):
+            return .uncertain(reason: reason)
         case .refused(let reason):
             // A refusal means nothing reached the car, so it must not start a cooldown that
             // would block the reader's own retry a moment later.

@@ -1,0 +1,1 @@
+- **A year in review you can share.** The period report card previews one year's distance, trips, charging and costs, names the months with no records, and leaves out car names, places and trip labels before you copy or save it.

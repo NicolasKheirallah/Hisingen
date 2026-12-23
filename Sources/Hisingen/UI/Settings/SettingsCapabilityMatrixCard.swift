@@ -62,6 +62,17 @@ struct SettingsCapabilityMatrixCard: View {
                         .controlSize(.small)
                     }
 
+                    Button {
+                        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(
+                            CompatibilityReport.text(state: state, appVersion: version ?? "development"), forType: .string)
+                        exportFeedback = (L10n.text("Compatibility report copied. It has no VIN, plate, name or position."), false)
+                    } label: {
+                        Label(L10n.text("Copy owner report"), systemImage: "doc.on.clipboard")
+                    }
+                    .controlSize(.small)
+
                     if let exportFeedback {
                         Label(exportFeedback.message, systemImage: exportFeedback.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                             .hisType(.micro, weight: .medium)

@@ -1,0 +1,1 @@
+- **See what happened to each step of a routine.** Steps show as confirmed, sent, uncertain, not sent or skipped, and you can run the ones that never reached the car.

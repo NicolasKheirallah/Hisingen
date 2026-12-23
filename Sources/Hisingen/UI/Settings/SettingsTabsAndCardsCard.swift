@@ -23,6 +23,14 @@ struct SettingsTabsAndCardsCard: View {
     @State private var newTabName = ""
     @State private var newTabSymbol = CustomTab.symbolChoices[0]
     @State private var pendingTabDeletion: TabRef?
+    @State private var pendingHide: PendingHide?
+
+    /// A layout change held back until the reader has seen what relies on the hidden readings.
+    private struct PendingHide {
+        var composition: TabComposition
+        var lost: Set<AppFeature>
+        var affected: [DataDependency]
+    }
 
     /// The last tab this pane was looking at. The selection is a stored key rather than a
     /// `@State` so reopening Settings returns to the tab the reader was arranging.
@@ -35,26 +43,69 @@ struct SettingsTabsAndCardsCard: View {
     private var composition: TabComposition { prefs.tabComposition }
 
     private func save(_ updated: TabComposition) {
+        let lost = composition.shownFeatures.subtracting(updated.shownFeatures)
+            .intersection(prefs.features.enabled)
+        let affected = DataDependency.affected(by: lost, inUse: prefs.dataDependenciesInUse)
+        guard affected.isEmpty else {
+            pendingHide = PendingHide(composition: updated, lost: lost, affected: affected)
+            return
+        }
+        apply(updated)
+    }
+
+    private func finishHide(stoppingReads: Bool) {
+        guard let pending = pendingHide else { return }
+        pendingHide = nil
+        apply(pending.composition)
+        if stoppingReads,
+           prefs.stopFetchingUnusedFeatures(pending.lost, keeping: pending.composition.shownFeatures) {
+            binder.bump()
+            binder.notify(.features)
+        }
+    }
+
+    private func apply(_ updated: TabComposition) {
         prefs.tabComposition = updated
         binder.bump()
         binder.notify(.presentation)
     }
 
+    private var simpleModeRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Picker(L10n.text("Mode"), selection: Binding(
+                get: { prefs.simpleMode },
+                set: { prefs.simpleMode = $0; binder.bump(); binder.notify(.presentation) })) {
+                Text(L10n.text("Full")).tag(false)
+                Text(L10n.text("Simple")).tag(true)
+            }
+            .pickerStyle(.segmented)
+            .fixedSize()
+            if prefs.simpleMode {
+                Text(L10n.text("Simple mode shows a short set of cards with every warning. Your own layout is kept for Full mode."))
+                    .hisType(.micro).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .settingsMatch(L10n.text("Mode"))
+    }
+
     var body: some View {
         Card {
             VStack(alignment: .leading, spacing: 12) {
-                header
-                SavedLayoutsView(binder: binder).settingsMatch(L10n.text("Saved layouts"))
-                wideCardLayoutRow
-                tabStrip
-                Divider().opacity(HisingenTheme.dividerOpacity)
+                simpleModeRow
+                if !prefs.simpleMode {
+                    header
+                    SavedLayoutsView(binder: binder).settingsMatch(L10n.text("Saved layouts"))
+                    wideCardLayoutRow
+                    tabStrip
+                    Divider().opacity(HisingenTheme.dividerOpacity)
 
-                if selectedTab == .settings {
-                    settingsTabNotice
-                } else {
-                    // `tabControls` ends with the card list. Rendering `itemRows` again here drew
-                    // every card twice.
-                    tabControls
+                    if selectedTab == .settings {
+                        settingsTabNotice
+                    } else {
+                        // `tabControls` ends with the card list. Rendering `itemRows` again here drew
+                        // every card twice.
+                        tabControls
+                    }
                 }
             }
         }
@@ -73,6 +124,18 @@ struct SettingsTabsAndCardsCard: View {
             )
         }
         .sheet(isPresented: $showNewTabSheet) { newTabSheet }
+        .confirmationDialog(
+            L10n.text("Hide this card?"),
+            isPresented: Binding(get: { pendingHide != nil }, set: { if !$0 { pendingHide = nil } }),
+            titleVisibility: .visible, presenting: pendingHide
+        ) { _ in
+            Button(L10n.text("Hide and Keep Reading")) { finishHide(stoppingReads: false) }
+            Button(L10n.text("Hide and Stop Reading"), role: .destructive) { finishHide(stoppingReads: true) }
+            Button(L10n.text("Cancel"), role: .cancel) { pendingHide = nil }
+        } message: { pending in
+            Text(L10n.format("No other card shows this data. If Hisingen stops reading it, these may lose input: %@.",
+                             pending.affected.map(\.title).joined(separator: ", ")))
+        }
         .confirmationDialog(
             L10n.text("Delete this tab?"),
             isPresented: Binding(get: { pendingTabDeletion != nil },
@@ -614,6 +677,10 @@ struct SettingsTabsAndCardsCard: View {
                     historyPageSizePicker(for: item)
                         .padding(.top, 3)
                 }
+                if !CardSection.sections(of: item).isEmpty, composition.viewType(for: item, on: selectedTab) == .full {
+                    cardSectionsMenu(for: item)
+                        .padding(.top, 3)
+                }
                 if CardViewSupport.choices(for: item, on: selectedTab).count > 1 {
                     cardViewPicker(for: item)
                         .padding(.top, 3)
@@ -736,6 +803,26 @@ struct SettingsTabsAndCardsCard: View {
         .controlSize(.small)
         .hisType(.label)
         .accessibilityLabel(L10n.format("%@ · %@", TabItemCatalog.title(item), L10n.text("Rows per page")))
+    }
+
+    /// Which parts the card shows, the same on every tab it is placed on.
+    private func cardSectionsMenu(for item: TabItemID) -> some View {
+        Menu(L10n.text("Show in card")) {
+            ForEach(CardSection.sections(of: item), id: \.self) { section in
+                Toggle(section.title, isOn: Binding(
+                    get: { prefs.showsCardSection(section) },
+                    set: { shown in
+                        prefs.setCardSection(section, shown: shown)
+                        binder.bump()
+                        binder.notify(.panelLayout)
+                    }
+                ))
+            }
+        }
+        .controlSize(.small)
+        .hisType(.label)
+        .fixedSize()
+        .accessibilityLabel(L10n.format("%@ · %@", TabItemCatalog.title(item), L10n.text("Show in card")))
     }
 
     /// The form this placement draws. Offered only where the tab can draw both forms; a card

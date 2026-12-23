@@ -27,7 +27,7 @@ struct SessionPriceSeries: Equatable, Sendable {
                        from start: Date, to end: Date) -> SessionPriceSeries? {
         let slots = clipped(contract.settle(points), from: start, to: end).map { slot in
             var priced = slot
-            priced.pricePerKwh += gridTariff.averageFeePerKwh(from: slot.start, to: slot.end)
+            priced.pricePerKwh += slot.gridPerKwh ?? gridTariff.averageFeePerKwh(from: slot.start, to: slot.end)
             return priced
         }
         return slots.isEmpty ? nil : SessionPriceSeries(

@@ -115,6 +115,9 @@ class Plan:
     updated_at: datetime | None = None
     stopping: bool = False
     running_until: datetime | None = None
+    fixed_windows: list[dict[str, str]] = field(default_factory=list)
+    """Charging times decided elsewhere. When set, prices are not consulted and nothing runs outside them."""
+    minimum_percent: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -129,6 +132,7 @@ class Plan:
             "estimated_cost": self.estimated_cost, "last_command": self.last_command,
             "stopping": self.stopping, "running_until": _iso(self.running_until),
             "commands": self.commands, "message": self.message, "updated_at": _iso(self.updated_at),
+            "fixed_windows": self.fixed_windows, "minimum_percent": self.minimum_percent,
         }
 
     @classmethod
@@ -149,6 +153,7 @@ class Plan:
             commands=list(data.get("commands", [])), message=data.get("message"),
             updated_at=_parse(data.get("updated_at")),
             stopping=bool(data.get("stopping", False)), running_until=_parse(data.get("running_until")),
+            fixed_windows=list(data.get("fixed_windows", [])), minimum_percent=data.get("minimum_percent"),
         )
 
     def attributes(self, currency: str | None, price_source: str | None) -> dict[str, Any]:
@@ -164,6 +169,7 @@ class Plan:
             "estimated_cost": None if self.estimated_cost is None else round(self.estimated_cost, 2),
             "currency": currency, "price_source": price_source, "hold": self.hold, "override": self.override,
             "warnings": self.warnings, "message": self.message, "updated_at": _iso(self.updated_at),
+            "minimum_percent": self.minimum_percent, "fixed": bool(self.fixed_windows),
         }
 
 
@@ -285,6 +291,12 @@ def step(
 
     if now >= plan.deadline + EXPIRY_GRACE:
         return finish(PHASE_EXPIRED)
+
+    # The last chosen time has passed: stop the charger and close the plan, whatever energy is left.
+    if plan.fixed_windows and not plan.override and not plan.hold and all(
+        _parse(window["end"]) <= now for window in plan.fixed_windows  # type: ignore[operator]
+    ):
+        plan.stopping = True
 
     if plan.stopping or remaining <= ENERGY_DONE_KWH:
         plan.windows = []
@@ -418,6 +430,17 @@ def _record(plan: Plan, kind: str, now: datetime) -> None:
 
 def _windows(plan: Plan, slots: list[planner.PriceSlot], now: datetime, remaining: float, rate: float,
              warnings: list[str]) -> planner.WindowPlan:
+    if plan.fixed_windows:
+        ahead = [window for window in plan.fixed_windows if _parse(window["end"]) > now]  # type: ignore[operator]
+        plan.windows = [{**window, "avg_price": None} for window in ahead]
+        finish = max((_parse(window["end"]) for window in ahead), default=None)  # type: ignore[type-var]
+        plan.expected_finish = finish
+        plan.estimated_cost = None
+        hours = sum(
+            (_parse(window["end"]) - max(now, _parse(window["start"]))).total_seconds()  # type: ignore[operator,type-var]
+            for window in ahead
+        ) / 3600
+        return planner.WindowPlan((), True, hours, hours, 0.0, 0.0, finish, False)
     if not slots:
         # No prices at all: charge as soon as possible so the deadline is still met.
         warnings.append("prices_missing")

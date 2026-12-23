@@ -1,0 +1,1 @@
+- **Warranty limits have deadlines.** Record time and distance limits by component. The earlier projected limit is shown, and your own notes are kept apart from terms you checked against the contract.

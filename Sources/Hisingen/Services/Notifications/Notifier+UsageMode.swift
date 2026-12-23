@@ -35,7 +35,8 @@ extension Notifier {
                             body: L10n.text("Convenience mode keeps systems on and can drain the 12 V battery."),
                             subtitle: self.displayName(for: current), vin: vin,
                             urgency: .attention,
-                            category: Self.vehicleAlertCategoryID)
+                            category: Self.vehicleAlertCategoryID,
+                            incident: ["convenience"])
         }
     }
 }

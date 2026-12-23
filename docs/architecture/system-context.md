@@ -58,6 +58,8 @@ C4Context
 | Elpriset just nu.se | `www.elprisetjustnu.se` | Swedish spot prices for the Charging Planner | Yes: only when Swedish spot prices are used |
 | Electricity Maps | `api.electricitymap.org` | Current carbon intensity for the grid zone | Yes: only when a token is saved |
 | ENTSO-E Transparency Platform | `web-api.tp.entsoe.eu` | Day-ahead prices for European zones | Yes: only when a token is saved |
+| Octopus Energy | `api.octopus.energy` | Public Agile half-hour unit rates for the planner | Yes: only when an Agile region is turned on |
+| evcc | The local address the reader enters | Read-only status of one charging point | Yes: only when an address is saved |
 | ntfy | `ntfy.sh`, or the server the reader enters | Phone alerts | Yes: only when chosen as the alert destination |
 | GitHub Pages + Releases | `nicolaskheirallah.github.io/Hisingen/updates/appcast.xml` and GitHub release assets | Signed Sparkle feed and release notes (Pages) and the update archive (release asset) | Yes: on by default; stops when "Update Checks" is turned off |
 | GitHub Pages | `nicolaskheirallah.github.io/Hisingen/oauth-callback.html` | Static bridge page: Volvo requires an `http(s)` redirect URI, so this page forwards the OAuth callback query string to Hisingen's `hisingen://` URL scheme. The page stores nothing; see [api/authentication.md](../api/authentication.md#why-an-https-callback-bridge-is-required). | No: required for Volvo sign-in |

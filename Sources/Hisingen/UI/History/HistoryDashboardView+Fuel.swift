@@ -91,7 +91,9 @@ extension HistoryDashboardView {
                 } else if points.count >= 2 {
                     ChartSwitcher(.fuelEconomy) {
                         HistoryScrubChart(items: points, date: { $0.date },
-                                          callout: { "\(Format.dateFormatter.string(from: $0.date)) · \(Format.fuelEconomy(lPer100Km: $0.litersPer100Km, unit: fuelUnit))" }) {
+                                          callout: { "\(Format.dateFormatter.string(from: $0.date)) · \(Format.fuelEconomy(lPer100Km: $0.litersPer100Km, unit: fuelUnit))" },
+                                          value: { fuelUnit.plotValue(lPer100Km: $0.litersPer100Km) },
+                                          source: L10n.text("Calculated from your fill-ups"), spacing: .events) {
                             ForEach(points) { point in
                                 LineMark(
                                     x: .value(L10n.text("Date"), point.date),

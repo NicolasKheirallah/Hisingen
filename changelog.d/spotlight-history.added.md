@@ -1,0 +1,1 @@
+- **Trips and charges can be found in Spotlight.** Turn it on under Privacy to search their dates and figures, without places or notes; private trips stay out unless you include them, and deleted records leave the index.

@@ -49,7 +49,8 @@ extension HomeChargingModel {
 
     /// The plan Home Assistant would run, without starting it.
     func previewPlan(_ request: HomeChargingPlanRequest) async throws -> HomeChargingPlanStatus? {
-        try await planCall("preview_plan", request.actionData)
+        try await requirePriceScheduleSupport(for: request)
+        return try await planCall("preview_plan", request.actionData)
     }
 
     func submitPlan(_ request: HomeChargingPlanRequest, vin: String) async throws {
@@ -58,6 +59,8 @@ extension HomeChargingModel {
             throw HomeChargingPlanError.notPaired
         }
         let revision = pairingRevision
+        try await requirePriceScheduleSupport(for: request)
+        guard revision == pairingRevision else { throw CancellationError() }
         let status = try await planCall("submit_plan", request.actionData)
         let now = dependencies.now()
         let record = HomeChargingPlanRecord(planID: request.planID, vin: vin, chargerID: request.chargerID,

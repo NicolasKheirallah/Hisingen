@@ -67,7 +67,7 @@ struct HistoryDashboardView: View {
     @State var dataToken = 0
     /// The reading the last period load started from, and when it started.
     @State var lastDataLoad: (reading: Date, startedAt: Date)?
-    @State private var reportMemory = PeriodReportMemory()
+    @State var reportMemory = PeriodReportMemory()
 
     @State var didInitialLoad = false
 
@@ -132,8 +132,14 @@ struct HistoryDashboardView: View {
     @State var tripEntry: TripEntrySheet.Request?
     @State var showMileageLog = false
     @State var tripDetails: [String: TripDetails] = [:]
-    @State var pendingJourneys: JourneyLogImport?
+    @State var journeySheet: JourneySheet?
+    @State var correctingTrip: TripHistoryEntry?
+    @State var placesRequest: PlacesSheet.Request?
     @State var journeyImportMessage: String?
+    @State var costImport: CostImportSheet.Mode?
+    @State var showChargingStatement = false
+    @State var showTariffReplay = false
+    @State var showChargingBudget = false
     @State var failedTripEdit: (vin: String, id: String, purpose: TripPurpose?)?
     @State var exportError: String?
 
@@ -604,6 +610,12 @@ struct HistoryDashboardView: View {
             exportMenu
             Divider()
             tripEntryMenuItems
+            Divider()
+            Button(L10n.text("Import Charging Receipts…")) { costImport = .receipts }
+            Button(L10n.text("Reconcile a Bill…")) { costImport = .bill }
+            Button(L10n.text("Employer Charging Statement…")) { showChargingStatement = true }
+            Button(L10n.text("Compare Two Contracts…")) { showTariffReplay = true }
+            Button(L10n.text("Charging Budget…")) { showChargingBudget = true }
         } label: {
             HeaderIcon(symbol: "ellipsis.circle")
         }
@@ -667,16 +679,22 @@ struct HistoryDashboardView: View {
         .sheet(isPresented: $showChargingSessionSheet) { chargingSessionEntrySheet }
         .sheet(item: $tripEntry) { tripEntrySheet($0) }
         .sheet(isPresented: $showMileageLog) { mileageLogSheet }
-        .confirmationDialog(
-            L10n.text("Import these trips?"),
-            isPresented: Binding(get: { pendingJourneys != nil }, set: { if !$0 { pendingJourneys = nil } }),
-            presenting: pendingJourneys
-        ) { _ in
-            Button(L10n.text("Import")) { importPendingJourneys() }
-            Button(L10n.text("Cancel"), role: .cancel) { pendingJourneys = nil }
-        } message: { log in
-            Text(journeyImportSummary(log))
+        .sheet(item: $costImport) { mode in
+            CostImportSheet(mode: mode, history: history, preferences: preferences,
+                            vin: state.identity.vin, onChange: bumpRefresh)
         }
+        .sheet(isPresented: $showChargingBudget) {
+            ChargingBudgetSheet(history: history, preferences: preferences)
+        }
+        .sheet(isPresented: $showTariffReplay) {
+            TariffReplaySheet(history: history, preferences: preferences)
+        }
+        .sheet(isPresented: $showChargingStatement) {
+            ChargingStatementSheet(history: history, preferences: preferences, vin: state.identity.vin)
+        }
+        .sheet(item: $journeySheet) { journeySheetView($0) }
+        .sheet(item: $correctingTrip) { tripCorrectionSheet($0) }
+        .sheet(item: $placesRequest) { PlacesSheet(request: $0, history: history, onChange: bumpRefresh) }
         .alert(L10n.text("Journey Log"), isPresented: Binding(
             get: { journeyImportMessage != nil },
             set: { if !$0 { journeyImportMessage = nil } }
@@ -694,6 +712,7 @@ struct HistoryDashboardView: View {
             Text(exportError ?? "")
         }
         .overlay(alignment: .bottom) { exportNoticeView }
+        .overlay(alignment: .bottom) { RemovalUndoBar(history: history, onRestore: bumpRefresh) }
         .hisAnimation(Motion.stateChange, value: exportNotice)
         .confirmationDialog(
             L10n.text("Delete this fill-up?"),

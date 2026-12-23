@@ -69,11 +69,11 @@ def slots_from_points(points: list[tuple[datetime, float]]) -> list[PriceSlot]:
 
 
 def fill_missing(slots: list[PriceSlot], until: datetime) -> list[PriceSlot]:
-    """Extend past the last published price with slots at the average known price.
+    """Fill intervals without a price, inside the data and past its end, at the average known price.
 
     Tomorrow's prices appear in the afternoon. Until then a deadline tomorrow morning reaches past
-    the data, and refusing to plan would be wrong; the extension is marked as an estimate and is
-    replaced the next minute the real prices exist.
+    the data, and refusing to plan would be wrong. A price source can also leave out an interval in
+    the middle. Both are marked as estimates and replaced once the real prices exist.
     """
     if not slots:
         return []
@@ -81,11 +81,22 @@ def fill_missing(slots: list[PriceSlot], until: datetime) -> list[PriceSlot]:
     average = sum(slot.price * slot.seconds for slot in ordered) / max(
         sum(slot.seconds for slot in ordered), _EPSILON
     )
-    filled = list(ordered)
-    cursor = ordered[-1].end
+    filled: list[PriceSlot] = []
+
+    def estimate(cursor: datetime, end: datetime) -> datetime:
+        while (end - cursor).total_seconds() >= 1:
+            stop = min(cursor + DEFAULT_SLOT, end)
+            filled.append(PriceSlot(cursor, stop, average, estimated=True))
+            cursor = stop
+        return cursor
+
+    cursor = ordered[0].start
+    for slot in ordered:
+        estimate(cursor, slot.start)
+        filled.append(slot)
+        cursor = max(cursor, slot.end)
     while cursor < until:
-        filled.append(PriceSlot(cursor, cursor + DEFAULT_SLOT, average, estimated=True))
-        cursor += DEFAULT_SLOT
+        cursor = estimate(cursor, cursor + DEFAULT_SLOT)
     return filled
 
 

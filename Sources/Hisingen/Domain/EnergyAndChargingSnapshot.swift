@@ -31,6 +31,20 @@ struct TripComputerSnapshot: Codable, Equatable, Sendable {
     var unknownWireFields: [VehicleRawWireField]? = nil
 }
 
+/// Each field is reported on its own; nil means the car did not say. A battery preset here is a
+/// timer setting and says nothing about conditioning the battery on demand.
+struct ClimateTimerSettings: Codable, Equatable, Sendable {
+    enum BatteryPreset: String, Codable, Sendable { case off, whenPluggedIn }
+
+    var temperatureCelsius: Double? = nil
+    var driverSeat: Int? = nil
+    var passengerSeat: Int? = nil
+    var rearLeftSeat: Int? = nil
+    var rearRightSeat: Int? = nil
+    var steeringWheel: Int? = nil
+    var battery: BatteryPreset? = nil
+}
+
 struct EnergyAndChargingSnapshot: Codable, Equatable, Sendable {
     var batteryPercentage: Double?
     var rangeKm: Int?
@@ -78,6 +92,8 @@ struct EnergyAndChargingSnapshot: Codable, Equatable, Sendable {
     var pendingClimateTimerDeletionCount: Int? = nil
     /// True when timer comfort settings are queued but not yet applied.
     var pendingTimerSettings: Bool? = nil
+    /// The comfort presets the climate timers apply, as the Developer Portal reports them.
+    var climateTimerSettings: ClimateTimerSettings? = nil
     /// Payload fields the PCCS charge-target read (GetTargetSoc) returned beyond the decoded
     /// field 1, kept raw for diagnostics. `nil` when none were sent; older snapshots decode
     /// as nil.

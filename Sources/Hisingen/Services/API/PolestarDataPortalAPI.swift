@@ -41,6 +41,11 @@ actor PolestarDataPortalAPI {
 
     nonisolated static var dailyCallCount: Int { dailyCallCount(on: Date()) }
 
+    /// Today's calls split by car and cause, on the same UTC day as the counter.
+    nonisolated static func dailyUsage(on date: Date = Date()) -> DataPortalUsage {
+        DataPortalUsageStore.load(day: quotaDateString(for: date))
+    }
+
     private nonisolated static func dailyCallCount(on now: Date) -> Int {
         let (count, date) = readQuotaState()
         return isSameCalendarDay(date, now) ? min(max(0, count), dailyCallLimit) : 0
@@ -85,7 +90,7 @@ actor PolestarDataPortalAPI {
         return (count, dateStr)
     }
 
-    private func reserveApiCall() throws {
+    private func reserveApiCall(vin: String? = nil) throws {
         let todayStr = Self.quotaDateString(for: now())
         try Self.quotaLock.withLock {
             let (currentCount, lastDate) = Self.readQuotaState()
@@ -96,6 +101,7 @@ actor PolestarDataPortalAPI {
                 store.set(nextCount, todayStr)
                 return
             }
+            DataPortalUsageStore.record(vin: vin, cause: DataPortalCause.current, day: todayStr)
             UserDefaults.standard.set(nextCount, forKey: "polestar_dataportal_daily_calls")
             UserDefaults.standard.set(todayStr, forKey: "polestar_dataportal_daily_date")
         }
@@ -418,7 +424,7 @@ actor PolestarDataPortalAPI {
         for attempt in 0...1 {
             let request = try makeRequest(token: attempt == 0 ? token : (try await refreshFor401(replacing: token)))
             try checkEpoch(epoch)
-            try reserveApiCall()
+            try reserveApiCall(vin: expectedVIN)
             // `expectedVIN` names the vehicle this read is for; it is the same fact the
             // diagnostic partition needs, so the scope is derived from it rather than taken
             // as a second parameter that could disagree.

@@ -11,7 +11,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .all: return L10n.text("All")
-        case .accounts: return L10n.text("Accounts")
+        case .accounts: return L10n.text("Connections")
         case .appearance: return L10n.text("Appearance")
         case .tabsAndCards: return L10n.text("Tabs & Cards")
         case .general: return L10n.text("General")
@@ -48,9 +48,9 @@ enum SettingsSection: String, CaseIterable, Identifiable {
 }
 
 enum SettingsDestination: String, CaseIterable, Identifiable {
-    case account, remoteAuthorization, garage, vehicleReferences
+    case account, homeCharging, electricitySupplier, houseMeter, remoteAuthorization, garage, vehicleReferences
     case appearance, vehicleAppearance, menuBar, panel, general
-    case electricity, gridTariff, plannerSettings, homeCharging, electricitySupplier, houseMeter
+    case electricity, gridTariff, plannerSettings
     case tabLayout, nowControls, chargingLayout
     case vehicleData, remoteFeatures, vehicleCapabilities, automation
     case notifications, plannerAlerts
@@ -61,10 +61,10 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
 
     var section: SettingsSection {
         switch self {
-        case .account, .remoteAuthorization, .garage, .vehicleReferences: .accounts
+        case .account, .homeCharging, .electricitySupplier, .houseMeter, .remoteAuthorization, .garage, .vehicleReferences: .accounts
         case .appearance, .vehicleAppearance, .menuBar, .panel: .appearance
         case .general: .general
-        case .electricity, .plannerSettings, .homeCharging, .electricitySupplier, .gridTariff, .houseMeter: .electricity
+        case .electricity, .plannerSettings, .gridTariff: .electricity
         case .tabLayout, .nowControls, .chargingLayout: .tabsAndCards
         case .vehicleData, .remoteFeatures, .vehicleCapabilities, .automation: .features
         case .notifications, .plannerAlerts: .notifications

@@ -12,6 +12,7 @@ import logging
 import re
 from datetime import datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import voluptuous as vol
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_HOMEASSISTANT_STOP
@@ -22,7 +23,7 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from . import engine, planner, solar
+from . import engine, planner, schedules, solar
 from .const import (
     DOMAIN,
     PHASE_CANCELLED,
@@ -37,8 +38,9 @@ from .sessions import SessionRecorder, session_average_power_kw
 
 _LOGGER = logging.getLogger(__name__)
 
-VERSION = "1.1.0"
+VERSION = "1.3.0"
 PRICE_SOURCE = "tibber.get_prices"
+BANDS_SOURCE = "fixed time bands"
 TICK = timedelta(seconds=60)
 PRICE_REFRESH = timedelta(minutes=15)
 # A service call that never answers must not hold a charger's lock, and with it every evaluation
@@ -69,6 +71,8 @@ PLAN_SCHEMA = vol.Schema(
         vol.Optional("vehicle", default={}): dict,
         vol.Optional("price", default={}): dict,
         vol.Optional("rate_hint_kw", default=7.4): vol.Coerce(float),
+        vol.Optional("windows"): [vol.Schema({vol.Required("start"): cv.string, vol.Required("end"): cv.string})],
+        vol.Optional("minimum_percent"): vol.Coerce(int),
     }
 )
 REGISTER_SCHEMA = vol.Schema(
@@ -352,6 +356,66 @@ class Runtime:
                 points.append((dt_util.as_utc(start), price))
         return planner.slots_from_points(points)
 
+    def _schedule_slots(self, spec: dict[str, Any], deadline: datetime, now: datetime) -> list[planner.PriceSlot]:
+        """Prices from a sensor or time bands. Raises ``schedules.ScheduleProblem``."""
+        currency = self.hass.config.currency
+        if spec["source"] == schedules.SOURCE_SENSOR:
+            entity_id = spec.get("entity_id")
+            state = self.hass.states.get(entity_id) if entity_id else None
+            if state is None or state.state in ("unavailable", "unknown"):
+                raise schedules.ScheduleProblem(f"Home Assistant has no prices from {entity_id or 'a price sensor'}.")
+            return schedules.sensor_slots(dict(state.attributes), currency)
+        named = str(spec.get("currency") or "").upper()
+        if named and currency and named != currency.upper():
+            raise schedules.ScheduleProblem(
+                f"The time bands are priced in {named} but Home Assistant is set to {currency}."
+            )
+        zone = ZoneInfo(getattr(self.hass.config, "time_zone", None) or "UTC")
+        return schedules.band_slots(
+            schedules.parse_bands(spec.get("bands")), zone, now - timedelta(minutes=30), deadline + timedelta(hours=1)
+        )
+
+    async def _prices_for(
+        self, charger_id: str, spec: dict[str, Any] | None, home: str | None, deadline: datetime, now: datetime
+    ) -> list[planner.PriceSlot]:
+        if spec is None:
+            return await self._slots(charger_id, home, deadline, now)
+        try:
+            return self._schedule_slots(spec, deadline, now)
+        except schedules.ScheduleProblem as problem:
+            # A plan already running says prices are missing and still meets its deadline.
+            _LOGGER.warning("Price schedule for %s cannot be read: %s", charger_id, problem)
+            return []
+
+    @staticmethod
+    def _spec(price: dict[str, Any] | None) -> dict[str, Any] | None:
+        """The stored form of a plan's price source; ``None`` is Tibber."""
+        price = price or {}
+        source = price.get("source") or schedules.SOURCE_TIBBER
+        if source == schedules.SOURCE_TIBBER:
+            return None
+        if source not in schedules.SOURCES:
+            raise ServiceValidationError(f"Unknown price source '{source}'.")
+        return {key: price[key] for key in ("source", "entity_id", "bands", "currency") if price.get(key) is not None}
+
+    def _check_spec(self, spec: dict[str, Any] | None, deadline: datetime, now: datetime) -> None:
+        """Refuse a price source up front, while someone is there to fix it."""
+        if spec is None:
+            return
+        try:
+            self._schedule_slots(spec, deadline, now)
+        except schedules.ScheduleProblem as problem:
+            raise ServiceValidationError(str(problem)) from problem
+
+    @staticmethod
+    def _source_name(spec: dict[str, Any] | None) -> str:
+        if spec is None:
+            return PRICE_SOURCE
+        return spec.get("entity_id") or PRICE_SOURCE if spec["source"] == schedules.SOURCE_SENSOR else BANDS_SOURCE
+
+    def _source_for(self, charger_id: str) -> str:
+        return self._source_name(self.chargers.get(charger_id, {}).get("price"))
+
     # -- evaluation ----------------------------------------------------------------------------
 
     async def _evaluate(self, charger_id: str) -> None:
@@ -366,7 +430,10 @@ class Runtime:
 
             plan = self.plans.get(charger_id)
             if plan is not None and plan.phase not in TERMINAL_PHASES:
-                slots = await self._slots(charger_id, self.chargers[charger_id].get("tibber_home"), plan.deadline, now)
+                entry = self.chargers[charger_id]
+                slots = await self._prices_for(
+                    charger_id, entry.get("price"), entry.get("tibber_home"), plan.deadline, now
+                )
                 result = engine.step(plan, snapshot, battery, slots, now, self._history_rates(charger_id))
                 if result.command:
                     await self._send(charger_id, result.command)
@@ -389,7 +456,7 @@ class Runtime:
         else:
             action = solar.step(setup, state, self._solar_reading(charger_id, setup, now), now)
         if action is not None:
-            solar.attempted(state, now)
+            solar.attempted(state, now, action)
             if await self._apply_solar(charger_id, setup, action):
                 solar.applied(state, action)
         self._publish_solar(charger_id)
@@ -430,13 +497,27 @@ class Runtime:
 
     def _publish_solar(self, charger_id: str) -> None:
         entry = self.solar.get(charger_id)
+        now = dt_util.utcnow()
         if entry is None:
-            status, attributes = solar.STATUS_OFF, {}
+            status, attributes = solar.STATUS_OFF, {"updated_at": now.isoformat()}
         else:
-            _, state = entry
+            setup, state = entry
             status = state.status
+            stamps = [
+                _stamp(self.hass.states.get(entity_id))
+                for entity_id in (setup.grid_power, setup.grid_export) if entity_id
+            ]
             attributes = {
                 "surplus_w": None if state.surplus_w is None else round(state.surplus_w), "limit_a": state.limit_a,
+                "controller": "plan" if status == solar.STATUS_PLAN else "solar",
+                "limiter": setup.limiter, "limiter_target": setup.limiter_target,
+                "maximum_current": setup.maximum_current,
+                "requested_a": state.requested_a,
+                "requested_at": state.requested_at.isoformat() if state.requested_at else None,
+                "meter_entity": setup.grid_power,
+                # The older of the two meter readings, so a stuck export sensor shows.
+                "meter_reported_at": None if not stamps or None in stamps else min(stamps).isoformat(),
+                "updated_at": now.isoformat(),
             }
         attributes["charger_id"] = charger_id
         attributes["friendly_name"] = f"Hisingen solar charging {charger_id}"
@@ -475,12 +556,25 @@ class Runtime:
             if charger_id in self.solar:
                 setup, state = self.solar[charger_id]
                 action = solar.release(setup, state)
+                if action is not None:
+                    solar.attempted(state, dt_util.utcnow(), action)
                 if action is not None and not await self._apply_solar(charger_id, setup, action):
                     raise ServiceValidationError("The charger did not accept its normal limit, so solar charging stays on. Try again.")
                 del self.solar[charger_id]
             self._publish_solar(charger_id)
         await self._save_now()
         return self._solar_response(charger_id)
+
+    async def _svc_rehearse(self, call: ServiceCall) -> dict[str, Any]:
+        """A dry run. It reads the stored setup and state and sends nothing."""
+        charger_id = call.data["charger_id"]
+        entry = self.solar.get(charger_id)
+        if entry is None:
+            return {"scenarios": []}
+        setup, state = entry
+        plan = self.plans.get(charger_id)
+        active = plan is not None and plan.phase not in TERMINAL_PHASES
+        return {"scenarios": solar.rehearse(setup, state, dt_util.utcnow(), active)}
 
     def _solar_response(self, charger_id: str) -> dict[str, Any]:
         entry = self.solar.get(charger_id)
@@ -508,7 +602,7 @@ class Runtime:
         if plan is None:
             state, attributes = PHASE_IDLE, {"charger_id": charger_id, "updated_at": dt_util.utcnow().isoformat()}
         else:
-            state, attributes = plan.phase, plan.attributes(currency, PRICE_SOURCE)
+            state, attributes = plan.phase, plan.attributes(currency, self._source_for(charger_id))
         attributes["friendly_name"] = f"Hisingen charging plan {charger_id}"
         self.hass.states.async_set(plan_entity_id(charger_id), state, attributes)
 
@@ -516,7 +610,7 @@ class Runtime:
         plan = self.plans.get(charger_id)
         if plan is None:
             return {"state": PHASE_IDLE, "attributes": {"charger_id": charger_id}}
-        return {"state": plan.phase, "attributes": plan.attributes(self.hass.config.currency, PRICE_SOURCE)}
+        return {"state": plan.phase, "attributes": plan.attributes(self.hass.config.currency, self._source_for(charger_id))}
 
     # -- services ------------------------------------------------------------------------------
 
@@ -534,10 +628,15 @@ class Runtime:
         register("get_status", self._svc_status, CHARGER_ID)
         register("start_solar_charging", self._svc_start_solar, SOLAR_SCHEMA)
         register("stop_solar_charging", self._svc_stop_solar, CHARGER_ID)
+        register("rehearse_solar_failure", self._svc_rehearse, CHARGER_ID)
         register("get_sessions", self._svc_sessions, SESSIONS_SCHEMA)
 
     def _upsert_charger(self, charger_id: str, entities: dict[str, str], tibber_home: str | None) -> None:
-        self.chargers[charger_id] = {"entities": dict(entities), "tibber_home": tibber_home}
+        entry = {"entities": dict(entities), "tibber_home": tibber_home}
+        # Registering from the Mac names no price source, so a plan's choice stays.
+        if (previous := self.chargers.get(charger_id, {}).get("price")) is not None:
+            entry["price"] = previous
+        self.chargers[charger_id] = entry
         self.recorders.setdefault(charger_id, SessionRecorder(charger_id))
         self._listen(charger_id)
 
@@ -558,7 +657,19 @@ class Runtime:
         if deadline - now > timedelta(days=14):
             raise ServiceValidationError("The deadline cannot be more than 14 days in the future.")
         vehicle = data.get("vehicle", {})
+        fixed: list[dict[str, str]] = []
+        previous_end = None
+        for window in data.get("windows", []):
+            start, end = dt_util.parse_datetime(window["start"]), dt_util.parse_datetime(window["end"])
+            if start is None or end is None or start.tzinfo is None or end.tzinfo is None or end <= start:
+                raise ServiceValidationError("A charging time is not a valid period.")
+            start, end = dt_util.as_utc(start), dt_util.as_utc(end)
+            if (previous_end is not None and start < previous_end) or end > deadline:
+                raise ServiceValidationError("Charging times must be in order and end by the deadline.")
+            previous_end = end
+            fixed.append({"start": start.isoformat(), "end": end.isoformat()})
         return engine.Plan(
+            fixed_windows=fixed, minimum_percent=data.get("minimum_percent"),
             plan_id=data["plan_id"], charger_id=data["charger_id"], target_type=data["target"]["type"],
             target_value=float(data["target"]["value"]), deadline=deadline, time_zone=data["time_zone"],
             usable_capacity_kwh=float(vehicle.get("usable_capacity_kwh", 0) or 0),
@@ -584,7 +695,12 @@ class Runtime:
             plan = self._build_plan(data, now)
             snapshot, battery, _ = self._read(data["charger"])
             self._validate_target(plan, data["charger"], battery, now)
+            spec = self._spec(data.get("price"))
+            self._check_spec(spec, plan.deadline, now)
             self._upsert_charger(charger_id, data["charger"], (data.get("price") or {}).get("tibber_home"))
+            self.chargers[charger_id].pop("price", None)
+            if spec is not None:
+                self.chargers[charger_id]["price"] = spec
             # Progress counts from now: the counter's current value is the baseline.
             plan.last_energy = snapshot.energy_kwh
             self.plans[charger_id] = plan
@@ -599,9 +715,16 @@ class Runtime:
             snapshot, battery, _ = self._read(data["charger"])
             self._validate_target(plan, data["charger"], battery, now)
             plan.last_energy = snapshot.energy_kwh
-            slots = await self._slots(charger_id, (data.get("price") or {}).get("tibber_home"), plan.deadline, now)
+            spec = self._spec(data.get("price"))
+            self._check_spec(spec, plan.deadline, now)
+            slots = await self._prices_for(
+                charger_id, spec, (data.get("price") or {}).get("tibber_home"), plan.deadline, now
+            )
             engine.step(plan, snapshot, battery, slots, now, self._history_rates(charger_id))
-        return {"state": plan.phase, "attributes": plan.attributes(self.hass.config.currency, PRICE_SOURCE)}
+        return {
+            "state": plan.phase,
+            "attributes": plan.attributes(self.hass.config.currency, self._source_name(spec)),
+        }
 
     async def _svc_cancel(self, call: ServiceCall) -> dict[str, Any]:
         charger_id = call.data["charger_id"]

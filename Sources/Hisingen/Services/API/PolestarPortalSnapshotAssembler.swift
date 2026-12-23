@@ -217,9 +217,6 @@ enum PolestarPortalSnapshotAssembler {
             energy.diagnostics?.batteryPreconditioningStartedAt = preconditioning.startedAt?.date
             energy.diagnostics?.batteryPreconditioningUnavailableReason = preconditioning.unavailableReason
             energy.diagnostics?.batteryPreconditioningEndsAt = preconditioning.endingAt?.date
-        } else if let bpSetting = bundle.parkingClimateTimer?.timerSettings?.batteryPreconditioning,
-                  bpSetting != "BP_UNDEFINED" && bpSetting != "BP_OFF" {
-            energy.diagnostics?.batteryPreconditioningStatus = bpSetting
         }
 
         var extSnapshot = bundle.exterior?.toExteriorSnapshot()
@@ -281,6 +278,24 @@ enum PolestarPortalSnapshotAssembler {
             case "I_LEVEL3", "HEATING_INTENSITY_HIGH", "LEVEL_3", "HIGH": return 3
             default: return nil
             }
+        }
+
+        if let timerSettings {
+            let battery: ClimateTimerSettings.BatteryPreset? = switch timerSettings.batteryPreconditioning?.uppercased() {
+            case "BP_OFF": .off
+            case "BP_WHEN_PLUGGED": .whenPluggedIn
+            default: nil
+            }
+            let seats = timerSettings.seatHeatingIntensity
+            energy.climateTimerSettings = ClimateTimerSettings(
+                temperatureCelsius: timerSettings.isCompartmentTemperatureRequested == false ? nil
+                    : portalValue(timerSettings.requestedCompartmentTemperatureCelsius, range: -40...60),
+                driverSeat: timerSeatLevel(seats?.frontRowLeftSeat),
+                passengerSeat: timerSeatLevel(seats?.frontRowRightSeat),
+                rearLeftSeat: timerSeatLevel(seats?.rearRowLeftSeat),
+                rearRightSeat: timerSeatLevel(seats?.rearRowRightSeat),
+                steeringWheel: timerSeatLevel(timerSettings.steeringWheelHeatingIntensity),
+                battery: battery)
         }
 
         let climateStatus: VehicleClimateStatus? = {

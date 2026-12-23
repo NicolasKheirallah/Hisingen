@@ -14,6 +14,7 @@ extension VolvoAPI {
 
         let details: VolvoVehicleDetailsDTO
         var vehicleNotServed = false
+        var marketRefused = false
         do {
             details = try await vehicleDetails(vin: vin)
         } catch {
@@ -22,6 +23,7 @@ extension VolvoAPI {
             // assuming an electric car.
             if Self.isRequestLevelFailure(error) { throw error }
             if case .client(let status) = error as? VolvoError { vehicleNotServed = status == 404 || status == 410 }
+            if case .regionRestricted = error as? VolvoError { marketRefused = true }
             details = VolvoVehicleDetailsDTO(
                 vin: vin, modelYear: nil, descriptions: nil,
                 fuelType: nil, externalColour: nil, gearbox: nil, batteryCapacityKWH: nil, numberOfDoors: nil,
@@ -151,11 +153,15 @@ extension VolvoAPI {
         let hasPremiumSubscription = await subscriptionTask
         let energyCaps = await energyCapsTask
         _ = await (carImageTask, interiorImageTask)
-        // Volvo lists cars it does not serve: outside its API markets the vehicle itself and every
-        // resource under it answer 404. An empty snapshot would look like a car with no data.
+        // Volvo lists cars it does not serve: the vehicle itself and every resource under it answer
+        // 404. An empty snapshot would look like a car with no data. A 404 does not say why, so
+        // only an answer that names the market is reported as a market limit.
         let answers: [Any?] = [fuel, energy, doors, windows, tyres, diagnostics, engineDiagnostics, odometer,
                                statistics, location, brakes, warnings, engineStatus, commandAccessibility, commands]
-        if vehicleNotServed, answers.allSatisfy({ $0 == nil }) { throw VolvoError.marketNotSupported }
+        if answers.allSatisfy({ $0 == nil }) {
+            if marketRefused { throw VolvoError.marketNotSupported }
+            if vehicleNotServed { throw VolvoError.vehicleNotServed }
+        }
         // The provider names why a wrapped field has no value. Collect those answers once per
         // sweep; the capability inspector shows them, and a domain whose every reading failed
         // is marked unavailable with the provider's own reason rather than a generic one.
@@ -554,6 +560,8 @@ extension VolvoAPI {
             tier: scopeRecord.tier,
             recordedAt: scopeRecord.recordedAt,
             degradedReadings: degradedReadings + supplemental.degraded)
+        state.providerReport?.serviceFailures = serviceFailures(
+            vin: vin, locationNotGranted: needsLocation && locationScopeGranted == false)
         return state
     }
 

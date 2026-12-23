@@ -169,7 +169,7 @@ for (const marker of [
 const infoCapabilities = read("Sources/Hisingen/UI/Info/InfoTabView+Capabilities.swift");
 for (const [marker, note] of [
   ["L10n.format(\"Unwired Backend Fields (%d)\"", "capability raw list still labelled undecoded"],
-  ["caps.plugAndChargeIdentifier == nil", "plug and charge row ignores the missing identifier"],
+  ["caps.hasPlugAndChargeCertificate ?", "plug and charge row ignores a missing certificate"],
   ["L10n.text(\"Backend Control Settings\")", "per-location limits not shown in the capability inspector"]
 ]) {
   require_(infoCapabilities.includes(marker), `capability UI marker missing (${note})`);

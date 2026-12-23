@@ -9,8 +9,8 @@ import Foundation
 /// history loads (row caps, capacity policy, export scoping) touches one file.
 @MainActor
 final class HistoryWorkspace {
-    private let database: VehicleDatabase
-    private let preferences: PreferencesStore
+    let database: VehicleDatabase
+    let preferences: PreferencesStore
 
     init(database: VehicleDatabase, preferences: PreferencesStore) {
         self.database = database
@@ -57,7 +57,13 @@ final class HistoryWorkspace {
     func dashboard(matching query: DashboardQuery, loadLifetime: Bool,
                    keeping existing: VehicleHistoryLedger.LifetimeSnapshot) async -> HistoryDashboardLoadResult {
         let database = database
+        let pricing = pricesNewSessionsUnderContracts
+            ? (policy: query.ratePolicy, currency: preferences.currencySymbol) : nil
         return await detached {
+            if let pricing {
+                Self.priceNewSessions(database: database, vin: query.vin,
+                                      policy: pricing.policy, currency: pricing.currency)
+            }
             let dashboard = database.history.dashboard(
                 vin: query.vin, range: query.range, rowCap: query.rowCap,
                 tripLimit: query.tripCap, chargingCapacity: query.capacityKwh
@@ -184,12 +190,17 @@ final class HistoryWorkspace {
     }
 
     func deleteFuelEntry(id: Int64) {
-        database.history.deleteFuelEntry(id: id)
+        removing(.fuel, [SQLiteDatabase.RowSelection(table: "fuel_entries", condition: "id = CAST(? AS INTEGER)", values: [String(id)])]) {
+            database.history.deleteFuelEntry(id: id)
+        }
     }
 
     @discardableResult
     func setTripPurpose(_ purpose: TripPurpose?, tripID: String, vin: String) -> Bool {
-        database.history.setTripPurpose(purpose, tripID: tripID, vin: vin)
+        let saved = database.history.setTripPurpose(purpose, tripID: tripID, vin: vin)
+        // A trip that just became private must leave the search index now, not after a later reading.
+        if saved { NotificationCenter.default.post(name: .historyRemovalChanged, object: nil) }
+        return saved
     }
 
     // MARK: - Logged trips and the mileage log
@@ -205,7 +216,9 @@ final class HistoryWorkspace {
 
     @discardableResult
     func deleteLoggedTrip(id: String, vin: String) -> Bool {
-        database.history.deleteLoggedTrip(id: id, vin: vin)
+        removing(.trip, Self.tripRows("?", [id], vin: vin)) {
+            database.history.deleteLoggedTrip(id: id, vin: vin)
+        }
     }
 
     @discardableResult
@@ -214,9 +227,84 @@ final class HistoryWorkspace {
     }
 
     /// How many journeys were new, or `nil` when nothing could be written.
-    func importJourneys(_ journeys: [JourneyLogImport.Journey]) async -> Int? {
+    func importJourneys(_ journeys: [JourneyLogImport.Journey], fileName: String = "") async -> Int? {
         let database = database
-        return await detached { database.history.importJourneys(journeys) }
+        return await detached { database.history.importJourneys(journeys, fileName: fileName) }
+    }
+
+    func importBatches(for vin: String) -> [VehicleHistoryLedger.ImportBatch] {
+        database.history.importBatches(for: vin)
+    }
+
+    @discardableResult
+    func reverseImportBatch(id: String, vin: String) -> Bool {
+        let members = "SELECT trip_id FROM trip_import_batches WHERE batch_id = ? AND vin = ?"
+        // The membership rows are kept too, and read last so the other selections can use them.
+        return removing(.importBatch, Self.tripRows(members, [id, vin.normalizedVIN], vin: vin)) {
+            database.history.reverseImportBatch(id: id, vin: vin)
+        }
+    }
+
+    /// What an import is compared with: the corrected inferred trips since `since`, and every
+    /// trip already typed in or imported.
+    func reconciliationBase(vin: String, since: Date) async -> (inferred: [TripHistoryEntry], logged: [LoggedTrip]) {
+        let database = database
+        return await detached {
+            (database.history.inferredTrips(for: vin, limit: 3_000, since: since).corrected.trips,
+             database.history.loggedTrips(for: vin))
+        }
+    }
+
+    // MARK: - Trip corrections and mileage findings
+
+    func inferredTrips(for vin: String, since: Date?) async -> VehicleHistoryLedger.InferredTrips {
+        let database = database
+        return await detached { database.history.inferredTrips(for: vin, limit: 3_000, since: since) }
+    }
+
+    // MARK: - Named places
+
+    func namedPlaces() -> [NamedPlace] {
+        database.history.namedPlaces()
+    }
+
+    func savePlace(_ place: NamedPlace) -> Bool {
+        database.history.savePlace(place)
+    }
+
+    /// Removes the place and turns off the location rules that watch it.
+    func deletePlace(_ place: NamedPlace) -> Bool {
+        let row = SQLiteDatabase.RowSelection(table: "named_places", condition: "id = ?", values: [place.id])
+        guard removing(.place, [row], { database.history.deletePlace(id: place.id) }) else { return false }
+        if preferences.locationTriggers.contains(where: { $0.locationID == place.locationID && $0.isEnabled }) {
+            preferences.locationTriggers = preferences.locationTriggers.map { trigger in
+                var trigger = trigger
+                if trigger.locationID == place.locationID { trigger.isEnabled = false }
+                return trigger
+            }
+        }
+        return true
+    }
+
+    func tripPurposes(for vin: String) -> [String: TripPurpose] {
+        database.history.tripPurposes(for: vin)
+    }
+
+    func addTripCorrection(kind: TripCorrection.Kind, from: Date, to: Date, vin: String) -> Bool {
+        database.history.addTripCorrection(kind: kind, from: from, to: to, vin: vin)
+    }
+
+    func removeTripCorrection(id: String, vin: String) -> Bool {
+        database.history.removeTripCorrection(id: id, vin: vin)
+    }
+
+    func acknowledgedMileageIssues(for vin: String) -> Set<String> {
+        database.history.acknowledgedMileageIssues(for: vin)
+    }
+
+    @discardableResult
+    func setMileageIssue(_ issueID: String, acknowledged: Bool, vin: String) -> Bool {
+        database.history.setMileageIssue(issueID, acknowledged: acknowledged, vin: vin)
     }
 
     func mileageLog(vin: String, trips: [TripHistoryEntry]) async -> MileageLogExport {
@@ -333,9 +421,12 @@ final class HistoryWorkspace {
             guard !Task.isCancelled else { return 0 }
             let uncovered = database.charging.sessionsMissingSpotCost(vin: vin, limit: 400)
             let covered = Set(prices.map { calendar.startOfDay(for: $0.startDate) })
-            let days = Set(uncovered.compactMap { session -> Date? in
-                guard session.endedAt != nil else { return nil }
-                let day = calendar.startOfDay(for: session.startedAt)
+            // The comparison with charging at plug-in also needs the day the cable went in.
+            let plugDays = (uncovered + database.charging.sessionsMissingImmediateCost(vin: vin))
+                .compactMap { $0.wallbox?.startedAt }
+            let starts = uncovered.filter { $0.endedAt != nil }.map(\.startedAt) + plugDays
+            let days = Set(starts.compactMap { start -> Date? in
+                let day = calendar.startOfDay(for: start)
                 return covered.contains(day) ? nil : day
             })
             for day in days.sorted(by: >).prefix(7)
@@ -377,7 +468,8 @@ extension HistoryWorkspace {
 
     @discardableResult
     func deleteMaintenanceEntry(id: String, vin: String) -> Bool {
-        database.deleteMaintenanceEntry(id: id, vin: vin)
+        let row = SQLiteDatabase.RowSelection(table: "maintenance_entries", condition: "id = ? AND vin = ?", values: [id, vin])
+        return removing(.maintenance, [row]) { database.deleteMaintenanceEntry(id: id, vin: vin) }
     }
 
     // MARK: Ownership
@@ -415,6 +507,7 @@ extension HistoryWorkspace {
         vehicleName: String,
         period: ReportPeriod,
         redacted: Bool,
+        includesPrivateTrips: Bool = true,
         now: Date = Date()
     ) async -> PeriodReportInput {
         let policy = preferences.electricityRatePolicy
@@ -433,14 +526,18 @@ extension HistoryWorkspace {
             let records = database.history.recentTelemetry(
                 for: vin, limit: 100_001, since: period.start.addingTimeInterval(-86_400),
                 before: period.end.addingTimeInterval(86_400))
-            let journeys = TripSegmentation.trips(
-                from: Array(records.reversed()), vin: vin, limit: records.count, includeReconciledGaps: true)
+            let ascending = Array(records.reversed())
+            let journeys = TripCorrection.apply(
+                database.history.tripCorrections(for: vin),
+                to: TripSegmentation.trips(from: ascending, vin: vin, limit: records.count, includeReconciledGaps: true),
+                records: ascending).trips
             let sessions = database.charging.recentChargingSessions(
                 for: vin, limit: 10_001, since: period.start, before: period.end)
             let price = ReportPricing.retailPricePerKwh(
                 policy: policy, fallbackPricePerKwh: fallbackPricePerKwh,
                 averageSpotSekPerKwh: spotAverage)
-            let trips = journeys.filter { period.contains($0.endedAt) }.map { trip -> PeriodReportTrip in
+            let purposes = includesPrivateTrips ? [:] : database.history.tripPurposes(for: vin)
+            let trips = journeys.filter { period.contains($0.endedAt) && purposes[$0.id] != .privateTrip }.map { trip -> PeriodReportTrip in
                 let energy = TripCost.energyKwh(
                     distanceKm: trip.distanceKm, consumptionKwhPer100Km: trip.averageConsumption)
                 return PeriodReportTrip(
@@ -476,7 +573,8 @@ extension HistoryWorkspace {
                 distanceUnit: distanceUnit,
                 generatedAt: now,
                 redacted: redacted,
-                incompleteHistory: !database.storageAvailable || records.count > 100_000 || sessions.count > 10_000)
+                incompleteHistory: !database.storageAvailable || records.count > 100_000 || sessions.count > 10_000,
+                extras: database.tripExtras(for: vin).filter { period.contains($0.tripDate) })
         }
     }
 }

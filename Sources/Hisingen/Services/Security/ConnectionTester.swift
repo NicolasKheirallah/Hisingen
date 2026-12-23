@@ -51,7 +51,7 @@ enum SignInFailureKind: Equatable, Sendable {
             return .sessionExpired
         case .permissionDenied where provider == .polestar:
             return .interactiveChallenge
-        case .client, .permissionDenied, .responseTooLarge, .unsupported, .marketNotSupported, .secureStorage,
+        case .client, .permissionDenied, .responseTooLarge, .unsupported, .marketNotSupported, .vehicleNotServed, .secureStorage,
              .localDataErasure, .keychainConsentRequired, .commandOutcomeUnknown:
             return .unspecified
         }

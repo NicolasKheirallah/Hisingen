@@ -152,6 +152,12 @@ final class CommandReceiptLedger {
                    !store.database.history.updateCommandAudit(id: auditID, status: "confirmed") {
                     logger.error("Could not save command confirmation to the audit log")
                 }
+                if case .confirmed(let at) = updated.status, let auditID = updated.auditID,
+                   let target = updated.targetVIN ?? vin {
+                    store.database.history.recordMetric(
+                        vin: target, metric: .commandConfirmation,
+                        value: max(0, at.timeIntervalSince(updated.issuedAt)), ref: auditID, timestamp: at)
+                }
                 logger.info(
                     "Command confirmation matched fresh telemetry for \(updated.commandIdentifier, privacy: .public)"
                 )
@@ -286,6 +292,15 @@ final class CommandReceiptLedger {
     // MARK: - Observation
 
     var isEmpty: Bool { records.isEmpty }
+
+    /// The receipt's status, dismissed or not. Nil once it was replaced or belongs to another car.
+    func status(of id: UUID) -> CommandConfirmationStatus? {
+        records.first { $0.receipt.id == id }?.receipt.status
+    }
+
+    func newestReceiptID(issuedSince date: Date) -> UUID? {
+        records.last.flatMap { $0.receipt.issuedAt >= date ? $0.receipt.id : nil }
+    }
 
     /// Receipts a vehicle card should show: not dismissed, not silently acknowledged, and
     /// climate confirmations disappear once confirmed (the dashboard shows the result).

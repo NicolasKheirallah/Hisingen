@@ -19,6 +19,8 @@ extension AppDelegate: VehicleSessionControllerContext {
 
     func didReceiveVehicleState(_ state: VehicleState) {
         miniPanel.update(state: state, homeCharging: homeCharging)
+        // The sample car raises no alerts, triggers no rules and is not kept.
+        if preferences.isDemoMode { fleetStore.retain(state); return }
         notifier.notifyChargingAnomalyIfNeeded(for: state)
         notifier.vehicleStateDidUpdate(state)
         chargingPlannerController.vehicleStateDidUpdate()

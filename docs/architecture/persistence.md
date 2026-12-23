@@ -32,6 +32,7 @@ A file over 128 MB is checked after launch instead, on its own connection, becau
 | `charging_baselines` | The last charging state seen per VIN, so a restart does not repeat a notification |
 | `command_receipts` | Visible command receipts per VIN |
 | `charging_sessions`, `charging_samples` | Session summaries and their measurements |
+| `charging_plan_records` | The planner's own plans: windows, target, deadline, revision, device and result |
 | `telemetry_logs` | Odometer, trip meters, consumption and its unit, outside temperature, and coordinates if enabled |
 | `vehicle_metric_log` | Battery level, charger power and similar readings, and session notes |
 | `vehicle_activity` | Observed changes shown in Log |
@@ -39,7 +40,11 @@ A file over 128 MB is checked after launch instead, on its own connection, becau
 | `remote_commands_log` | Command audit |
 | `connectivity_history`, `cabin_climate_history`, `air_quality_history`, `tyre_pressure_history`, `vehicle_warning_events` | Vehicle trends |
 | `trip_tags`, `trip_details`, `logged_trips` | Trip purpose, addresses and trips entered by hand |
+| `named_places` | Places the reader named, matched to trips by position |
+| `trip_corrections`, `trip_log_exceptions`, `trip_import_batches` | Splits and joins of inferred trips, accepted mileage findings and which file each imported trip came from |
 | `fuel_entries`, `maintenance_entries`, `vehicle_ownership` | Entries and ownership figures the user supplies |
+| `vehicle_due_dates`, `trip_extras` | Inspection, insurance and tax dates; tolls, congestion and parking per trip in the currency paid |
+| `ownership_records` | Lease terms, tyre sets, warranty limits, mileage rates, filed claims and saved range estimates, as JSON per car |
 | `monthly_odometer_anchors`, `monthly_vehicle_rollups` | Monthly totals that outlive the detailed rows |
 | `vehicle_images`, `custom_themes` | Artwork and themes |
 | `electricity_prices`, `electricity_price_fetches` | Swedish spot prices |

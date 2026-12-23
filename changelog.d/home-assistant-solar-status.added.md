@@ -1,0 +1,1 @@
+- **See what solar charging in Home Assistant is doing.** The charger card and settings show who controls the charger, the meter reading's age, the last requested current and how to lift a retained limit, with a warning when the report is old. Hisingen only reads it.

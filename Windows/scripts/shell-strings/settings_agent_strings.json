@@ -766,5 +766,22 @@
   "SettingsSearchField.AutomationProperties.HelpText": "Type to filter the destinations below",
   "SettingsUnavailableCard.AutomationProperties.HelpText": "This setting is not available on Windows yet.",
   "SettingsUnavailableCard.AutomationProperties.Name": "Not available",
-  "Settings.Account.HealthReadExpiredDetail": "The sign-in for readings has expired. Re-sign in to see the car again."
+  "Settings.Account.HealthReadExpiredDetail": "The sign-in for readings has expired. Re-sign in to see the car again.",
+  "Settings.LocalData.Currency": "Ambiguous currencies",
+  "Settings.LocalData.CurrencyNote": "Older charging sessions may only say “kr”. Choose the months and the currency they were paid in. Amounts are not changed.",
+  "Settings.LocalData.CurrencyChoose": "Choose a currency",
+  "Settings.LocalData.CurrencyPreview": "Find “kr” sessions",
+  "Settings.LocalData.CurrencyPreviewHelp": "Lists the affected months without changing anything.",
+  "Settings.LocalData.CurrencyApply": "Set currency",
+  "Settings.LocalData.CurrencyApplyHelp": "Sets the chosen currency on the selected months.",
+  "Settings.LocalData.CurrencyUndo": "Undo last repair",
+  "Settings.LocalData.CurrencyUndoHelp": "Restores “kr” on the sessions from the latest repair.",
+  "Settings.LocalData.CurrencyMonth": "{0}: {1} sessions, {2:N2} kr",
+  "Settings.LocalData.CurrencyUnknown": "Sessions with a cost and no currency, left unchanged: {0}",
+  "Settings.LocalData.CurrencyUnavailable": "Saved history is not available.",
+  "Settings.LocalData.CurrencyDone": "Updated {0} sessions.",
+  "Settings.LocalData.CurrencyFailed": "The currencies could not be updated.",
+  "Settings.LocalData.CancelExport": "Cancel export",
+  "Settings.LocalData.CancelExportHelp": "Stops the running export and removes the unfinished file.",
+  "Settings.LocalData.ExportCancelled": "The export was cancelled."
 }

@@ -1,0 +1,1 @@
+- **Owners can report what works without identifying the car.** Copy owner report in the capability matrix copies model, year, connection and capabilities with no VIN, plate, name or position, and the vehicle guide lists owner reports separately from verified support.

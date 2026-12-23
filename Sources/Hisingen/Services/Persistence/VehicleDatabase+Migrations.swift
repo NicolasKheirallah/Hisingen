@@ -464,6 +464,88 @@ extension VehicleDatabase {
                 logger.error("Schema 13 currency reconciliation failed; it will retry next launch: \(error, privacy: .public)")
             }
         }
+
+        // v14: the planner's own plans, and the owner's say on whose charge a charger session was.
+        // Runs on a version 14 store too: a build from the middle of this version has only part of it.
+        if version == 13 || version == 14 {
+            do {
+                try db.withTransaction {
+                    try db.execute(sql: """
+    CREATE TABLE IF NOT EXISTS charging_plan_records (
+        id TEXT PRIMARY KEY NOT NULL,
+        vin TEXT NOT NULL,
+        created_at REAL NOT NULL,
+        state TEXT NOT NULL,
+        payload BLOB NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_charging_plan_records_vin ON charging_plan_records(vin, created_at DESC);
+    """)
+                    if !columnExists(table: "charging_sessions", column: "wallbox_owner_choice") {
+                        try db.execute(sql: "ALTER TABLE charging_sessions ADD COLUMN wallbox_owner_choice TEXT;")
+                    }
+                    for (column, declaration) in [("contract_cost", "REAL"), ("contract_currency", "TEXT"),
+                                                  ("immediate_spot_cost", "REAL")]
+                    where !columnExists(table: "charging_sessions", column: column) {
+                        try db.execute(sql: "ALTER TABLE charging_sessions ADD COLUMN \(column) \(declaration);")
+                    }
+                    try db.execute(sql: """
+    CREATE TABLE IF NOT EXISTS electricity_contracts (
+        id TEXT PRIMARY KEY NOT NULL,
+        effective_from REAL NOT NULL,
+        payload BLOB NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS cost_import_batches (
+        id TEXT PRIMARY KEY NOT NULL,
+        kind TEXT NOT NULL,
+        file_name TEXT NOT NULL,
+        imported_at REAL NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS charging_receipts (
+        id TEXT PRIMARY KEY NOT NULL,
+        batch_id TEXT NOT NULL,
+        vin TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        created_session INTEGER NOT NULL DEFAULT 0,
+        fingerprint TEXT NOT NULL,
+        amount REAL NOT NULL,
+        currency TEXT NOT NULL,
+        energy_kwh REAL
+    );
+    CREATE INDEX IF NOT EXISTS idx_charging_receipts_session ON charging_receipts(session_id);
+    CREATE TABLE IF NOT EXISTS session_attachments (
+        id TEXT PRIMARY KEY NOT NULL,
+        vin TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        file_name TEXT NOT NULL,
+        added_at REAL NOT NULL,
+        data BLOB NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_session_attachments_session ON session_attachments(session_id);
+    CREATE TABLE IF NOT EXISTS bill_lines (
+        id TEXT PRIMARY KEY NOT NULL,
+        batch_id TEXT NOT NULL,
+        fingerprint TEXT NOT NULL,
+        started_at REAL NOT NULL,
+        ended_at REAL,
+        energy_kwh REAL,
+        amount REAL NOT NULL,
+        currency TEXT NOT NULL,
+        category TEXT NOT NULL,
+        description TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_bill_lines_batch ON bill_lines(batch_id);
+    """)
+                    // A database from a build before the column already has the table.
+                    if !columnExists(table: "charging_receipts", column: "energy_kwh") {
+                        try db.execute(sql: "ALTER TABLE charging_receipts ADD COLUMN energy_kwh REAL;")
+                    }
+                    try db.execute(sql: "PRAGMA user_version = 14;")
+                }
+                version = 14
+            } catch {
+                logger.error("Schema 14 migration failed; it will retry next launch: \(error, privacy: .public)")
+            }
+        }
     }
 
     private func addCurrencyColumns() throws {

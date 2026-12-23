@@ -43,7 +43,7 @@ struct PricePerKwhBreakdown: Equatable, Sendable {
 
     /// Tibber's own price, with the grid fee taken back out when the series already carries it.
     static func supplier(slot: ElectricityPricePoint, includedGridTariff: GridTariff?) -> Self {
-        let grid = includedGridTariff?.averageFeePerKwh(from: slot.startDate, to: slot.endDate) ?? 0
+        let grid = slot.gridSekPerKwh ?? includedGridTariff?.averageFeePerKwh(from: slot.startDate, to: slot.endDate) ?? 0
         let lines = [Line(part: .supplier, amount: slot.sekPerKwh - grid)]
             + (grid == 0 ? [] : [Line(part: .gridFee, amount: grid)])
         return Self(lines: lines, total: slot.sekPerKwh)

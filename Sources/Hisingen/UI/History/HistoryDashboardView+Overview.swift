@@ -189,7 +189,17 @@ extension HistoryDashboardView {
                     }
                     .accessibilityElement(children: .combine)
                 }
+                if state.powertrain.hasCombustionEngine {
+                    let hybrid = HybridCosts.build(months: lifetime.months, fills: lifetime.fuelEntries,
+                                                   currency: preferences.currencySymbol)
+                    // A car that never plugs in has nothing to put beside its fuel.
+                    if hybrid.electricityKwh > 0 { HybridCostSection(preferences: preferences, costs: hybrid) }
+                }
                 let lifetimePrice = effectiveLifetimePricePerKwh()
+                if let use = lifetime.comparableUse, lifetimePrice > 0, !state.powertrain.hasCombustionEngine {
+                    PetrolComparisonSection(preferences: preferences, since: use.since, distanceKm: use.distanceKm,
+                                            chargingCost: use.energyKwh * lifetimePrice)
+                }
                 let lifetimeCostPerKm = lifetime.comparableUse.flatMap {
                     HistoryInsights.costPerKm(electricSpend: $0.energyKwh * lifetimePrice,
                                               distanceKm: $0.distanceKm, fuelCost: $0.fuelCost)

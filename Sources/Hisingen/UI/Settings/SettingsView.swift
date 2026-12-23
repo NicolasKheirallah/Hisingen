@@ -30,6 +30,7 @@ struct SettingsView: View {
 
     /// The reader's own choice for the sign-in form; nil follows ``signInNeeded``.
     @State private var signInDetailsOpen: Bool?
+    @State private var connectionsOpen: [SettingsDestination: Bool] = [:]
     @State private var pendingDestination: SettingsDestination?
     @State private var focusPlannerAlerts = false
     @State private var selectedSettingsSection = SettingsSection.all
@@ -160,7 +161,24 @@ struct SettingsView: View {
         }
     }
 
+    /// A service's sign-in, closed until it needs attention, is asked for, or a search lands on it.
+    private func connection<Content: View>(_ target: SettingsDestination, open needsAttention: Bool,
+                                           @ViewBuilder content: @escaping () -> Content) -> some View {
+        DisclosureGroup(isExpanded: Binding(
+            get: { isSearching || (connectionsOpen[target] ?? needsAttention) },
+            set: { connectionsOpen[target] = $0 }
+        )) {
+            content().padding(.top, 8)
+        } label: {
+            Text(target.title)
+                .hisType(.subhead, weight: .medium)
+                .foregroundStyle(HisingenTheme.ink)
+        }
+        .padding(.horizontal, HisingenTheme.cardPadding)
+    }
+
     private func open(_ target: SettingsDestination) {
+        connectionsOpen[target] = true
         settingsSearchText = ""
         let available = availableDestinations
         focusPlannerAlerts = target == .plannerAlerts && available.contains(target)
@@ -259,23 +277,25 @@ struct SettingsView: View {
                     SettingsElectricityCard(binder: binder, state: state)
                 }
                 SettingsChargingFeesCard(binder: binder, pairings: homeCharging?.pairings ?? [])
+                if homeCharging != nil, !isSearching {
+                    NavigationRow(title: L10n.text("Manage Connections")) { open(.account) }
+                }
             }
         case .plannerSettings:
             let action: (() -> Void)? = onNavigateToPlan.map { navigate in { navigate(.controlsRoutines) } }
             SettingsChargingPlannerCard(binder: binder, onOpenAutomation: action)
         case .homeCharging:
             if let homeCharging {
-                VStack(alignment: .leading, spacing: HisingenTheme.sectionSpacing) {
-                    if !isSearching {
-                        Text(L10n.text("Connected Services"))
-                            .hisType(.heading)
-                            .accessibilityAddTraits(.isHeader)
-                    }
+                connection(target, open: SettingsServiceOverview.needsAttention(homeCharging.link)) {
                     SettingsHomeChargingCard(model: homeCharging, state: state, fleet: fleet, binder: binder)
                 }
             }
         case .electricitySupplier:
-            if let homeCharging { SettingsTibberCard(model: homeCharging, preferences: binder.preferences) }
+            if let homeCharging {
+                connection(target, open: homeCharging.tibberProblem != nil) {
+                    SettingsTibberCard(model: homeCharging, preferences: binder.preferences)
+                }
+            }
         case .gridTariff:
             if let homeCharging {
                 SettingsGridTariffCard(
@@ -287,7 +307,12 @@ struct SettingsView: View {
                 }
             }
         case .houseMeter:
-            if let homeCharging { SettingsHouseMeterCard(meter: homeCharging.houseMeter) }
+            connection(target, open: homeCharging.map { SettingsServiceOverview.needsAttention($0.houseMeter.link) } ?? false) {
+                VStack(spacing: HisingenTheme.sectionSpacing) {
+                    if let homeCharging { SettingsHouseMeterCard(meter: homeCharging.houseMeter) }
+                    SettingsEvccCard(preferences: binder.preferences)
+                }
+            }
         case .tabLayout:
             SettingsTabsAndCardsCard(
                 binder: binder, state: state, refreshError: refreshError,
@@ -321,7 +346,7 @@ struct SettingsView: View {
                 }
                 // Scheduled actions, location triggers and the fleet broadcast have no Plan-tab
                 // home; they are configured here whichever surface the reader is in.
-                AutomationSettingsCards(binder: binder, fleet: fleet, state: state)
+                AutomationSettingsCards(binder: binder, fleet: fleet, state: state, database: database)
             }
         case .notifications, .plannerAlerts:
             VStack(alignment: .leading, spacing: 8) {
@@ -354,8 +379,8 @@ struct SettingsView: View {
         case .backup:
             VStack(spacing: HisingenTheme.sectionSpacing) {
                 SettingsActionsCard(binder: binder)
-                AutomaticBackupCard(database: database, defaults: preferences.d)
-                SettingsSQLiteBackupCard(database: database, onRestore: { onSettingsChanged(.presentation) })
+                AutomaticBackupCard(database: database, defaults: preferences.d, keychain: preferences.keychain)
+                SettingsSQLiteBackupCard(database: database, defaults: preferences.d, keychain: preferences.keychain, onRestore: { onSettingsChanged(.presentation) })
             }
         case .updates:
             VStack(spacing: HisingenTheme.sectionSpacing) {
@@ -400,7 +425,15 @@ struct SettingsView: View {
                 SettingsAccountList(onSettingsChanged: onSettingsChanged)
                 if let homeCharging {
                     SettingsServiceOverview(model: homeCharging, meter: homeCharging.houseMeter,
-                                            provider: preferences.electricityProvider.title, open: open)
+                                            provider: preferences.electricityProvider.title,
+                                            brands: VehicleBrand.allCases.filter(preferences.hasResumableSession),
+                                            activeBrand: preferences.activeBrand,
+                                            failures: state?.providerReport?.serviceFailures ?? [],
+                                            zone: preferences.electricityPriceZone,
+                                            testAccount: onTestConnection,
+                                            signIn: { onSettingsChanged(.reauthenticate($0)) },
+                                            open: open,
+                                            phoneAlerts: preferences.phoneAlertsEnabled)
                         .settingsMatch(L10n.text("Connected Services"))
                 }
                 Divider().opacity(HisingenTheme.dividerOpacity)

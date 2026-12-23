@@ -26,7 +26,14 @@
     "Pause",
     "Destination",
     "Journey Log",
-    "Server"
+    "Server",
+    "Offline",
+    "Type",
+    "Radius",
+    "over %@",
+    "under %@",
+    "Finland",
+    "evcc"
   ],
   "de": [
     "Details",
@@ -57,7 +64,14 @@
     "Tab",
     "Wind",
     "Journey Log",
-    "Server"
+    "Server",
+    "Offline",
+    "Tibber in Home Assistant",
+    "Optional",
+    "Radius",
+    "Passphrase",
+    "Winter",
+    "evcc"
   ],
   "es": [
     "Exterior",
@@ -66,9 +80,13 @@
     "Normal",
     "Software",
     "Error",
-    "Journey Log"
+    "Journey Log",
+    "Total",
+    "evcc"
   ],
-  "fi": [],
+  "fi": [
+    "evcc"
+  ],
   "fr": [
     "%d sessions",
     "Altitude",
@@ -105,7 +123,15 @@
     "Services",
     "Action",
     "Distance (%@)",
-    "Journey Log"
+    "Journey Log",
+    "Description",
+    "Taxes",
+    "Total",
+    "Type",
+    "Simple",
+    "%@ grains/m³",
+    "Corrosion",
+    "evcc"
   ],
   "it": [
     "Account",
@@ -121,9 +147,15 @@
     "Privacy",
     "Software",
     "Endpoint",
-    "Journey Log"
+    "Journey Log",
+    "Offline",
+    "Tibber in Home Assistant",
+    "Passphrase",
+    "evcc"
   ],
-  "ko": [],
+  "ko": [
+    "evcc"
+  ],
   "nb": [
     "Normal",
     "Optimal",
@@ -142,7 +174,13 @@
     "Pause",
     "Tariff",
     "Journey Log",
-    "Server"
+    "Server",
+    "Type",
+    "Radius",
+    "over %@",
+    "under %@",
+    "Finland",
+    "evcc"
   ],
   "nl": [
     "%@ open",
@@ -175,7 +213,14 @@
     "Meter",
     "Wind",
     "Journey Log",
-    "Server"
+    "Server",
+    "Offline",
+    "Tibber in Home Assistant",
+    "Type",
+    "All season",
+    "Winter",
+    "Finland",
+    "evcc"
   ],
   "nn": [
     "Normal",
@@ -193,11 +238,20 @@
     "Infotainment",
     "Pause",
     "Tariff",
-    "Journey Log"
+    "Journey Log",
+    "Type",
+    "Radius",
+    "over %@",
+    "under %@",
+    "Finland",
+    "evcc"
   ],
   "pl": [
     "Online",
-    "Timer"
+    "Timer",
+    "Offline",
+    "Parking",
+    "evcc"
   ],
   "pt": [
     "Altitude",
@@ -206,7 +260,9 @@
     "Normal",
     "Online",
     "Software",
-    "Journey Log"
+    "Journey Log",
+    "Total",
+    "evcc"
   ],
   "sv": [
     "Live",
@@ -231,7 +287,13 @@
     "Tariff",
     "Destination",
     "Journey Log",
-    "Server"
+    "Server",
+    "Offline",
+    "under %@",
+    "Finland",
+    "evcc"
   ],
-  "zh": []
+  "zh": [
+    "evcc"
+  ]
 }

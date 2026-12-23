@@ -29,6 +29,7 @@ struct VehicleWidget: Widget {
 struct HisingenWidgetBundle: WidgetBundle {
     var body: some Widget {
         VehicleWidget()
+        GarageWidget()
         if #available(macOS 26.0, *) {
             VehicleLockControl()
             VehicleClimateControl()

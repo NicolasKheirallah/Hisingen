@@ -15,6 +15,10 @@ struct DepartureScenario: Equatable, Sendable {
         let window: DateInterval
         let cost: Double?
         let solarFraction: Double?
+        /// The household cap does not allow this window.
+        var exceedsCap = false
+        /// How much of the window has no price, so no cost is shown.
+        var unpricedSeconds: TimeInterval = 0
     }
 
     let requiredKwh: Double
@@ -22,6 +26,10 @@ struct DepartureScenario: Equatable, Sendable {
     let cheapest: Option?
     let mostSolar: Option?
     let latest: Option?
+    /// The cheapest window the household cap allows. `nil` while prices are missing, like `cheapest`.
+    let capped: Option?
+    /// How much of the time until departure has no price.
+    let unpricedSeconds: TimeInterval
     let reachablePercent: Double?
     let estimatedRangeKm: Int?
 
@@ -47,21 +55,28 @@ struct DepartureScenario: Equatable, Sendable {
         let slots = prices.filter { $0.endDate > now && $0.startDate < departure }
             .sorted { $0.startDate < $1.startDate }
 
-        func option(start: Date) -> Option? {
+        // Immediate and cheapest are shown whatever the cap says, so the reader can see what it costs.
+        func anyOption(start: Date) -> Option? {
             guard duration > 0, duration <= available else { return nil }
             let window = DateInterval(start: start, duration: duration)
-            guard start >= now, window.end <= departure, fits(window) else { return nil }
+            guard start >= now, window.end <= departure else { return nil }
             return Option(window: window, cost: cost(window, powerKw: powerKw, ordered: slots),
-                          solarFraction: solar?.fraction(window, power: powerKw, energy: needed))
+                          solarFraction: solar?.fraction(window, power: powerKw, energy: needed),
+                          exceedsCap: !fits(window), unpricedSeconds: unpriced(window, slots))
+        }
+        func option(start: Date) -> Option? {
+            anyOption(start: start).flatMap { $0.exceedsCap ? nil : $0 }
         }
 
-        let immediate = option(start: now)
+        let immediate = anyOption(start: now)
         let latest = option(start: departure.addingTimeInterval(-duration))
         var best: Option?
+        var capped: Option?
         var sunniest: Option?
         let horizon = DateInterval(start: now, end: departure)
-        let priced = cost(horizon, powerKw: powerKw, ordered: slots) != nil
         let forecasted = solar?.fraction(horizon, power: powerKw, energy: needed) != nil
+        // With prices missing, no window is called the cheapest.
+        let priced = cost(horizon, powerKw: powerKw, ordered: slots) != nil
         if duration > 0, duration <= available, priced || forecasted {
             // Either edge of a run can cross a price or production boundary.
             var starts: Set<Date> = [now, departure.addingTimeInterval(-duration)]
@@ -76,9 +91,14 @@ struct DepartureScenario: Equatable, Sendable {
                 }
             }
             for start in starts.sorted() {
-                guard let candidate = option(start: start) else { continue }
+                guard let candidate = anyOption(start: start) else { continue }
+                // Windows with a missing price are never compared as if they cost nothing.
                 if priced, let cost = candidate.cost, cost < (best?.cost ?? .infinity) - 0.000001 {
                     best = candidate
+                }
+                guard !candidate.exceedsCap else { continue }
+                if priced, let cost = candidate.cost, cost < (capped?.cost ?? .infinity) - 0.000001 {
+                    capped = candidate
                 }
                 guard forecasted, let share = candidate.solarFraction, share > 0 else { continue }
                 let previous = sunniest?.solarFraction ?? 0
@@ -93,7 +113,8 @@ struct DepartureScenario: Equatable, Sendable {
         if duration == 0 {
             reachable = battery
         } else if duration <= available {
-            reachable = immediate != nil || latest != nil || best != nil || sunniest != nil ? Double(target) : nil
+            reachable = latest != nil || capped != nil || immediate?.exceedsCap == false || sunniest != nil
+                ? Double(target) : nil
         } else if fits(DateInterval(start: now, duration: run)) {
             reachable = battery + (Double(target) - battery) * run / duration
         } else {
@@ -104,7 +125,21 @@ struct DepartureScenario: Equatable, Sendable {
             return Int(exactly: (Double(value) * reachable / battery).rounded())
         }
         return Self(requiredKwh: needed, immediate: immediate, cheapest: best, mostSolar: sunniest, latest: latest,
+                    capped: capped, unpricedSeconds: unpriced(horizon, slots),
                     reachablePercent: reachable, estimatedRangeKm: range)
+    }
+
+    private static func unpriced(_ window: DateInterval, _ ordered: [ElectricityPricePoint]) -> TimeInterval {
+        var covered = 0.0
+        var cursor = window.start
+        for slot in ordered where slot.sekPerKwh.isFinite {
+            let start = max(cursor, slot.startDate)
+            let end = min(window.end, slot.endDate)
+            guard end > start else { continue }
+            covered += end.timeIntervalSince(start)
+            cursor = end
+        }
+        return max(0, window.duration - covered)
     }
 
     private static func cost(_ window: DateInterval, powerKw: Double, ordered: [ElectricityPricePoint]) -> Double? {

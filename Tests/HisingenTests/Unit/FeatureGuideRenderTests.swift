@@ -58,7 +58,8 @@ struct FeatureGuideRenderTests {
         try await stage.write(Card { PlannerRulesRows(binder: binder) }, "planner-rules", width: 560)
         try await stage.write(AutomationSettingsCards(binder: binder, fleet: fleet, state: stage.state), "automations", width: 560)
         try await stage.write(Card { PhoneAlertRows(binder: binder) }, "phone-alerts", width: 560)
-        try await stage.write(AutomaticBackupCard(database: stage.database, defaults: preferences.d), "automatic-backup", width: 560)
+        try await stage.write(AutomaticBackupCard(database: stage.database, defaults: preferences.d,
+                                                  keychain: preferences.keychain), "automatic-backup", width: 560)
         try await stage.write(SettingsChargingFeesCard(binder: binder, pairings: []), "idle-fees", width: 560)
         try await stage.write(Card { SettingsSolarArrayRows(binder: binder) }, "solar-panels", width: 560)
         try await stage.write(Card { SettingsEuropeanSpotSection(binder: binder) }, "european-prices", width: 560)

@@ -1,0 +1,1 @@
+- **Restoring a backup shows a preview first.** It lists schema compatibility, cars, sessions, readings and date range for the backup and for what it would replace. Cancelling leaves your data untouched.

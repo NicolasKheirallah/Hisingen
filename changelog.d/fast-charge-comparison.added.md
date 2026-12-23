@@ -1,0 +1,1 @@
+- **Compare two fast charges.** A fast charge can be overlaid on the previous fast charge, with average power in each shared 10% band, both peaks and both outside temperatures.

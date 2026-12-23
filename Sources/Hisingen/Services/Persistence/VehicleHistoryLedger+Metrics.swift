@@ -19,6 +19,8 @@ enum VehicleMetric: String, Sendable {
     case sessionNote = "session_note"
     /// Power the home charger itself reported while a session ran, in kW.
     case chargerPower = "charger_power"
+    /// Seconds until a reading showed a command's effect: `ref` is the command audit id.
+    case commandConfirmation = "command_confirmation_seconds"
 }
 
 extension VehicleHistoryLedger {
@@ -101,8 +103,10 @@ extension VehicleHistoryLedger {
     /// Stores the charge level when it moved by a point or more, when the plugged state flipped,
     /// or after 30 quiet minutes, so a parked car still shows a slow slope.
     @discardableResult
-    func recordBatteryLevel(vin: String, percentage: Double, plugged: Bool, timestamp: Date = Date()) -> Bool {
-        let text = plugged ? "plugged" : "parked"
+    func recordBatteryLevel(vin: String, percentage: Double, plugged: Bool,
+                            exporting: Bool = false, timestamp: Date = Date()) -> Bool {
+        // "exporting" keeps power taken out of the battery apart from charging and parked drain.
+        let text = exporting ? "exporting" : (plugged ? "plugged" : "parked")
         if let last = lastMetric(vin: vin, metric: .batteryLevel), let lastValue = last.value {
             let quiet = timestamp.timeIntervalSince(last.timestamp) < Self.batteryLevelHeartbeat
             if quiet, abs(percentage - lastValue) < Self.batteryLevelMinimumStep, last.text == text { return false }

@@ -11,9 +11,12 @@ struct LockVehicleIntent: AppIntent {
                description: "Vehicle nickname or VIN (optional)")
     var vehicle: String?
 
+    @Parameter(title: "Car")
+    var car: CarEntity?
+
     @MainActor
     func perform() async throws -> some ProvidesDialog {
-        let result = await AutomationHandoff.send(.lock, vehicle: vehicle)
+        let result = await AutomationHandoff.send(.lock, vehicle: car?.id ?? vehicle)
         return .result(dialog: IntentDialog(stringLiteral: result))
     }
 }
@@ -27,9 +30,12 @@ struct UnlockVehicleIntent: AppIntent {
                description: "Vehicle nickname or VIN (optional)")
     var vehicle: String?
 
+    @Parameter(title: "Car")
+    var car: CarEntity?
+
     @MainActor
     func perform() async throws -> some ProvidesDialog {
-        let result = await AutomationHandoff.send(.unlock, vehicle: vehicle)
+        let result = await AutomationHandoff.send(.unlock, vehicle: car?.id ?? vehicle)
         return .result(dialog: IntentDialog(stringLiteral: result))
     }
 }
@@ -43,8 +49,11 @@ struct FlashLightsIntent: AppIntent {
                description: "Vehicle nickname or VIN (optional)")
     var vehicle: String?
 
+    @Parameter(title: "Car")
+    var car: CarEntity?
+
     @MainActor func perform() async throws -> some ProvidesDialog {
-        let result = await AutomationHandoff.send(.flashLights, vehicle: vehicle)
+        let result = await AutomationHandoff.send(.flashLights, vehicle: car?.id ?? vehicle)
         return .result(dialog: IntentDialog(stringLiteral: result))
     }
 }
@@ -58,8 +67,11 @@ struct HonkAndFlashIntent: AppIntent {
                description: "Vehicle nickname or VIN (optional)")
     var vehicle: String?
 
+    @Parameter(title: "Car")
+    var car: CarEntity?
+
     @MainActor func perform() async throws -> some ProvidesDialog {
-        let result = await AutomationHandoff.send(.honkAndFlash, vehicle: vehicle)
+        let result = await AutomationHandoff.send(.honkAndFlash, vehicle: car?.id ?? vehicle)
         return .result(dialog: IntentDialog(stringLiteral: result))
     }
 }

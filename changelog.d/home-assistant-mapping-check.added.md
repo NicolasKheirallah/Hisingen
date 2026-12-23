@@ -1,0 +1,1 @@
+- **Check and repair the Home Assistant charger mapping.** Home Charging settings now check each mapped entity's unit, value and age, report what the token is allowed to see, and suggest the new id of a renamed entity, all without operating a switch.

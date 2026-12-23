@@ -242,7 +242,10 @@ final class GarageScanner {
                 }
             }
             do {
-                if try await scan(brand: brand, originalBrand: originalBrand, context: context) == .abort {
+                let outcome = try await DataPortalCause.$current.withValue(.garage) {
+                    try await scan(brand: brand, originalBrand: originalBrand, context: context)
+                }
+                if outcome == .abort {
                     aborted = true
                     break
                 }

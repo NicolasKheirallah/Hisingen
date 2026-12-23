@@ -1,4 +1,5 @@
 import SwiftUI
+@testable import HisingenDomain
 @testable import HisingenSupport
 
 @MainActor
@@ -11,6 +12,8 @@ struct SettingsEuropeanSpotSection: View {
     /// survives a failed write, and Erase All Data can remove the item behind this view's back.
     @State private var hasSavedToken = false
     @State private var isSaving = false
+    @State private var charges = MarketCharges()
+    @State private var chargeTexts = ["", "", "", ""]
 
     private var preferences: PreferencesStore { binder.preferences }
 
@@ -22,20 +25,28 @@ struct SettingsEuropeanSpotSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Link(L10n.text("ENTSO-E Transparency Platform"), destination: Links.instructions)
-                .hisType(.label, weight: .semibold)
+            if !zone.isOctopusAgile {
+                Link(L10n.text("ENTSO-E Transparency Platform"), destination: Links.instructions)
+                    .hisType(.label, weight: .semibold)
+            }
 
             Picker(L10n.text("Price Zone"), selection: $zone) {
-                ForEach(EuropeanSpotZone.allCases) { Text($0.rawValue).tag($0) }
+                ForEach(EuropeanSpotZone.allCases) { Text($0.title).tag($0) }
             }
             .onChange(of: zone) { _, selected in
-                guard hasSavedToken else { return }
+                loadCharges(selected)
+                // A zone that needs a token is saved with the token. Agile needs none, so it waits
+                // for the reader's own button and is followed only while one Agile region is in use.
+                let inUse = preferences.europeanSpotZone
+                guard selected.isOctopusAgile ? inUse?.isOctopusAgile == true : hasSavedToken else { return }
                 preferences.europeanSpotZone = selected
                 binder.bump()
                 binder.notify(.features)
             }
 
-            if hasSavedToken {
+            if zone.isOctopusAgile {
+                agileRows
+            } else if hasSavedToken {
                 HStack {
                     Label(L10n.text("Key saved"), systemImage: "checkmark.seal")
                     Spacer()
@@ -51,15 +62,97 @@ struct SettingsEuropeanSpotSection: View {
                 }
             }
             if let error { InlineValidationLabel(message: error) }
+
+            if hasSavedToken, !zone.isOctopusAgile {
+                DisclosureGroup(L10n.text("Taxes and fees")) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        chargeField(L10n.text("Provider markup per kWh"), 0)
+                        chargeField(L10n.text("Energy tax per kWh"), 1)
+                        chargeField(L10n.text("Grid fee per kWh"), 2)
+                        chargeField(L10n.text("VAT %"), 3)
+                        Toggle(L10n.text("The grid fee already includes VAT"), isOn: Binding(
+                            get: { charges.gridFeeIncludesVAT },
+                            set: { charges.gridFeeIncludesVAT = $0; saveCharges() }))
+                        Text(L10n.text("Amounts are in the currency of the price series. Leave out anything your supplier total already covers."))
+                            .hisType(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.top, 4)
+                }
+                .disclosureGroupStyle(WholeRowDisclosureStyle())
+                .hisType(.body, weight: .medium)
+            }
         }
         .task {
             zone = preferences.europeanSpotZone ?? .no1
+            loadCharges(zone)
             do {
                 hasSavedToken = try await Self.readToken(preferences.keychain) != nil
             } catch {
                 self.error = error.localizedDescription
             }
         }
+    }
+
+    private var agileRows: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if preferences.europeanSpotZone == zone {
+                HStack {
+                    Label(L10n.text("Using these prices"), systemImage: "checkmark.seal")
+                    Spacer()
+                    Button(L10n.text("Remove")) { setAgile(nil) }
+                        .buttonStyle(.hisSecondary)
+                }
+            } else {
+                Button(L10n.text("Use Octopus Agile prices")) { setAgile(zone) }
+                    .buttonStyle(.hisSecondary)
+            }
+            Text(L10n.text("Hisingen asks Octopus Energy for the half-hour unit rates of this region. No account or key is sent. The region letter ends the tariff code on your bill."))
+                .hisType(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func setAgile(_ selected: EuropeanSpotZone?) {
+        preferences.europeanSpotZone = selected
+        binder.bump()
+        binder.notify(.features)
+        Task { await ENTSOEDayAheadClient.shared.reset() }
+    }
+
+    private func chargeField(_ title: String, _ index: Int) -> some View {
+        HStack {
+            Text(title).hisType(.body)
+            Spacer()
+            HisTextField("0", text: Binding(get: { chargeTexts[index] }, set: { chargeTexts[index] = $0; saveCharges() }))
+                .frame(width: 90)
+                .multilineTextAlignment(.trailing)
+                .controlSize(.small)
+                .accessibilityLabel(title)
+        }
+    }
+
+    private func loadCharges(_ zone: EuropeanSpotZone) {
+        charges = preferences.marketCharges(for: zone)
+        chargeTexts = [charges.markup, charges.energyTax, charges.gridFee, charges.vatPercent].map {
+            $0 == 0 ? "" : String(format: "%g", locale: L10n.displayLocale, $0)
+        }
+    }
+
+    /// An empty or unreadable field counts as nothing.
+    private func saveCharges() {
+        let values = chargeTexts.map { text in
+            NumberParsing.decimal(from: text).flatMap { $0 >= 0 && $0 <= 1_000 ? $0 : nil } ?? 0
+        }
+        charges.markup = values[0]
+        charges.energyTax = values[1]
+        charges.gridFee = values[2]
+        charges.vatPercent = values[3]
+        preferences.setMarketCharges(charges, for: zone)
+        binder.bump()
+        binder.notify(.presentation)
     }
 
     /// A save checks the token once, so a mistyped or revoked one cannot report success and
@@ -100,7 +193,7 @@ struct SettingsEuropeanSpotSection: View {
             self.error = error.localizedDescription
             return
         }
-        preferences.europeanSpotZone = nil
+        if preferences.europeanSpotZone?.isOctopusAgile != true { preferences.europeanSpotZone = nil }
         hasSavedToken = false
         error = nil
         binder.bump()

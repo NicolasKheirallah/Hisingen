@@ -72,6 +72,30 @@ Each summary keeps its source, confidence, coverage, reference capacity, complet
 
 A day and night tariff is split by the power readings, then scaled to the total energy of the session. Missing readings therefore do not lower the price.
 
+### Which cost a session shows
+
+A typed cost wins, then an imported receipt, then the charger's metered cost, then a dated contract price, then the recorded or market figure.
+
+**Dated contracts** (Settings, Electricity) apply from their first day. A session is split by its power readings at each change and night boundary, or by time when there are none. A market contract needs the session's spot cost, so a session without one keeps its recorded figure. Only home sessions without a typed, receipt or charger cost are repriced. The dated price is stored beside the recorded figure, so it can be removed again. Sessions recorded after you apply the terms are priced when History loads.
+
+**Savings** compare a home charger session with a simulated charge of the same energy, at the mean power the car drew, starting when the cable went in. Both use raw market prices plus your markup and VAT, without grid tariff. A session counts only when the charger timed the cable, the simulated charge ends before it came out and every part has a price. The month under way is left out. Sums of pruned sessions are kept in the monthly totals.
+
+**Public network plans** are dated contracts with a network name, always a fixed price with an optional night rate. A plan applies to public sessions whose location name contains the name, and the longest matching name wins. Typed, receipt and charger costs are not replaced. A monthly fee is not spread over sessions. With a fee and the price without the subscription entered, the sheet compares both over complete months since the plan started: sessions with a typed, receipt or plan cost, plus every month's fee, against the recorded energy at the standard price.
+
+**Employer charging statement** (History menu) lists one car's finished sessions in a month, home only unless public charging is included. Energy the charger measured and energy estimated from the car are separate columns. Each row says how its cost was reached. A session priced under dated contracts has one row per term and day or night rate. Totals per currency are sums of the printed rows, and a session with no price is listed but not summed.
+
+A reconciled bill is split by car and guest from the matched session energy. Where sessions exceed a billed interval, their parts shrink alike. Unmatched energy stays unassigned, taxes and fees follow the energy only when chosen, and rounding leftovers go to the largest remainders.
+
+**Charging Budget** (History menu) covers all cars in the month under way. Recorded costs and estimates from the current rate are separate. The projection, from the third departure day, assumes each remaining planned departure costs the average so far; without a schedule every day counts. Costs in two currencies are not added. A notification is sent once per month and budget figure for passing it, and once for a projection that passes it.
+
+**Fuel and electricity** (History, plug-in hybrids) adds charging cost and fill-ups over whole months with recorded distance. A month without a fill-up is listed as unknown fuel use. Fuel counts in the month it was bought, and distance is not divided into electric and fuel driving.
+
+**Compare Two Contracts** (History menu) replays the home charging of every car over the last 1, 3 or 12 complete months. Energy is the charger's reading where there is one, spread over the recorded power. Monthly fees are prorated per compared day. A day is compared only when both contracts can price all of its charging; missing market days are fetched, at most 100 per run. Grid fees, power-peak fees and tiered or discounted tariffs are not included.
+
+**Receipt import** (History menu) matches a receipt to a session whose time is within 30 minutes and whose energy is within 1 kWh, or 85 to 130 percent of the session energy. Competing matches and currency differences wait for your choice. Undoing an import removes only its receipts and the sessions it added.
+
+**Bill reconciliation** (History menu) compares energy lines with the home sessions of every vehicle, spreading each session evenly over its time. Taxes and standing fees are listed, not divided between sessions.
+
 ### Charts
 
 Battery level is drawn in steps, because providers report rounded values. Power uses only samples that contain it. Lines break at gaps longer than 15 minutes and the gap is shaded, so the chart does not suggest readings that were never made.

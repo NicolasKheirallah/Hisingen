@@ -1,0 +1,1 @@
+- **Last parked position.** With location history on, Car keeps showing the last recorded position when the car reports none.

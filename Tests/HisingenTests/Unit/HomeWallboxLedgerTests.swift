@@ -193,6 +193,67 @@ struct HomeWallboxLedgerTests {
         #expect(again.kind == .unchanged)
     }
 
+    @Test("The owner's car choice joins the car's own row, survives a second import and can be undone exactly")
+    func ownerAssignsAndUndoes() throws {
+        let ledger = VehicleDatabase.inMemory().charging
+        ingestVehicleCharge(ledger, vin: vin, from: 2, to: 130)
+        ingestVehicleCharge(ledger, vin: "YSMOTHER", from: 4, to: 128)
+        let unclear = HomeSessionAttribution.Decision.unassigned(.overlapsAnotherVehicle)
+        _ = ledger.recordWallboxSession(candidate(), decision: unclear, cost: fixedCost, locationName: "Home")
+        let original = try #require(ledger.wallboxSessionsForReview().first)
+
+        #expect(ledger.settleWallboxSession(rowID: original.id, vin: "YSMOTHER"))
+        let joined = try #require(ledger.recentChargingSessions(for: "YSMOTHER").first)
+        #expect(ledger.recentChargingSessions(for: "YSMOTHER").count == 1)
+        #expect(joined.wallbox?.energyKwh == 16.2)
+        #expect(joined.wallbox?.cost == 7.74)
+        #expect(joined.wallbox?.attribution == "owner_assigned")
+        #expect(joined.startSoc == 40)
+        #expect(ledger.recentChargingSessions(for: vin).first?.wallbox == nil)
+
+        // The next import would match the other car. The owner's answer wins.
+        let mine = try #require(ledger.recentChargingSessions(for: vin).first)
+        for decision in [unclear, .enrich(rowID: mine.id, vin: vin)] {
+            let again = try #require(ledger.recordWallboxSession(candidate(), decision: decision, cost: fixedCost, locationName: "Home"))
+            #expect(again == .init(rowID: joined.id, kind: .unchanged))
+        }
+        #expect(ledger.wallboxSessionCount(chargerID: "NX1234567") == 1)
+
+        #expect(ledger.undoWallboxSettlement(rowID: joined.id))
+        #expect(ledger.wallboxSessionsForReview() == [original])
+        #expect(ledger.recentChargingSessions(for: "YSMOTHER").first?.wallbox == nil)
+        #expect(!ledger.undoWallboxSettlement(rowID: joined.id))
+    }
+
+    @Test("A guest's charge stays out of every car, survives a second import and can be undone")
+    func ownerMarksGuest() throws {
+        let ledger = VehicleDatabase.inMemory().charging
+        let unclear = HomeSessionAttribution.Decision.unassigned(.sharedChargerWithoutOverlap)
+        _ = ledger.recordWallboxSession(candidate(), decision: unclear, cost: fixedCost, locationName: "Home")
+        let original = try #require(ledger.wallboxSessionsForReview().first)
+        #expect(ledger.settleWallboxSession(rowID: original.id, vin: nil))
+        #expect(!ledger.settleWallboxSession(rowID: original.id, vin: vin), "a settled session is undone before it is changed")
+        #expect(ledger.recordWallboxSession(candidate(kwh: 16.4), decision: unclear, cost: fixedCost, locationName: "Home")?.kind == .updated)
+        let guest = try #require(ledger.wallboxSessionsForReview().first)
+        #expect(guest.vin.isEmpty)
+        #expect(guest.wallbox?.attribution == "owner_guest")
+        #expect(guest.wallbox?.energyKwh == 16.4)
+        #expect(ledger.undoWallboxSettlement(rowID: original.id))
+        #expect(ledger.wallboxSessionsForReview().first?.wallbox?.attribution == "unassigned_shared_charger")
+    }
+
+    @Test("A session no car recorded moves to the chosen car as its own row")
+    func ownerAssignsWithoutOverlap() throws {
+        let ledger = VehicleDatabase.inMemory().charging
+        _ = ledger.recordWallboxSession(candidate(), decision: .unassigned(.sharedChargerWithoutOverlap), cost: fixedCost, locationName: "Home")
+        let original = try #require(ledger.wallboxSessionsForReview().first)
+        #expect(ledger.settleWallboxSession(rowID: original.id, vin: vin))
+        #expect(ledger.recentChargingSessions(for: vin).map(\.id) == [original.id])
+        #expect(ledger.undoWallboxSettlement(rowID: original.id))
+        #expect(ledger.recentChargingSessions(for: vin).isEmpty)
+        #expect(ledger.wallboxSessionsForReview() == [original])
+    }
+
     @Test("A dedicated charger's session recorded with no battery reading is kept without inventing percentages")
     func noBatteryReading() throws {
         let ledger = VehicleDatabase.inMemory().charging

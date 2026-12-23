@@ -144,6 +144,10 @@ struct PlanTimeline: View {
             if let homeCharging {
                 ChargerScheduleRows(state: state, model: homeCharging, offersHomePlan: offersHomePlan)
             }
+            if let settings = state.energy.climateTimerSettings {
+                PanelRule()
+                timerSettingsRows(settings)
+            }
             if state.energy.pendingGlobalChargeTimer == true
                 || (state.energy.pendingClimateTimerCount ?? 0) > 0
                 || (state.energy.pendingClimateTimerDeletionCount ?? 0) > 0
@@ -467,5 +471,38 @@ struct PlanTimeline: View {
             parts.append(place)
         }
         return parts.joined(separator: " · ")
+    }
+}
+
+extension PlanTimeline {
+    func timerSettingsRows(_ settings: ClimateTimerSettings) -> some View {
+        let unknown = L10n.text("Not reported")
+        func level(_ value: Int?) -> String {
+            switch value {
+            case 0?: L10n.text("Off")
+            case 1?: L10n.text("Low")
+            case 2?: L10n.text("Medium")
+            case 3?: L10n.text("High")
+            default: unknown
+            }
+        }
+        let battery = switch settings.battery {
+        case .off?: L10n.text("Off")
+        case .whenPluggedIn?: L10n.text("When plugged in")
+        case nil: unknown
+        }
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(L10n.text("Climate timer settings")).hisType(.label, weight: .semibold)
+            KVRow(L10n.text("Temperature"), settings.temperatureCelsius.map {
+                Format.temperature(celsius: $0, unit: preferences.temperatureUnit)
+            } ?? unknown)
+            KVRow(L10n.text("Driver seat"), level(settings.driverSeat))
+            KVRow(L10n.text("Passenger seat"), level(settings.passengerSeat))
+            KVRow(L10n.text("Rear left seat"), level(settings.rearLeftSeat))
+            KVRow(L10n.text("Rear right seat"), level(settings.rearRightSeat))
+            KVRow(L10n.text("Steering wheel"), level(settings.steeringWheel))
+            KVRow(L10n.text("Battery preconditioning"), battery)
+        }
+        .padding(.vertical, 8)
     }
 }

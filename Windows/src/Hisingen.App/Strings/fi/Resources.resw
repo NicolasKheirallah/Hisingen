@@ -388,7 +388,7 @@
     <value>Wall power</value>
   </data>
   <data name="LogChargingSessionsHeading.AutomationProperties.Name" xml:space="preserve">
-    <value>Latausistunnot</value>
+    <value>Latauskerrat</value>
   </data>
   <data name="LogChargingSessionsHeading.Text" xml:space="preserve">
     <value>Latausistunnot</value>
@@ -670,7 +670,7 @@
     <value>Not signed in</value>
   </data>
   <data name="NowStatusOffline.Text" xml:space="preserve">
-    <value>Offline</value>
+    <value>Ei verkkoyhteyttä</value>
   </data>
   <data name="NowStatusReported.Text" xml:space="preserve">
     <value>Reported</value>
@@ -796,7 +796,7 @@
     <value>Planned average price</value>
   </data>
   <data name="PlanPlannerHeading.Text" xml:space="preserve">
-    <value>Lataussuunnittelija</value>
+    <value>Latauksen suunnittelija</value>
   </data>
   <data name="PlanPriceNowLabel.Text" xml:space="preserve">
     <value>Price now</value>
@@ -1099,7 +1099,7 @@
     <value>Sign-in failed. Try again.</value>
   </data>
   <data name="WelcomeSkipButton.Content" xml:space="preserve">
-    <value>Skip</value>
+    <value>Ohita</value>
   </data>
   <data name="WelcomeSubtitle.Text" xml:space="preserve">
     <value>Choose your car brand, then sign in. Features and remote commands are set in Settings.</value>
@@ -1288,7 +1288,7 @@
     <value>Attention needed</value>
   </data>
   <data name="TrayTooltipOffline" xml:space="preserve">
-    <value>Offline</value>
+    <value>Ei verkkoyhteyttä</value>
   </data>
   <data name="NowTitle.Text" xml:space="preserve">
     <value>Nyt</value>
@@ -1708,7 +1708,7 @@
     <value>Volvo refused access (HTTP {0}). In the Volvo developer portal, check the application's API key and that its scopes are granted, then sign in again.</value>
   </data>
   <data name="NowControlNotSent" xml:space="preserve">
-    <value>Not sent</value>
+    <value>Ei lähetetty</value>
   </data>
   <data name="NowControlNotAccepted" xml:space="preserve">
     <value>Not accepted</value>
@@ -2977,7 +2977,7 @@
     <value>Tallennettu paikka</value>
   </data>
   <data name="Settings.Electricity.OverstayScope" xml:space="preserve">
-    <value>Applies to</value>
+    <value>Koskee</value>
   </data>
   <data name="Settings.Electricity.OverstayTarget" xml:space="preserve">
     <value>Charger or location</value>
@@ -4254,6 +4254,57 @@
   <data name="Settings.Account.HealthReadExpiredDetail" xml:space="preserve">
     <value>The sign-in for readings has expired. Re-sign in to see the car again.</value>
   </data>
+  <data name="Settings.LocalData.Currency" xml:space="preserve">
+    <value>Ambiguous currencies</value>
+  </data>
+  <data name="Settings.LocalData.CurrencyNote" xml:space="preserve">
+    <value>Older charging sessions may only say “kr”. Choose the months and the currency they were paid in. Amounts are not changed.</value>
+  </data>
+  <data name="Settings.LocalData.CurrencyChoose" xml:space="preserve">
+    <value>Choose a currency</value>
+  </data>
+  <data name="Settings.LocalData.CurrencyPreview" xml:space="preserve">
+    <value>Find “kr” sessions</value>
+  </data>
+  <data name="Settings.LocalData.CurrencyPreviewHelp" xml:space="preserve">
+    <value>Lists the affected months without changing anything.</value>
+  </data>
+  <data name="Settings.LocalData.CurrencyApply" xml:space="preserve">
+    <value>Set currency</value>
+  </data>
+  <data name="Settings.LocalData.CurrencyApplyHelp" xml:space="preserve">
+    <value>Sets the chosen currency on the selected months.</value>
+  </data>
+  <data name="Settings.LocalData.CurrencyUndo" xml:space="preserve">
+    <value>Undo last repair</value>
+  </data>
+  <data name="Settings.LocalData.CurrencyUndoHelp" xml:space="preserve">
+    <value>Restores “kr” on the sessions from the latest repair.</value>
+  </data>
+  <data name="Settings.LocalData.CurrencyMonth" xml:space="preserve">
+    <value>{0}: {1} sessions, {2:N2} kr</value>
+  </data>
+  <data name="Settings.LocalData.CurrencyUnknown" xml:space="preserve">
+    <value>Sessions with a cost and no currency, left unchanged: {0}</value>
+  </data>
+  <data name="Settings.LocalData.CurrencyUnavailable" xml:space="preserve">
+    <value>Saved history is not available.</value>
+  </data>
+  <data name="Settings.LocalData.CurrencyDone" xml:space="preserve">
+    <value>Updated {0} sessions.</value>
+  </data>
+  <data name="Settings.LocalData.CurrencyFailed" xml:space="preserve">
+    <value>The currencies could not be updated.</value>
+  </data>
+  <data name="Settings.LocalData.CancelExport" xml:space="preserve">
+    <value>Cancel export</value>
+  </data>
+  <data name="Settings.LocalData.CancelExportHelp" xml:space="preserve">
+    <value>Stops the running export and removes the unfinished file.</value>
+  </data>
+  <data name="Settings.LocalData.ExportCancelled" xml:space="preserve">
+    <value>The export was cancelled.</value>
+  </data>
   <data name="WelcomeAddAccountButton.Content" xml:space="preserve">
     <value>Add an account or sign in later</value>
   </data>
@@ -4330,7 +4381,7 @@
     <value>Finish setup with the chosen brand, preset and consent.</value>
   </data>
   <data name="WelcomeSkipButton.AutomationProperties.Name" xml:space="preserve">
-    <value>Skip</value>
+    <value>Ohita</value>
   </data>
   <data name="WelcomeSkipButton.AutomationProperties.HelpText" xml:space="preserve">
     <value>Finish setup without signing in. You can add an account later.</value>
@@ -5125,7 +5176,7 @@
     <value>On</value>
   </data>
   <data name="Settings.Tray.Preview" xml:space="preserve">
-    <value>Esikatselu</value>
+    <value>Esikatsele</value>
   </data>
   <data name="WelcomeChooseBrand" xml:space="preserve">
     <value>Choose a car brand first.</value>
@@ -5380,7 +5431,7 @@
     <value>Raportoitu {0}</value>
   </data>
   <data name="NowExceptionReported" xml:space="preserve">
-    <value>Reported by the car</value>
+    <value>Auton ilmoittama</value>
   </data>
   <data name="NowOpeningsOpenCount" xml:space="preserve">
     <value>{0} auki</value>
@@ -5755,7 +5806,7 @@
     <value>Matala</value>
   </data>
   <data name="PlanHeatMedium.Content" xml:space="preserve">
-    <value>Medium</value>
+    <value>Keskitaso</value>
   </data>
   <data name="PlanHeatOff.Content" xml:space="preserve">
     <value>Pois</value>
@@ -6082,7 +6133,7 @@
     <value>Poista rutiini</value>
   </data>
   <data name="PlanDetailsDays" xml:space="preserve">
-    <value>Days</value>
+    <value>Päivät</value>
   </data>
   <data name="PlanDetailsKind" xml:space="preserve">
     <value>Tyyppi</value>
@@ -6310,10 +6361,10 @@
     <value>The car has not reported this card yet.</value>
   </data>
   <data name="PlanRearLeftSeatLabel" xml:space="preserve">
-    <value>Rear left seat</value>
+    <value>Vasen takaistuin</value>
   </data>
   <data name="PlanRearRightSeatLabel" xml:space="preserve">
-    <value>Rear right seat</value>
+    <value>Oikea takaistuin</value>
   </data>
   <data name="PlanReceiptsGroupName" xml:space="preserve">
     <value>Command receipts, {0} waiting</value>
@@ -6496,7 +6547,7 @@
     <value>Minimi…</value>
   </data>
   <data name="PlanSavedLocationUnnamed" xml:space="preserve">
-    <value>Unnamed place</value>
+    <value>Nimeämätön paikka</value>
   </data>
   <data name="PlanSavedLocationVehicleDefault" xml:space="preserve">
     <value>Vehicle default current</value>
@@ -6553,7 +6604,7 @@
     <value>Saved on this device</value>
   </data>
   <data name="PlanScheduleStateVehicle" xml:space="preserve">
-    <value>Reported by the car</value>
+    <value>Auton ilmoittama</value>
   </data>
   <data name="PlanScheduleType" xml:space="preserve">
     <value>Schedule type</value>
@@ -6847,7 +6898,7 @@
     <value>Charger Session Key</value>
   </data>
   <data name="LogExport.ChargingSessions" xml:space="preserve">
-    <value>Latausistunnot</value>
+    <value>Latauskerrat</value>
   </data>
   <data name="LogExport.Command" xml:space="preserve">
     <value>Command</value>
@@ -7045,7 +7096,7 @@
     <value>Title</value>
   </data>
   <data name="LogExport.Type" xml:space="preserve">
-    <value>Type</value>
+    <value>Tyyppi</value>
   </data>
   <data name="LogExport.Unit" xml:space="preserve">
     <value>Unit</value>
@@ -7153,7 +7204,7 @@
     <value>Viikko</value>
   </data>
   <data name="LogPeriodYear.Text" xml:space="preserve">
-    <value>Year</value>
+    <value>Vuosi</value>
   </data>
   <data name="LogPowerLegend.Text" xml:space="preserve">
     <value>Power up to {0}</value>

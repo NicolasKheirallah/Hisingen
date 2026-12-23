@@ -1,0 +1,1 @@
+- **Charts answer the keyboard.** Focus a History, house energy, price or solar chart to step through readings, jump between peaks and missing intervals or go to a date, and VoiceOver announces each value with its source and any gap before it.

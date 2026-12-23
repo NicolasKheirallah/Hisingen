@@ -32,6 +32,8 @@ extension ChargingSessionLedger {
         static let dedicated = "dedicated_pairing"
         static let sharedWithoutOverlap = "unassigned_shared_charger"
         static let anotherVehicle = "unassigned_other_vehicle"
+        static let ownerAssigned = "owner_assigned"
+        static let ownerGuest = "owner_guest"
     }
 
     private struct WallboxRowRef {

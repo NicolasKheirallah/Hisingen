@@ -19,6 +19,18 @@ extension PreferencesStore {
         d.set(sizes, forKey: Self.historyPageSizesKey)
     }
 
+    static let hiddenCardSectionsKey = "hidden_card_sections_v1"
+
+    func showsCardSection(_ section: CardSection) -> Bool {
+        !(d.stringArray(forKey: Self.hiddenCardSectionsKey) ?? []).contains(section.rawValue)
+    }
+
+    func setCardSection(_ section: CardSection, shown: Bool) {
+        var hidden = Set(d.stringArray(forKey: Self.hiddenCardSectionsKey) ?? [])
+        if shown { hidden.remove(section.rawValue) } else { hidden.insert(section.rawValue) }
+        d.set(hidden.sorted(), forKey: Self.hiddenCardSectionsKey)
+    }
+
     var features: FeatureSelection {
         get {
             if let values = d.array(forKey: "enabled_features_v2") as? [String] {
@@ -51,6 +63,14 @@ extension PreferencesStore {
     /// cards on it can never be read half-updated. Decoding failure returns the shipped layout
     /// instead of an empty panel: a corrupt layout should cost a reader their customisation,
     /// not their whole interface.
+    var simpleMode: Bool {
+        get { d.bool(forKey: "simple_mode_v1") }
+        set { d.set(newValue, forKey: "simple_mode_v1") }
+    }
+
+    /// What the panel draws. `tabComposition` stays the reader's own arrangement.
+    var displayedTabComposition: TabComposition { simpleMode ? .simple : tabComposition }
+
     var tabComposition: TabComposition {
         get {
             guard let data = d.data(forKey: Self.tabCompositionKey) else {

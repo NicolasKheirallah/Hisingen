@@ -405,11 +405,17 @@ enum DiagnosticLogExporter {
     }
 
     /// Convenience path used by the Settings export button.
-    static func buildReport(now: Date = Date(), database: VehicleDatabase? = nil) async throws -> Data {
+    ///
+    /// `lookback` limits every timed row: log entries, requests and commands. The counters and the
+    /// latest refresh state describe the moment of export and are not limited.
+    static func buildReport(now: Date = Date(), database: VehicleDatabase? = nil,
+                            lookback: TimeInterval = logLookback, fieldsOnly: Bool = false) async throws -> Data {
         async let apiPartitionsTask = APIDiagnosticLogStore.shared.partitions()
         async let diagnosticsTask = LatestDiagnosticsStore.shared.current()
         async let garageScanTask = GarageScanDiagnosticsStore.shared.current()
-        let apiPartitions = await apiPartitionsTask
+        let cutoff = now.addingTimeInterval(-lookback)
+        let apiPartitions = limited(await apiPartitionsTask, since: cutoff)
+        if fieldsOnly { return try FieldReport.make(meta: collectMeta(now: now), partitions: apiPartitions) }
         let refreshDiagnostics = await diagnosticsTask
         let garageScan = await garageScanTask
         let vdmsDiscovery = PolestarAPI.vdmsDiscoveryDiagnostics(now: now)
@@ -419,7 +425,7 @@ enum DiagnosticLogExporter {
         if let database {
             let formatter = Format.iso8601
             // Newest first; VINs and free-text errors pass the redactor on the way out.
-            commandAudits = database.history.recentCommandAudits(for: nil, limit: 25).map { audit in
+            commandAudits = database.history.recentCommandAudits(for: nil, limit: 25).filter { $0.executedAt >= cutoff }.map { audit in
                 [
                     "timestamp": formatter.string(from: audit.executedAt),
                     "command": audit.command,
@@ -441,13 +447,17 @@ enum DiagnosticLogExporter {
         }
 
         return try makeReport(meta: collectMeta(now: now),
-                              unifiedLog: collectUnifiedLogEntries(),
+                              unifiedLog: collectUnifiedLogEntries(lookback: lookback),
                               apiPartitions: apiPartitions,
                               refreshDiagnostics: refreshDiagnostics,
                               garageScan: garageScan,
                               vdmsDiscovery: vdmsDiscovery,
                               commandAudits: commandAudits,
                               databaseStats: databaseStats)
+    }
+
+    static func limited(_ partitions: [APILogPartition], since cutoff: Date) -> [APILogPartition] {
+        partitions.map { APILogPartition(key: $0.key, entries: $0.entries.filter { $0.timestamp >= cutoff }) }
     }
 
     private static func levelName(_ level: OSLogEntryLog.Level) -> String {

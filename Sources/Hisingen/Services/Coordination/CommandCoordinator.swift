@@ -81,6 +81,9 @@ enum RemoteCommandDispatchOutcome: Sendable {
     case sent(RemoteCommandOutcome)
     /// The command definitely did not reach the provider and may be retried safely.
     case deferred(reason: String)
+    /// The send failed in a way that does not prove the car never got it, such as a dropped
+    /// connection.
+    case uncertain(reason: String)
     /// Not sent: busy, missing context, gate refusal, declined authorization, or a
     /// provider failure. `reason` is the same copy `presentResult` showed.
     case refused(reason: String)
@@ -94,6 +97,17 @@ protocol RemoteCommandDispatching: AnyObject, Sendable {
     func selectVehicle(vin: String)
     func perform(_ command: RemoteCommand, origin: RemoteCommandOrigin) async -> RemoteCommandDispatchOutcome
     func perform(_ command: RemoteCommand, targetVIN: String?, origin: RemoteCommandOrigin) async -> RemoteCommandDispatchOutcome
+    /// Runs a saved routine for a person at the Mac. Nil when it could not start here.
+    @discardableResult
+    func runRoutine(_ routine: CommandRoutine, targetVIN: String,
+                    confirm: @escaping (CommandRoutine) -> Bool) async -> CommandRoutineReport?
+}
+
+extension RemoteCommandDispatching {
+    /// Only the app shell runs routines; the terminal sends single commands.
+    @discardableResult
+    func runRoutine(_ routine: CommandRoutine, targetVIN: String,
+                    confirm: @escaping (CommandRoutine) -> Bool) async -> CommandRoutineReport? { nil }
 }
 
 /// Owns the full remote-command pipeline: capability gating, biometric authorization,
@@ -197,33 +211,13 @@ final class CommandCoordinator {
             return .deferred(reason: message)
         }
         let executor = context.currentCommandExecutor()
-        let availability = CapabilityGate.availability(
-            for: command,
-            state: state,
-            brand: executor.brand,
-            polestarConnectionMode: preferences.polestarConnectionMode,
-            enabledFeatures: preferences.features.enabled,
-            commandInProgress: isInProgress || isAuthorizing,
-            volvoRestrictedScopesEnabled: preferences.volvoRestrictedScopesEnabled,
-            volvoGrantedScopes: Set(preferences.volvoGrantedScopes)
-        )
+        let availability = availability(
+            of: command, state: state, brand: executor.brand, busy: isInProgress || isAuthorizing)
         guard availability == .available else {
             if availability == .unavailableUntilRefresh, origin != .automation {
                 context.requestExpeditedRefresh()
             }
-            let message: String = {
-                switch availability {
-                case .disabledBySettings: return RemoteCommandError.disabled.localizedDescription
-                case .unavailableUntilRefresh: return RemoteCommandError.missingContext.localizedDescription
-                case .unavailableWhileBusy: return RemoteCommandError.busy.localizedDescription
-                case .notVehicleOwner: return availability.shortReason
-                    ?? RemoteCommandError.unsupported.localizedDescription
-                case .requiresAccountApproval: return availability.shortReason
-                    ?? RemoteCommandError.unsupported.localizedDescription
-                case .invalidSettings(let reason): return reason
-                default: return RemoteCommandError.unsupported.localizedDescription
-                }
-            }()
+            let message = Self.refusalMessage(for: availability)
             context.presentResult(
                 title: L10n.text("Command not sent"),
                 message: message,
@@ -280,6 +274,48 @@ final class CommandCoordinator {
         }
         return await execute(adapted, target: target, executor: executor,
                              origin: origin, previousChargeTarget: previousChargeTarget)
+    }
+
+    private func availability(of command: RemoteCommand, state: VehicleState, brand: VehicleBrand,
+                              busy: Bool) -> CommandAvailability {
+        CapabilityGate.availability(
+            for: command,
+            state: state,
+            brand: brand,
+            polestarConnectionMode: preferences.polestarConnectionMode,
+            enabledFeatures: preferences.features.enabled,
+            commandInProgress: busy,
+            volvoRestrictedScopesEnabled: preferences.volvoRestrictedScopesEnabled,
+            volvoGrantedScopes: Set(preferences.volvoGrantedScopes)
+        )
+    }
+
+    /// Why `perform` would refuse this command now, or nil when it would go on to ask for
+    /// approval. Another command being under way does not count: it ends by itself.
+    func refusalReason(for command: RemoteCommand, expectedVIN: String) -> String? {
+        guard let context else { return RemoteCommandError.missingContext.localizedDescription }
+        if preferences.isDemoMode { return L10n.text("Demo mode: commands are not sent to a vehicle.") }
+        guard context.sessionIsValid, let state = context.vehicleState else {
+            return RemoteCommandError.missingContext.localizedDescription
+        }
+        guard state.identity.vin.normalizedVIN == expectedVIN.normalizedVIN else {
+            return L10n.text("The target vehicle could not be loaded.")
+        }
+        let availability = availability(
+            of: command, state: state, brand: context.currentCommandExecutor().brand, busy: false)
+        return availability == .available ? nil : Self.refusalMessage(for: availability)
+    }
+
+    private static func refusalMessage(for availability: CommandAvailability) -> String {
+        switch availability {
+        case .disabledBySettings: return RemoteCommandError.disabled.localizedDescription
+        case .unavailableUntilRefresh: return RemoteCommandError.missingContext.localizedDescription
+        case .unavailableWhileBusy: return RemoteCommandError.busy.localizedDescription
+        case .notVehicleOwner, .requiresAccountApproval:
+            return availability.shortReason ?? RemoteCommandError.unsupported.localizedDescription
+        case .invalidSettings(let reason): return reason
+        default: return RemoteCommandError.unsupported.localizedDescription
+        }
     }
 
     private func isCurrentExecutionContext(_ target: RemoteCommandTarget) -> Bool {
@@ -422,7 +458,8 @@ final class CommandCoordinator {
                     ? RemoteCommandFollowUp(kind: .retry, command: command, targetVIN: target.vin)
                     : nil
             )
-            return .refused(reason: message)
+            return RemoteCommandFollowUp.permitsRetry(after: error)
+                ? .refused(reason: message) : .uncertain(reason: message)
         }
     }
 

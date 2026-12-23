@@ -6,7 +6,7 @@ again instead of being believed.
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, fields, replace
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -86,15 +86,27 @@ class SolarState:
     last_sent_at: datetime | None = None
     status: str = STATUS_NO_SURPLUS
     surplus_w: float | None = None
+    requested_a: int | None = None  # the last limit sent, whether or not the charger accepted it
+    requested_at: datetime | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Only what a restart needs. The delays start over, which errs towards waiting."""
-        return {"limit_a": self.limit_a}
+        data: dict[str, Any] = {"limit_a": self.limit_a}
+        if self.requested_at is not None:
+            data["requested_a"] = self.requested_a
+            data["requested_at"] = self.requested_at.isoformat()
+        return data
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "SolarState":
         limit = data.get("limit_a")
-        return cls(limit_a=int(limit) if limit is not None else None)
+        requested = data.get("requested_a")
+        stamp = data.get("requested_at")
+        return cls(
+            limit_a=int(limit) if limit is not None else None,
+            requested_a=int(requested) if requested is not None else None,
+            requested_at=datetime.fromisoformat(stamp) if stamp else None,
+        )
 
 
 @dataclass
@@ -179,8 +191,11 @@ def _paced(state: SolarState, now: datetime, action: Action) -> Action | None:
     return action
 
 
-def attempted(state: SolarState, now: datetime) -> None:
+def attempted(state: SolarState, now: datetime, action: Action | None = None) -> None:
     state.last_sent_at = now
+    if action is not None and action.limit_a is not None:
+        state.requested_a = action.limit_a
+        state.requested_at = now
 
 
 def applied(state: SolarState, action: Action) -> None:
@@ -195,6 +210,49 @@ def applied(state: SolarState, action: Action) -> None:
     state.surplus_since = None
     if action.limit_a == 0 or action.switch == "turn_off":
         state.deficit_since = None
+
+
+def rehearse(setup: SolarSetup, state: SolarState, now: datetime, plan_active: bool) -> list[dict[str, Any]]:
+    """What three overnight failures would leave behind, worked out on a copy of the state.
+
+    Nothing is sent. ``limit_a`` is the limit the charger would be left with, ``None`` when this
+    controller has set none, and ``limit_may_remain`` says whether it is below the normal one.
+    """
+    held = state.limit_a
+
+    def outcome(failure: str, fallback: str, limit: int | None, after_s: int = 0) -> dict[str, Any]:
+        return {
+            "failure": failure, "fallback": fallback, "after_s": after_s, "limit_a": limit,
+            "limit_may_remain": limit is not None and limit < setup.maximum_current,
+        }
+
+    if plan_active:
+        # A plan owns the charger: the meter is not read, and the plan is stored in Home Assistant.
+        return [
+            outcome("meter_loss", "plan_unaffected", held),
+            outcome("home_assistant_restart", "plan_resumes", held),
+            outcome("charger_unavailable", "plan_sends_nothing", held),
+        ]
+
+    # Run the real controller against a silent meter until it has nothing left to change.
+    trial = replace(state, last_sent_at=None, surplus_since=None, deficit_since=None)
+    after = 0
+    for seconds in (0, setup.stop_after_s + int(BETWEEN_COMMANDS.total_seconds())):
+        moment = now + timedelta(seconds=seconds)
+        status = "charging" if trial.limit_a != 0 else "connected"
+        action = step(setup, trial, Reading(status, None, None), moment)
+        if action is not None:
+            attempted(trial, moment, action)
+            applied(trial, action)
+            after = seconds
+    paused = trial.limit_a == 0
+    if paused and held != 0:
+        after = setup.stop_after_s
+    return [
+        outcome("meter_loss", "pauses" if paused else "no_change", trial.limit_a, after),
+        outcome("home_assistant_restart", "keeps_limit", held),
+        outcome("charger_unavailable", "sends_nothing", held),
+    ]
 
 
 def release(setup: SolarSetup, state: SolarState) -> Action | None:

@@ -44,7 +44,8 @@ struct HouseEnergyOverview: View {
     private func dayChart(_ days: [Day], use: HistoryInsights.DailyUse) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HistoryScrubChart(items: days, date: { $0.start }, ruleUnit: .day,
-                              callout: { "\(Format.shortDate(date: $0.start)) · \(Format.energyKwh($0.kwh))" }) {
+                              callout: { "\(Format.shortDate(date: $0.start)) · \(Format.energyKwh($0.kwh))" },
+                              value: { $0.kwh }, source: L10n.text("House meter"), spacing: .every(86_400)) {
                 ForEach(days) { day in
                     BarMark(x: .value(L10n.text("Date"), day.start, unit: .day), y: .value(L10n.text("Energy"), day.kwh))
                         .foregroundStyle(use.weekStart.map { day.start >= $0 } == true

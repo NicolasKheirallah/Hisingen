@@ -1,0 +1,1 @@
+- **Rules can set a charge target or charging current.** Off until you allow it, limited to supported values and read back from the car like any other command.

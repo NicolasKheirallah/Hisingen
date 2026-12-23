@@ -1,0 +1,1 @@
+- **Reconcile a bill with your charging.** History can import a CSV of your electricity bill with your own column mapping and duplicate detection, then list taxes, standing fees, missing intervals and energy with no charging session separately.

@@ -10,6 +10,9 @@ struct MileageLogExport: Sendable {
         let purpose: TripPurpose?
         let startOdometerKm: Double?
         let endOdometerKm: Double?
+        /// Names of the places the trip started and ended in; a typed address wins over them.
+        var startPlaceName: String? = nil
+        var endPlaceName: String? = nil
     }
 
     static let header = [
@@ -43,7 +46,9 @@ struct MileageLogExport: Sendable {
             case .privateTrip: "Private"
             case nil: "Unclassified"
             }
-            let place: [String] = [Self.text(line.details.startPlace), Self.text(line.details.endPlace)]
+            let from = line.details.startPlace.isEmpty ? line.startPlaceName ?? "" : line.details.startPlace
+            let to = line.details.endPlace.isEmpty ? line.endPlaceName ?? "" : line.details.endPlace
+            let place: [String] = [Self.text(from), Self.text(to)]
             let when: [String] = [day.string(from: line.trip.startedAt), time.string(from: line.trip.startedAt),
                                   time.string(from: line.trip.endedAt)]
             let distance: [String] = [number(line.startOdometerKm, 0), number(line.endOdometerKm, 0),

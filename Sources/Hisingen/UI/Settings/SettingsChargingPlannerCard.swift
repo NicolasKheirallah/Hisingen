@@ -63,10 +63,18 @@ struct SettingsChargingPlannerCard: View {
 @MainActor
 struct PlannerAutoStartControl: View {
     let binder: PreferenceBinder
+    /// Whether the car takes start commands from Hisingen, where the caller knows.
+    var carAcceptsStart: Bool?
+
+    @Environment(\.homeCharging) private var homeCharging
 
     @State private var showAutoStartConfirmation = false
 
     private var prefs: PreferencesStore { binder.preferences }
+
+    private var vin: String { prefs.plannerTargetVIN ?? prefs.vin }
+
+    private var homeAssistantRunsPlan: Bool { homeCharging?.ownsPlan(for: vin) == true }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -77,11 +85,13 @@ struct PlannerAutoStartControl: View {
                             .hisType(.body, weight: .medium)
                         InformationButton(message: L10n.text("When the planned window opens, Hisingen sends the same start-charging command as the Controls tab, only while the vehicle is plugged in and below its charge limit. Requires the Charging Controls feature."))
                     }
-                    Text(L10n.text("This Mac must be awake with Hisingen open when each window starts and ends."))
-                        .hisType(.caption)
-                        .hisCaptionLeading()
-                        .fixedSize(horizontal: false, vertical: true)
-                        .foregroundStyle(.secondary)
+                    if !homeAssistantRunsPlan {
+                        Text(L10n.text("This Mac must be awake with Hisingen open when each window starts and ends."))
+                            .hisType(.caption)
+                            .hisCaptionLeading()
+                            .fixedSize(horizontal: false, vertical: true)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 Spacer()
                 Toggle("", isOn: Binding(
@@ -101,12 +111,24 @@ struct PlannerAutoStartControl: View {
                     .controlSize(.small)
             }
 
-            if prefs.plannerAutoStartEnabled {
+            if let homeCharging, !vin.isEmpty {
+                PlannerExecutorRow(binder: binder, model: homeCharging, vin: vin, carAcceptsStart: carAcceptsStart)
+                if prefs.plannerAutoStartEnabled {
+                    PlannerSendToHomeRow(model: homeCharging, vin: vin)
+                }
+            }
+
+            if prefs.plannerAutoStartEnabled, !homeAssistantRunsPlan, prefs.plannerExecutor(for: vin) == .vehicle {
                 Text(L10n.text("At the end, Hisingen asks the car to resume its schedule. Charging may continue."))
                     .hisType(.caption)
                     .hisCaptionLeading()
                     .fixedSize(horizontal: false, vertical: true)
                     .foregroundStyle(.secondary)
+            }
+
+            if let homeCharging, !vin.isEmpty {
+                PlannerResultList(ledger: homeCharging.database.chargingPlans, vin: vin,
+                                  chargers: homeCharging.pairings)
             }
 
             Divider().opacity(HisingenTheme.dividerOpacity)

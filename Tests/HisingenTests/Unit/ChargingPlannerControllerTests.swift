@@ -114,6 +114,42 @@ struct ChargingPlannerControllerTests {
         }
     }
 
+    // MARK: - Handover, sleep and the last start
+
+    @Test
+    func aChosenDeviceTakesOverOnlyAfterItsReadBack() async {
+        let harness = PlannerHarness()
+        harness.preferences.plannerAutoStartEnabled = true
+        let vin = harness.vin
+        harness.preferences.setPlannerHandover(
+            PlanHandover(target: .charger(identity: "box"), requestedAt: harness.now), for: vin)
+
+        await harness.controller.evaluate()
+        #expect(harness.preferences.plannerExecutor(for: vin) == .vehicle)
+
+        harness.advance(to: harness.now.addingTimeInterval(PlanHandover.timeout))
+        await harness.controller.evaluate()
+        await harness.controller.evaluate()
+        #expect(harness.preferences.plannerExecutor(for: vin) == .vehicle)
+        #expect(harness.notifier.notices.filter { $0.body.contains(PlanHandover.text(for: .destinationUnreadable)) }.count == 1)
+    }
+
+    @Test
+    func aWindowSleptThroughBlocksNewStartsUntilTheCarReportsItStopped() async {
+        let harness = PlannerHarness(vehicleState: vehicle(connection: .connected))
+        harness.preferences.plannerAutoStartEnabled = true
+        let vin = harness.vin
+        let end = harness.now.addingTimeInterval(-ChargingPlannerDecisions.stopWindowGrace - 60)
+        harness.preferences.setPlannerWindow(DateInterval(start: end.addingTimeInterval(-3_600), end: end), for: vin)
+        harness.sleep = [DateInterval(start: end.addingTimeInterval(-600), end: harness.now)]
+
+        await harness.controller.evaluate()
+        await settle()
+
+        #expect(harness.preferences.unconfirmedPlannerStop(for: vin)?.windowEnd == end)
+        #expect(await harness.charger.dispatchCount == 0)
+    }
+
     // MARK: - Window-start banner
 
     @Test
@@ -693,6 +729,115 @@ struct ChargingPlannerControllerTests {
 
 // MARK: - Home Assistant ownership
 
+/// The planner's commands go to one device only: the one the reader chose.
+@Suite(.serialized)
+@MainActor
+struct ChargingPlannerExecutorTests {
+    private let executor = PlannerExecutor.charger(identity: "easee|EH1|CAR")
+
+    private func harness(_ answers: [PlannerChargerOutcome] = []) -> PlannerHarness {
+        let harness = PlannerHarness(vehicleState: vehicle(connection: .connected), chargerAnswers: answers)
+        harness.preferences.plannerAutoStartEnabled = true
+        harness.preferences.setPlannerExecutor(executor, for: harness.vin)
+        return harness
+    }
+
+    private func pass(_ harness: PlannerHarness) async {
+        await harness.controller.evaluate()
+        await settle()
+    }
+
+    @Test
+    func theChosenChargerStartsAndPausesAndTheCarGetsNothing() async throws {
+        let harness = harness()
+        await pass(harness)
+        #expect(harness.wallbox.commands == [.start])
+        #expect(harness.preferences.plannerWindowExecutor(for: harness.vin) == executor)
+
+        let window = try #require(harness.preferences.plannerWindow(for: harness.vin))
+        harness.advance(to: window.end)
+        await pass(harness)
+        #expect(harness.wallbox.commands == [.start, .pause])
+        #expect(harness.preferences.plannerWindow(for: harness.vin) == nil)
+        #expect(await harness.charger.dispatchCount == 0)
+        #expect(await harness.charger.stopCount == 0)
+    }
+
+    @Test
+    func anUnansweredStartIsNeitherRepeatedNorSentToTheCar() async throws {
+        let harness = harness([.uncertain(reason: "no answer")])
+        await pass(harness)
+        await pass(harness)
+        #expect(harness.wallbox.commands == [.start])
+        #expect(await harness.charger.dispatchCount == 0)
+        #expect(harness.notifier.notices.contains { $0.body.contains(L10n.text("The charger did not confirm the planned start. Check whether the car is charging.")) })
+        // The charger may be running, so the window's end still pauses it.
+        let window = try #require(harness.preferences.plannerWindow(for: harness.vin))
+        harness.advance(to: window.end)
+        await pass(harness)
+        #expect(harness.wallbox.commands == [.start, .pause])
+    }
+
+    @Test
+    func aRefusedChargerIsRetriedThenGivenUpWithoutTryingTheCar() async {
+        let limit = ChargingPlannerController.maxRefusedSends
+        let harness = harness(Array(repeating: .notSent(reason: "offline"), count: limit))
+        for _ in 0..<(limit + 2) { await pass(harness) }
+        #expect(harness.wallbox.commands.count == limit)
+        #expect(await harness.charger.dispatchCount == 0)
+        #expect(harness.preferences.plannerWindow(for: harness.vin) == nil)
+    }
+
+    @Test
+    func changingTheDeviceMidWindowStillPausesTheOneThatStarted() async throws {
+        let harness = harness()
+        await pass(harness)
+        harness.preferences.setPlannerExecutor(.vehicle, for: harness.vin)
+        let window = try #require(harness.preferences.plannerWindow(for: harness.vin))
+        harness.advance(to: window.end)
+        await pass(harness)
+        #expect(harness.wallbox.commands == [.start, .pause])
+        #expect(await harness.charger.stopCount == 0)
+    }
+
+    @Test
+    func anUnconfirmedPauseIsRetriedThenReported() async throws {
+        let limit = ChargingPlannerController.maxRefusedSends
+        let harness = harness([.confirmed] + Array(repeating: .uncertain(reason: "no answer"), count: limit))
+        await pass(harness)
+        let window = try #require(harness.preferences.plannerWindow(for: harness.vin))
+        harness.advance(to: window.end)
+        for _ in 0..<limit { await pass(harness) }
+        #expect(harness.wallbox.commands.filter { $0 == .pause }.count == limit)
+        #expect(harness.notifier.notices.last?.body == L10n.text("The charger did not confirm the pause at the end of the window. Charging may continue."))
+    }
+
+    @Test
+    func aWindowSleptThroughIsExplainedAndNotReplayed() async {
+        let start = plannerDate(2026, 2, 10, 0, 0)
+        let harness = PlannerHarness(now: start, vehicleState: vehicle(connection: .connected))
+        harness.preferences.plannerAutoStartEnabled = true
+        harness.preferences.notifyPlannerWindowStart = false
+        await pass(harness)
+        harness.sleep = [DateInterval(start: plannerDate(2026, 2, 10, 1, 0), end: plannerDate(2026, 2, 10, 23, 0))]
+        harness.advance(to: plannerDate(2026, 2, 10, 23, 30))
+        await pass(harness)
+        let bodies = harness.notifier.notices.map(\.body)
+        #expect(bodies.filter { $0.contains(L10n.text("This Mac was asleep. Nothing was sent.")) }.count == 1)
+        await pass(harness)
+        #expect(harness.notifier.notices.count == bodies.count)
+    }
+
+    @Test
+    func theStoredChoiceRoundTripsAndIgnoresUnknownValues() {
+        for value in [PlannerExecutor.vehicle, executor] {
+            #expect(PlannerExecutor(storageValue: value.storageValue) == value)
+        }
+        #expect(PlannerExecutor(storageValue: "charger:") == nil)
+        #expect(PlannerExecutor(storageValue: "other") == nil)
+    }
+}
+
 @Suite(.serialized)
 @MainActor
 struct ChargingPlannerOwnershipTests {
@@ -775,12 +920,19 @@ private final class PlannerHarness {
     let timer: FakeTimerWait
     let charger: FakeCharger
     let sleeper: FakeSleeper
+    let wallbox: FakeWallbox
+    private let sleepBox: SleepBox
+    var sleep: [DateInterval] {
+        get { sleepBox.intervals }
+        set { sleepBox.intervals = newValue }
+    }
     let controller: ChargingPlannerController
     private let latest: StateBox
     private let clock: ClockBox
 
     var preferences: PreferencesStore { scoped.store }
     var now: Date { clock.value }
+    var vin: String { latest.state.identity.vin }
 
     func changeVIN(_ vin: String) { latest.state.identity.vin = vin }
 
@@ -795,8 +947,13 @@ private final class PlannerHarness {
         outcomes: [RemoteCommandDispatchOutcome] = [],
         stopOutcomes: [RemoteCommandDispatchOutcome] = [],
         plannerOwned: @escaping (String) -> Bool = { _ in false },
-        powerLimit: ChargingPowerLimit? = nil
+        powerLimit: ChargingPowerLimit? = nil,
+        chargerAnswers: [PlannerChargerOutcome] = []
     ) {
+        let wallbox = FakeWallbox(answers: chargerAnswers)
+        let sleepBox = SleepBox()
+        self.sleepBox = sleepBox
+        self.wallbox = wallbox
         let scopedPreferences = ScopedPreferences(label: "ChargingPlannerController")
         let store = scopedPreferences.store
         let priceSource = FakePriceSource(series: series)
@@ -831,11 +988,31 @@ private final class PlannerHarness {
             activeVINs: { [] },
             startCharging: { _ in await charger.dispatch() },
             stopCharging: { _ in await charger.stop() },
+            commandCharger: { kind, _, _ in wallbox.command(kind) },
             sleepPrevention: sleeper,
             powerLimit: { _ in powerLimit },
+            sleepIntervals: { sleepBox.intervals },
             now: { clock.value },
             wait: { seconds in try await timer.wait(seconds) }
         )
+    }
+}
+
+@MainActor
+private final class SleepBox {
+    var intervals: [DateInterval] = []
+}
+
+@MainActor
+private final class FakeWallbox {
+    private(set) var commands: [HomeChargerCommandKind] = []
+    private var answers: [PlannerChargerOutcome]
+
+    init(answers: [PlannerChargerOutcome]) { self.answers = answers }
+
+    func command(_ kind: HomeChargerCommandKind) -> PlannerChargerOutcome {
+        commands.append(kind)
+        return answers.isEmpty ? .confirmed : answers.removeFirst()
     }
 }
 

@@ -440,14 +440,20 @@ struct ChargingControlsCard: View {
         .hisAnimation(Motion.layout, value: state.energy.pendingChargeNowOverride)
     }
 
-    /// The Polestar ID path can send an override but cannot read one back, so the card would
-    /// otherwise say nothing after the reader pressed Charge Now. The note names the action and
-    /// the gap; it never claims the override is still active. It appears only within the note
-    /// window, so it explains a recent press instead of nagging permanently.
+    /// The Polestar ID path can send an override but cannot read one back, so the note says what
+    /// the car reported since the press and never claims the override is still active.
     private var chargeOverrideStateNote: String? {
         guard state.energy.chargeNowActive == nil,
-              ChargeOverrideEvidence.hasRecentOverride(state.commandState.receipts) else { return nil }
-        return L10n.text("Hisingen sent Charge Now, but this provider does not report whether the schedule override is still active.")
+              let outcome = ChargeOverrideEvidence.outcome(for: state) else { return nil }
+        let sent = outcome.startedOverride
+            ? L10n.text("Charge Now was sent.")
+            : L10n.text("Resume Schedule was sent.")
+        let reading = switch outcome.charging {
+        case true?: L10n.text("The car has since reported that it is charging.")
+        case false?: L10n.text("The car has since reported that it is not charging.")
+        case nil: L10n.text("No reading from the car since, so charging is unknown.")
+        }
+        return sent + " " + reading + " " + L10n.text("This provider does not report whether the override is active.")
     }
 
     @ViewBuilder

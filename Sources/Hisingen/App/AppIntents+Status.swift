@@ -12,13 +12,17 @@ struct GetVehicleBatteryIntent: AppIntent {
                description: "Vehicle nickname or VIN (optional)")
     var vehicle: String?
 
+    @Parameter(title: "Car")
+    var car: CarEntity?
+
     @MainActor
-    func perform() async throws -> some ProvidesDialog & ReturnsValue<String> {
+    func perform() async throws -> some ProvidesDialog & ReturnsValue<String> & ShowsSnippetView {
         let preferences = PreferencesStore.shared
         let store = AutomationHandoff.sharedStateStore
-        guard let vin = AutomationHandoff.resolveVIN(from: vehicle),
+        guard let vin = AutomationHandoff.resolveVIN(from: car?.id ?? vehicle),
               let state = store.snapshot(for: vin) else {
-            return .result(value: "--", dialog: IntentDialog(stringLiteral: L10n.text("No vehicle telemetry available in Hisingen.")))
+            return .result(value: "--", dialog: IntentDialog(stringLiteral: L10n.text("No vehicle telemetry available in Hisingen.")),
+                           view: OptionalCarAnswerView(answer: nil))
         }
         var parts: [String] = []
         if let battery = state.energy.batteryPercentage {
@@ -37,10 +41,11 @@ struct GetVehicleBatteryIntent: AppIntent {
             }
         }
         let summary = parts.joined(separator: ", ")
-        let nick = preferences.vehicleNickname(for: vin)
-        let model = nick.isEmpty ? (state.identity.modelName ?? L10n.text("Vehicle")) : nick
-        let response = L10n.format("%@: %@.", model, summary)
-        return .result(value: response, dialog: IntentDialog(stringLiteral: response))
+        let response = L10n.format("%@: %@.", CarAnswer.name(for: state, preferences: preferences), summary)
+        let answer = CarAnswer.make(state: state, preferences: preferences,
+                                    figures: CarAnswer.energyFigures(state: state, unit: preferences.distanceUnit))
+        return .result(value: response, dialog: IntentDialog(stringLiteral: answer.spoken),
+                       view: OptionalCarAnswerView(answer: answer))
     }
 }
 
@@ -95,10 +100,14 @@ struct GetVehicleStatusIntent: AppIntent {
                description: "Vehicle nickname or VIN (optional)")
     var vehicle: String?
 
+    @Parameter(title: "Car")
+    var car: CarEntity?
+
     @MainActor
-    func perform() async throws -> some ProvidesDialog & ReturnsValue<String> {
-        guard let (state, preferences) = AutomationHandoff.snapshot(for: vehicle) else {
-            return .result(value: "--", dialog: IntentDialog(stringLiteral: L10n.text("No vehicle telemetry available in Hisingen.")))
+    func perform() async throws -> some ProvidesDialog & ReturnsValue<String> & ShowsSnippetView {
+        guard let (state, preferences) = AutomationHandoff.snapshot(for: car?.id ?? vehicle) else {
+            return .result(value: "--", dialog: IntentDialog(stringLiteral: L10n.text("No vehicle telemetry available in Hisingen.")),
+                           view: OptionalCarAnswerView(answer: nil))
         }
         var details: [String] = []
         if let locked = state.exteriorStatus?.isLocked { details.append(locked ? L10n.text("locked") : L10n.text("unlocked")) }
@@ -106,10 +115,12 @@ struct GetVehicleStatusIntent: AppIntent {
             details.append(exterior.itemsNeedingAttention.map(\.displayName).joined(separator: ", "))
         }
         details.append(state.stateSummary.message)
-        let nick = preferences.vehicleNickname(for: state.identity.vin)
-        let name = nick.isEmpty ? (state.identity.modelName ?? L10n.text("Vehicle")) : nick
-        let response = L10n.format("%@: %@. Data %@.", name, details.joined(separator: "; "), Format.relativeAge(since: state.dataTimestamp))
-        return .result(value: response, dialog: IntentDialog(stringLiteral: response))
+        let answer = CarAnswer.make(state: state, preferences: preferences, figures: [
+            .init(label: L10n.text("Vehicle Status"), value: details.joined(separator: "; "))
+        ])
+        let response = L10n.format("%@: %@. Data %@.", answer.name, details.joined(separator: "; "), answer.age)
+        return .result(value: response, dialog: IntentDialog(stringLiteral: response),
+                       view: OptionalCarAnswerView(answer: answer))
     }
 }
 
@@ -122,9 +133,12 @@ struct GetRecentTripsIntent: AppIntent {
                description: "Vehicle nickname or VIN (optional)")
     var vehicle: String?
 
+    @Parameter(title: "Car")
+    var car: CarEntity?
+
     @MainActor
     func perform() async throws -> some ProvidesDialog & ReturnsValue<String> {
-        guard let (state, preferences) = AutomationHandoff.snapshot(for: vehicle) else {
+        guard let (state, preferences) = AutomationHandoff.snapshot(for: car?.id ?? vehicle) else {
             return .result(value: "--", dialog: IntentDialog(stringLiteral: L10n.text("No vehicle telemetry available in Hisingen.")))
         }
         // Push the 7-day bound into SQL instead of decoding up to 20k telemetry rows per run.
@@ -164,9 +178,12 @@ struct GetEnergyBreakdownIntent: AppIntent {
                description: "Vehicle nickname or VIN (optional)")
     var vehicle: String?
 
+    @Parameter(title: "Car")
+    var car: CarEntity?
+
     @MainActor
     func perform() async throws -> some ProvidesDialog & ReturnsValue<String> {
-        guard let (state, _) = AutomationHandoff.snapshot(for: vehicle) else {
+        guard let (state, _) = AutomationHandoff.snapshot(for: car?.id ?? vehicle) else {
             return .result(value: "--", dialog: IntentDialog(stringLiteral: L10n.text("No vehicle telemetry available in Hisingen.")))
         }
         guard let breakdown = state.energy.diagnostics?.energyBreakdown, breakdown.hasData else {
@@ -199,9 +216,12 @@ struct GetTirePressuresIntent: AppIntent {
                description: "Vehicle nickname or VIN (optional)")
     var vehicle: String?
 
+    @Parameter(title: "Car")
+    var car: CarEntity?
+
     @MainActor
     func perform() async throws -> some ProvidesDialog & ReturnsValue<String> {
-        guard let (state, _) = AutomationHandoff.snapshot(for: vehicle) else {
+        guard let (state, _) = AutomationHandoff.snapshot(for: car?.id ?? vehicle) else {
             return .result(value: "--", dialog: IntentDialog(stringLiteral: L10n.text("No vehicle telemetry available in Hisingen.")))
         }
         guard let tyres = state.maintenance.details?.tyres, !tyres.isEmpty else {

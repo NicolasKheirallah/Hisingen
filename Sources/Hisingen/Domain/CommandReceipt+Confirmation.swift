@@ -1,12 +1,7 @@
 import Foundation
 
 extension CommandReceipt {
-    var isClimateCommand: Bool {
-        switch command {
-        case .startClimate, .stopClimate: return true
-        default: return false
-        }
-    }
+    var isClimateCommand: Bool { command?.isClimateCommand == true }
 
     var confirmationFeatures: FeatureSelection? {
         guard supportsTelemetryConfirmation, let command else { return nil }
@@ -14,11 +9,7 @@ extension CommandReceipt {
     }
 
     var supportsTelemetryConfirmation: Bool {
-        // Volvo's command API currently has no climate-status reading. Treat its provider
-        // acknowledgement as terminal instead of polling for five minutes for data that
-        // cannot arrive. A nil brand preserves legacy receipts written before this field.
-        if providerBrand == .volvo, isClimateCommand { return false }
-        return command?.descriptor.proofReading != nil
+        command?.isObservable(on: providerBrand) == true
     }
 
     var confirmationConflictKey: String? { command?.confirmationConflictKey }
@@ -70,5 +61,23 @@ extension CommandReceipt {
         var updated = self
         updated.status = .confirmed(at: confirmedAt)
         return updated
+    }
+}
+
+extension RemoteCommand {
+    var isClimateCommand: Bool {
+        switch self {
+        case .startClimate, .stopClimate: return true
+        default: return false
+        }
+    }
+
+    /// Whether a later reading from the car can prove this command took effect.
+    func isObservable(on brand: VehicleBrand?) -> Bool {
+        // Volvo's command API currently has no climate-status reading. Treat its provider
+        // acknowledgement as terminal instead of polling for five minutes for data that
+        // cannot arrive. A nil brand preserves legacy receipts written before this field.
+        if brand == .volvo, isClimateCommand { return false }
+        return descriptor.proofReading != nil
     }
 }

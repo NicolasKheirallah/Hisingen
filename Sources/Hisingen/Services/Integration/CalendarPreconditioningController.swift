@@ -34,12 +34,19 @@ enum CalendarPreconditioningPlanner {
             }
             .sorted { $0.startDate < $1.startDate }
     }
+
+    /// The due events a pause skips. The moment that counts is when climate would have started.
+    static func paused(_ due: [CalendarPreconditioningEvent], leadTimeMinutes: Int,
+                       isPaused: (Date) -> Bool) -> [CalendarPreconditioningEvent] {
+        let lead = TimeInterval(max(1, leadTimeMinutes) * 60)
+        return due.filter { isPaused($0.startDate.addingTimeInterval(-lead)) }
+    }
 }
 
 enum CalendarPreconditioningDispatchDecision {
     static func consumesOccurrence(_ outcome: RemoteCommandDispatchOutcome) -> Bool {
         switch outcome {
-        case .sent, .refused: return true
+        case .sent, .refused, .uncertain: return true
         case .deferred: return false
         }
     }
@@ -54,6 +61,7 @@ final class CalendarPreconditioningController {
     private let preferences: PreferencesStore
     private let eventStore: EKEventStore
     private let sendClimateStart: (String?) async -> RemoteCommandDispatchOutcome
+    private let isPaused: @MainActor (String?, Date, Date) -> Bool
     private let scheduler = AsyncTimerLoop()
     private var observers: [NSObjectProtocol] = []
     private var evaluationInProgress = false
@@ -65,7 +73,9 @@ final class CalendarPreconditioningController {
     private static let lookaheadInterval: TimeInterval = 48 * 3_600
 
     init(preferences: PreferencesStore, eventStore: EKEventStore = EKEventStore(),
+         isPaused: @escaping @MainActor (String?, Date, Date) -> Bool = { _, _, _ in false },
          sendClimateStart: @escaping (String?) async -> RemoteCommandDispatchOutcome) {
+        self.isPaused = isPaused
         self.preferences = preferences
         self.eventStore = eventStore
         self.sendClimateStart = sendClimateStart
@@ -145,7 +155,11 @@ final class CalendarPreconditioningController {
             from: candidates, now: now, leadTimeMinutes: lead,
             firedOccurrenceKeys: Set(fired.keys)
         )
-        guard let event = due.first else {
+        let paused = CalendarPreconditioningPlanner.paused(due, leadTimeMinutes: lead) {
+            isPaused(preferences.calendarPreconditioningTargetVIN, $0, now)
+        }
+        for event in paused { fired[event.occurrenceKey] = now.timeIntervalSince1970 }
+        guard let event = due.first(where: { !paused.contains($0) }) else {
             persist(fired, ifDifferentFrom: stored)
             scheduleNext(now: now)
             return

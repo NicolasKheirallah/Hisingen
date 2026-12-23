@@ -99,13 +99,26 @@ final class HomeChargingModel: ObservableObject {
     @Published private(set) var lastKnown: [String: HomeChargingChargerSnapshot] = [:]
     @Published private(set) var pairing: HomeChargingPairing?
     @Published private(set) var link: Link = .notConfigured
-    @Published private(set) var telemetry = HomeChargerTelemetry()
+    @Published private(set) var telemetry = HomeChargerTelemetry() {
+        didSet { if let pairing { noteFaults(telemetry, pairing: pairing) } }
+    }
+    /// Read from the store on first use; kept by `noteFaults`.
+    @Published var faultLog = ChargerFaultLog()
+    var drawnPhases: [String: (phases: [Int], at: Date)] = [:]
+    /// Bumped when the saved timer hours change, so the drift row reads again.
+    @Published var timerIntentRevision = 0
     @Published private(set) var lastContact: Date?
     @Published private(set) var command = HomeChargerCommandTracker()
+    /// True when the last failed command broke off without an answer, so the charger may still act on it.
+    private(set) var lastCommandMayHaveArrived = false
     @Published var planStatus: HomeChargingPlanStatus?
     @Published var planRecord: HomeChargingPlanRecord?
     @Published private(set) var capabilities = HomeChargingCapabilities()
     @Published var componentInstalled: Bool?
+    /// Mapped entities the last read did not find: renamed or removed in Home Assistant.
+    @Published private(set) var missingEntities: [String] = []
+    /// Solar charging as the Home Assistant component reports it. Read only.
+    @Published private(set) var solarStatus: HomeSolarStatus?
     @Published private(set) var syncState: SyncState = .idle
     /// The Tibber home that prices sessions, when the reader connected one.
     @Published private(set) var tibberHome: TibberHome?
@@ -141,6 +154,7 @@ final class HomeChargingModel: ObservableObject {
     /// Tibber's live stream, when the connected home has a Pulse (or Watty) reader paired. It reads
     /// the house the Perific meter would, and the production a grid meter cannot see.
     let tibberLive: TibberLiveModel
+    private let tibberSignIn = TibberSignIn()
 
     let preferences: PreferencesStore
     let database: VehicleDatabase
@@ -207,6 +221,7 @@ final class HomeChargingModel: ObservableObject {
         self.houseMeter = HouseMeterModel(preferences: preferences, dependencies: dependencies)
         self.tibberLive = TibberLiveModel(preferences: preferences, dependencies: dependencies)
         self.store = HomeChargingStore(defaults: preferences.d, keychain: preferences.keychain)
+        self.faultLog = store.faultLog
         self.pairings = store.pairings
         self.pairing = self.pairings.first
         self.planRecord = self.pairings.first.flatMap { store.planRecord(for: $0) }
@@ -653,7 +668,9 @@ final class HomeChargingModel: ObservableObject {
     }
 
     private func trackedEntityIDs(_ pairing: HomeChargingPairing) -> [String] {
-        pairing.entities.allEntityIDs + [HomeChargingPlanEntity.id(chargerID: pairing.chargerID)]
+        pairing.entities.allEntityIDs + [HomeChargingPlanEntity.id(chargerID: pairing.chargerID),
+                                          HomeSolarEntity.id(chargerID: pairing.chargerID)]
+            + (pairing.energySources?.entityIDs ?? [])
     }
 
     private func refreshStates(client: HomeAssistantClient, pairing: HomeChargingPairing) async throws {
@@ -661,6 +678,7 @@ final class HomeChargingModel: ObservableObject {
         for id in trackedEntityIDs(pairing) {
             if let state = latest[id] { apply(state) } else { table[id] = nil }
         }
+        missingEntities = pairing.entities.allEntityIDs.filter { latest[$0] == nil }
         lastContact = dependencies.now()
         recompute()
     }
@@ -742,6 +760,8 @@ final class HomeChargingModel: ObservableObject {
         } else {
             planStatus = nil
         }
+        solarStatus = HomeSolarStatus.updated(
+            solarStatus, entity: table[HomeSolarEntity.id(chargerID: pairing.chargerID)], chargerID: pairing.chargerID)
         capabilities = HomeChargingCapabilities.evaluate(
             batterySensor: pairing.entities.vehicleBattery.flatMap { table[$0] },
             configured: pairing.entities.vehicleBattery != nil, now: now)
@@ -887,12 +907,14 @@ final class HomeChargingModel: ObservableObject {
                 provider = created
             }
             let telemetry = try await provider.telemetry(chargerID: candidate.chargerID, now: now)
+            noteFaults(telemetry, pairing: candidate)
             return HomeChargingChargerSnapshot(
                 link: .live, telemetry: telemetry, lastContact: now, planStatus: nil, sessionPeakKw: nil)
         }
         guard let client = makeClient(for: candidate) else { throw HomeAssistantError.unauthorized }
         let states = try await fetchStates(client: client, pairing: candidate)
         let telemetry = HomeChargerTelemetry.make(from: states, map: candidate.entities)
+        noteFaults(telemetry, pairing: candidate)
         let plan = states[HomeChargingPlanEntity.id(chargerID: candidate.chargerID)]
             .flatMap { HomeChargingPlanStatus(entity: $0) }
         return HomeChargingChargerSnapshot(
@@ -971,6 +993,7 @@ final class HomeChargingModel: ObservableObject {
         if wasLive { stop() }
         pairingRevision &+= 1
         store.removePairing(identity: identity)
+        faultLog = store.faultLog
         pairings = store.pairings
         lastKnown.removeValue(forKey: identity)
         lastNexBlueImport = nil
@@ -1217,7 +1240,9 @@ final class HomeChargingModel: ObservableObject {
         return share
     }
 
-    func updateGridTariff(_ tariff: GridTariff) {
+    /// `peakFeeFrom` is the day a changed power-peak rule applies from; earlier days keep the old one.
+    func updateGridTariff(_ tariff: GridTariff, peakFeeFrom: Date = Date()) {
+        let tariff = tariff.keepingPeakRules(of: gridTariff, from: tariff.region.calendar.startOfDay(for: peakFeeFrom))
         store.gridTariff = tariff
         gridTariff = tariff
     }
@@ -1249,7 +1274,8 @@ final class HomeChargingModel: ObservableObject {
         guard let home = store.tibberHome,
               let fetch = tibberPriceSource() else { return nil }
         return PlannerPriceProvider.TibberSource(
-            homeID: home.id,
+            // The suffix drops the cached prices when the Data API is connected or removed.
+            homeID: hasTibberGridPrices ? home.id + "|grid" : home.id,
             gridTariff: gridTariff,
             currency: home.priceCurrency,
             timeZoneIdentifier: home.timeZone,
@@ -1265,7 +1291,9 @@ final class HomeChargingModel: ObservableObject {
         let currency = store.tibberHome?.priceCurrency
         let fee = pairing?.networkFeeOrePerKwh ?? 0
         let tariff = fee > 0 ? GridTariff.flat(orePerKwh: fee) : gridTariff
-        guard let points = try? await fetch(start.addingTimeInterval(-900), end.addingTimeInterval(900)) else { return nil }
+        guard var points = try? await fetch(start.addingTimeInterval(-900), end.addingTimeInterval(900)) else { return nil }
+        // A fee typed on the paired charger still wins.
+        if fee > 0 { points = points.map { var point = $0; point.gridPerKwh = nil; return point } }
         return SessionPriceSeries.tibber(points, gridTariff: tariff, contract: preferences.electricityRatePolicy.contract,
                                          currency: currency, from: start, to: end)
     }
@@ -1275,13 +1303,64 @@ final class HomeChargingModel: ObservableObject {
         guard let home = store.tibberHome, let token = (try? store.tibberToken()) ?? nil, !token.isEmpty else { return nil }
         let client = TibberClient(token: token, transport: dependencies.transport)
         let homeID = home.id
-        return { from, to in try await client.prices(homeID: homeID, from: from, to: to) }
+        return { [weak self] from, to in
+            var points = try await client.prices(homeID: homeID, from: from, to: to)
+            // The Data API adds the grid company's and the state's part. Without it the tariff applies.
+            guard let extra = try? await TibberDataClient.shared.prices(
+                homeID: homeID, from: from, to: to,
+                load: { [weak self] in self?.store.tibberDataCredentials() },
+                save: { [weak self] in try self?.store.saveTibberDataCredentials($0) }) else { return points }
+            let byStart = Dictionary(extra.map { ($0.start, $0) }, uniquingKeysWith: { first, _ in first })
+            for index in points.indices {
+                // An hourly slot takes the quarter that starts it.
+                if let row = byStart[points[index].start], let grid = row.thirdParty {
+                    points[index].gridPerKwh = grid
+                }
+            }
+            return points
+        }
+    }
+
+    var hasTibberGridPrices: Bool { store.tibberDataCredentials() != nil }
+
+    /// Signs in with the reader's own Data API client and keeps it only if it returns grid prices.
+    func connectTibberGridPrices(clientID: String, clientSecret: String) async throws {
+        guard let home = tibberHome else { return }
+        let id = clientID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let secret = clientSecret.trimmingCharacters(in: .whitespacesAndNewlines)
+        let state = TibberDataClient.randomToken()
+        let verifier = TibberDataClient.randomToken()
+        let code = try await tibberSignIn.code(clientID: id, state: state, verifier: verifier)
+        var credentials = try await TibberDataClient.shared.exchange(
+            code: code, verifier: verifier, clientID: id, clientSecret: secret)
+        let now = Date()
+        let box = TibberCredentialBox(credentials)
+        let rows = try await TibberDataClient.shared.prices(
+            homeID: home.id, from: now.addingTimeInterval(-3_600), to: now,
+            load: { box.value }, save: { box.value = $0 })
+        guard rows.contains(where: { $0.thirdParty != nil }) else { throw TibberDataError.noPrices }
+        credentials = box.value
+        guard tibberHome?.id == home.id else { return }
+        try store.saveTibberDataCredentials(credentials)
+        tibberGridPricesChanged()
+    }
+
+    func disconnectTibberGridPrices() throws {
+        tibberSignIn.cancel()
+        try store.deleteTibberDataCredentials()
+        tibberGridPricesChanged()
+    }
+
+    private func tibberGridPricesChanged() {
+        objectWillChange.send()
+        lastSyncAt = nil
+        if pairing != nil { Task { await syncAndReprice() } }
     }
 
     private func entsoePriceSource() -> (@Sendable (Date, Date) async throws -> [HomePricePoint])? {
-        guard let zone = preferences.europeanSpotZone,
-              let token = (try? preferences.keychain.readENTSOEToken()) ?? nil,
-              !token.isEmpty else { return nil }
+        guard let zone = preferences.europeanSpotZone else { return nil }
+        let token = zone.isOctopusAgile ? "" : ((try? preferences.keychain.readENTSOEToken()) ?? nil) ?? ""
+        guard zone.isOctopusAgile || !token.isEmpty else { return nil }
         let currency = preferences.currencySymbol
         return { from, to in
             guard let prices = await ENTSOEDayAheadClient.shared.prices(zone: zone, token: token, from: from, to: to),
@@ -1335,6 +1414,15 @@ final class HomeChargingModel: ObservableObject {
         start()
     }
 
+    /// Saves a change to the live pairing that needs no reconnect.
+    func updatePairing(_ change: (inout HomeChargingPairing) -> Void) {
+        guard var current = pairing else { return }
+        change(&current)
+        store.upsert(current)
+        pairings = store.pairings
+        pairing = current
+    }
+
     func updateNetworkFee(_ orePerKwh: Double) {
         guard var current = pairing else { return }
         current.networkFeeOrePerKwh = max(0, orePerKwh)
@@ -1376,6 +1464,7 @@ final class HomeChargingModel: ObservableObject {
         stop()
         pairingRevision &+= 1
         store.eraseAll()
+        faultLog = ChargerFaultLog()
         houseMeter.forgetMeter()
         consumptionCache = nil
         gridTariff = .none
@@ -1488,6 +1577,7 @@ final class HomeChargingModel: ObservableObject {
     func send(_ kind: HomeChargerCommandKind) async {
         guard let pairing else { return }
         guard !command.isPending, !timerWriteInFlight else { return }
+        lastCommandMayHaveArrived = false
         let now = dependencies.now()
         if pairing.source.isDirect {
             await sendDirect(kind, pairing: pairing, now: now)
@@ -1520,8 +1610,10 @@ final class HomeChargingModel: ObservableObject {
             command.accepted(now: dependencies.now())
             nudgePoll()
         } catch let error as HomeAssistantError {
+            lastCommandMayHaveArrived = error.leavesCommandInDoubt
             command.rejected(reason: Self.reasonText(error), now: dependencies.now())
         } catch {
+            lastCommandMayHaveArrived = true
             command.rejected(reason: error.localizedDescription, now: dependencies.now())
         }
         objectWillChange.send()
@@ -1593,9 +1685,11 @@ final class HomeChargingModel: ObservableObject {
                     nudgePoll()
                 }
             }
+            lastCommandMayHaveArrived = error.leavesCommandInDoubt
             command.rejected(reason: error.errorDescription ?? "", now: dependencies.now())
         } catch {
             guard pairingRevision == revision, command.phase == sentPhase else { return }
+            lastCommandMayHaveArrived = true
             command.rejected(reason: error.localizedDescription, now: dependencies.now())
         }
         objectWillChange.send()
@@ -1690,6 +1784,7 @@ final class HomeChargingModel: ObservableObject {
         try await provider.saveTimer(preview, now: dependencies.now) {
             self.pairingRevision == revision && self.link == .live && self.preferences.electricityPriceZone == preview.zone
         }
+        rememberTimer([.init(preview.item)], zone: preview.schedule.timeZone, chargerID: preview.chargerID)
         nudgePoll()
     }
 
@@ -1702,6 +1797,12 @@ final class HomeChargingModel: ObservableObject {
         try await provider.changeTimer(chargerID: chargerID, expected: expected, index: index, item: item) {
             self.pairingRevision == revision && self.link == .live && !self.command.isPending
         }
+        var items = expected.items
+        if items.indices.contains(index) {
+            if let item { items[index] = item } else { items.remove(at: index) }
+        }
+        rememberTimer(items.filter(\.enabled).map(HomeTimerIntent.Window.init), zone: expected.timeZone,
+                      chargerID: chargerID)
         nudgePoll()
     }
 
@@ -1730,6 +1831,8 @@ final class HomeChargingModel: ObservableObject {
         try await provider.saveNightSchedule(schedule, expected: expected, chargerID: pairing.chargerID) {
             self.pairingRevision == revision && self.link == .live && !self.command.isPending
         }
+        rememberTimer(schedule.map { [.init(startMinute: $0.startMinute, stopMinute: $0.stopMinute)] } ?? [],
+                      zone: schedule?.timeZone ?? pairing.timeZone, chargerID: pairing.chargerID)
         nudgePoll()
     }
 
@@ -1846,6 +1949,44 @@ final class HomeChargingModel: ObservableObject {
         }
     }
 
+    // MARK: - Sessions without a car
+
+    /// One charger session, with the cars that charged during it.
+    struct SessionReview: Identifiable, Equatable, Sendable {
+        var session: HistoricalChargingSession
+        /// Every car whose own charging overlaps, longest overlap first.
+        var overlaps: [ObservedVehicleSession]
+        var id: String { session.id }
+        var isSettled: Bool {
+            [ChargingSessionLedger.WallboxAttribution.ownerAssigned, ChargingSessionLedger.WallboxAttribution.ownerGuest]
+                .contains(session.wallbox?.attribution)
+        }
+    }
+
+    func sessionsForReview() async -> [SessionReview] {
+        let ledger = database.charging
+        return await Task.detached {
+            ledger.wallboxSessionsForReview().map { session in
+                let start = session.wallbox?.startedAt ?? session.startedAt
+                let end = session.wallbox?.endedAt ?? session.endedAt ?? session.startedAt
+                func overlap(_ car: ObservedVehicleSession) -> TimeInterval {
+                    min(car.end, end).timeIntervalSince(max(car.start, start))
+                }
+                return SessionReview(session: session, overlaps: ledger.observedVehicleSessions(from: start, to: end)
+                    .filter { overlap($0) > 0 }.sorted { overlap($0) > overlap($1) })
+            }
+        }.value
+    }
+
+    /// Stores whose charge it was. A `nil` car is a guest.
+    func settleSession(_ id: String, vin: String?) {
+        if database.charging.settleWallboxSession(rowID: id, vin: vin) { historyRevision += 1 }
+    }
+
+    func undoSettledSession(_ id: String) {
+        if database.charging.undoWallboxSettlement(rowID: id) { historyRevision += 1 }
+    }
+
     static let maxNexBlueBackfill: TimeInterval = 366 * 86_400
 
     var canBackfillNexBlue: Bool {
@@ -1868,4 +2009,11 @@ extension EnvironmentValues {
         get { self[HomeChargingModelKey.self] }
         set { self[HomeChargingModelKey.self] = newValue }
     }
+}
+
+/// Holds a token rotated during the first read, before anything is saved.
+@MainActor
+private final class TibberCredentialBox {
+    var value: TibberDataCredentials
+    init(_ value: TibberDataCredentials) { self.value = value }
 }

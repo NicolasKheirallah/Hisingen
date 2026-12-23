@@ -1,0 +1,1 @@
+- **Hiding a card now says what relies on its data.** When no other card shows a reading, Hisingen names the reports and rules that use it and lets you keep reading it or stop.

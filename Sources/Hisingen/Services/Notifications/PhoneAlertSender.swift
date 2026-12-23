@@ -11,6 +11,30 @@ extension PreferencesStore {
     }
 }
 
+/// The kind of place phone alerts go to. Privacy is chosen for each one.
+enum PhoneDestination: String, CaseIterable, Sendable {
+    case ntfy, homeAssistant
+}
+
+extension PreferencesStore {
+    private static func genericPhoneAlertKey(_ destination: PhoneDestination) -> String {
+        "phone_alerts_generic_\(destination.rawValue)"
+    }
+
+    func setGenericPhoneAlerts(_ generic: Bool, for destination: PhoneDestination) {
+        d.set(generic, forKey: Self.genericPhoneAlertKey(destination))
+    }
+
+    func genericPhoneAlertsChosen(for destination: PhoneDestination) -> Bool {
+        d.bool(forKey: Self.genericPhoneAlertKey(destination))
+    }
+
+    /// Destinations that receive only the generic text. Private notification details covers them all.
+    var genericPhoneDestinations: Set<PhoneDestination> {
+        Set(PhoneDestination.allCases.filter { privateNotificationDetails || genericPhoneAlertsChosen(for: $0) })
+    }
+}
+
 /// The one place alerts are copied to: an ntfy topic, or a phone in the reader's Home Assistant.
 enum PhoneAlertTarget: Codable, Equatable, Sendable {
     case ntfy(server: String, topic: String, token: String?)
@@ -18,6 +42,13 @@ enum PhoneAlertTarget: Codable, Equatable, Sendable {
     case homeAssistant(service: String)
 
     static let defaultServer = "https://ntfy.sh"
+
+    var destination: PhoneDestination {
+        switch self {
+        case .ntfy: return .ntfy
+        case .homeAssistant: return .homeAssistant
+        }
+    }
 
     static func ntfy(server: String, topic: String, tokenText: String) throws -> Self {
         let name = topic.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -58,14 +89,22 @@ struct PhoneAlert: Equatable, Sendable {
     var isUrgent = false
     /// Arrives without a sound: a routine alert, or one sent in the reader's quiet hours.
     var isQuiet = false
+
+    /// What a private destination receives. It is built from fixed text only, so no name, place or
+    /// identifier from the original alert can reach it.
+    var generic: PhoneAlert {
+        PhoneAlert(title: "Hisingen", body: L10n.text("Open Hisingen for details."),
+                   isUrgent: isUrgent, isQuiet: isQuiet)
+    }
 }
 
-/// Copies an alert to the phone. It sends the text the Mac's own banner shows, so private banners
-/// stay private on the phone as well.
+/// Copies an alert to the phone. It sends the text the Mac's own banner shows, or only the generic
+/// text to a destination set to private.
 struct PhoneAlertSender: Sendable {
     let keychain: KeychainStore
     /// The Home Assistant address the reader saved for home charging.
     var homeAssistantAddress: String?
+    var genericDestinations: Set<PhoneDestination> = []
     var transport: any HomeAssistantTransport = URLSessionHomeAssistantTransport()
 
     func readTarget() async throws -> PhoneAlertTarget? {
@@ -79,6 +118,7 @@ struct PhoneAlertSender: Sendable {
 
     func send(_ alert: PhoneAlert) async throws {
         guard let target = try await readTarget() else { throw PhoneAlertError.notSetUp }
+        let alert = genericDestinations.contains(target.destination) ? alert.generic : alert
         switch target {
         case .ntfy(let server, let topic, let token):
             let (_, response) = try await transport.send(try Self.ntfyRequest(alert, server: server, topic: topic, token: token))

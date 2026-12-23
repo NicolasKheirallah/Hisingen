@@ -29,9 +29,6 @@ final class PreferencesStore {
     init(defaults: UserDefaults = .standard, keychain: KeychainStore = .app) {
         d = defaults
         self.keychain = keychain
-        if !Self.demoModeAvailable {
-            defaults.removeObject(forKey: "demo_mode_v1")
-        }
     }
     var cachedEmail: String?
     /// One Keychain migration attempt per process. A failed attempt leaves the legacy value in
@@ -101,6 +98,30 @@ final class PreferencesStore {
         ("planner_notified_window_ends_v2", .vehicleDerived, { d, key, vin in
             removeDictionaryEntry(key, vin: vin, from: d)
         }),
+        ("planner_windows_v1", .vehicleDerived, { d, key, vin in
+            removeDictionaryEntry(key, vin: vin, from: d)
+        }),
+        ("planner_window_executors_v1", .vehicleDerived, { d, key, vin in
+            removeDictionaryEntry(key, vin: vin, from: d)
+        }),
+        ("planner_executors_v1", .readerAuthored, { d, key, vin in
+            removeDictionaryEntry(key, vin: vin, from: d)
+        }),
+        ("planner_handovers_v1", .readerAuthored, { d, key, vin in
+            removeDictionaryEntry(key, vin: vin, from: d)
+        }),
+        ("planner_unconfirmed_stops_v1", .vehicleDerived, { d, key, vin in
+            removeDictionaryEntry(key, vin: vin, from: d)
+        }),
+        ("planner_limit_overrides_v1", .vehicleDerived, { d, key, vin in
+            removeDictionaryEntry(key, vin: vin, from: d)
+        }),
+        ("planner_car_timers_v1", .vehicleDerived, { d, key, vin in
+            removeDictionaryEntry(key, vin: vin, from: d)
+        }),
+        ("planner_last_start_v1", .vehicleDerived, { d, key, vin in
+            removeDictionaryEntry(key, vin: vin, from: d)
+        }),
         ("history_selected_session_v1", .readerAuthored, { d, key, vin in
             removeDictionaryEntry(key, vin: vin, from: d)
         }),
@@ -120,6 +141,9 @@ final class PreferencesStore {
             removeDictionaryEntry(key, vin: vin, from: d)
         }),
         ("vehicle_now_controls_v1", .readerAuthored, { d, key, vin in
+            removeDictionaryEntry(key, vin: vin, from: d)
+        }),
+        (vehicleAutomationPausesKey, .readerAuthored, { d, key, vin in
             removeDictionaryEntry(key, vin: vin, from: d)
         }),
         ("vehicle_themes_v1", .readerAuthored, { d, key, vin in

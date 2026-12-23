@@ -1,0 +1,1 @@
+- **You can try Hisingen without signing in.** Try with sample data on the sign-in screen shows an invented car; it raises no alerts, is never remembered as one of your cars, and Exit demo removes anything entered there.

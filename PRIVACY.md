@@ -56,9 +56,13 @@ Hisingen contacts these only after you set them up.
 | Home Assistant | Your access token, charger requests, commands and charging plans, to the address you enter |
 | NexBlue, Easee or Zaptec | Your sign-in for that service, then requests for charger status and sessions, charger commands and, where supported, schedules |
 | Tibber | Your access token, and requests for your home's prices, consumption, production and live power |
+| Tibber Data API (optional) | Your own client ID and secret and the sign-in tokens, and requests for your home's prices |
 | Perific | Your sign-in for that service, then requests for house-meter readings |
 | Elpriset just nu.se | The price zone and date |
 | ENTSO-E | Your token, the price zone and the dates |
+| Octopus Energy | The Agile region letter and dates, only after you turn that region on. No account or key |
+| A webhook in an automation rule | The rule's identifier, the kind of start and the time, to the address you enter. No VIN or location |
+| evcc | A read request to the local address you enter. No token and no commands |
 | Electricity Maps | Your token and the grid zone |
 | ntfy | The title and text of each phone alert, to `ntfy.sh` or the server you enter |
 

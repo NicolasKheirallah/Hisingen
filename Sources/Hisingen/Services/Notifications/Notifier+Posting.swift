@@ -88,10 +88,17 @@ extension Notifier {
     func postNotice(identifier: String, thread: String, title: String,
                             body: String, subtitle: String? = nil, vin: String? = nil,
                             urgency: Urgency = .info, category: String? = nil,
-                            respectQuietHours: Bool = true) {
+                            respectQuietHours: Bool = true, incident: [String] = []) {
         // Every banner funnels through here, so the Notifications switch covers the notice
         // entry points too, not only the telemetry path that checks it before calling in.
         guard preferences.features.contains(.notifications) else { return }
+        // A repeat of a condition that has not recovered joins its incident instead of alerting again.
+        if let vin, !incident.isEmpty {
+            var incidents = AlertIncidents.load(from: defaults)
+            let isNew = incidents.admit(vin: vin, conditions: incident, title: title)
+            incidents.save(to: defaults)
+            guard isNew else { return }
+        }
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body

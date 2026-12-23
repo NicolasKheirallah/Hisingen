@@ -44,6 +44,7 @@ enum SpotlightIndexer {
     static func removeAll() {
         guard CSSearchableIndex.isIndexingAvailable() else { return }
         CSSearchableIndex.default().deleteSearchableItems(withDomainIdentifiers: [domainIdentifier]) { _ in }
+        SpotlightHistoryIndexer.removeAll()
     }
 
     /// Removes one vehicle, for a sign-out that leaves the account connected.
@@ -53,6 +54,7 @@ enum SpotlightIndexer {
 
     /// Removes the signed-out account's vehicles without clearing another brand's entries.
     static func removeVehicles(_ vins: [String]) {
+        SpotlightHistoryIndexer.remove(vins: vins.map { $0.normalizedVIN }.filter { !$0.isEmpty })
         let identifiers = vins
             .map { $0.normalizedVIN }
             .filter { !$0.isEmpty }

@@ -30,6 +30,8 @@ struct PeriodReportCard: View {
     @State private var periodsBack = 0
     @State private var showMaintenanceSheet = false
     @State private var showComparison = false
+    @State private var showYearInReview = false
+    @State private var showHistoryQuery = false
     @State private var showOwnershipSheet = false
     @State private var saveNotice: String?
 
@@ -40,6 +42,11 @@ struct PeriodReportCard: View {
                 Button(L10n.text("Compare periods")) { showComparison = true }
                     .buttonStyle(.hisSecondary)
                     .keyboardShortcut("c", modifiers: [.command, .option])
+                Button(L10n.text("Year in review")) { showYearInReview = true }
+                    .buttonStyle(.hisSecondary)
+                    .disabled(state.identity.vin.isEmpty)
+                Button(L10n.text("Ask your history")) { showHistoryQuery = true }
+                    .buttonStyle(.hisSecondary)
                     .disabled(state.identity.vin.isEmpty)
                 if isLoading {
                     ProgressView().controlSize(.small)
@@ -52,8 +59,14 @@ struct PeriodReportCard: View {
                     depreciation(report)
                     Divider().opacity(HisingenTheme.dividerOpacity)
                     trips(report)
+                    ForEach(TripExtra.totals(report.extras), id: \.currencyCode) { total in
+                        KVRow(L10n.text("Tolls and parking"),
+                              TripExtra.format(total.amount, currencyCode: total.currencyCode))
+                    }
                     Divider().opacity(HisingenTheme.dividerOpacity)
                     maintenanceLog
+                    DueDatesSection(history: history, vin: state.identity.vin)
+                    OwnershipRecordsSection(history: history, vin: state.identity.vin)
                     Divider().opacity(HisingenTheme.dividerOpacity)
                     actions(report)
                 } else {
@@ -63,6 +76,8 @@ struct PeriodReportCard: View {
                         message: L10n.text("Pick another week or month, or drive the car so there is something to report."),
                         actions: { EmptyView() })
                     maintenanceLog
+                    DueDatesSection(history: history, vin: state.identity.vin)
+                    OwnershipRecordsSection(history: history, vin: state.identity.vin)
                     Button(L10n.text("Ownership figures")) { showOwnershipSheet = true }
                         .buttonStyle(.hisSecondary)
                 }
@@ -72,6 +87,12 @@ struct PeriodReportCard: View {
         .sheet(isPresented: $showComparison) {
             ReportComparison(history: history, fleet: fleet, vin: state.identity.vin, period: selectedPeriod)
                 .defaultAppStorage(preferences.d)
+        }
+        .sheet(isPresented: $showHistoryQuery) {
+            HistoryQuerySheet(history: history, vin: state.identity.vin)
+        }
+        .sheet(isPresented: $showYearInReview) {
+            YearInReviewSheet(history: history, vin: state.identity.vin)
         }
         .sheet(isPresented: $showMaintenanceSheet) { maintenanceSheet }
         .sheet(isPresented: $showOwnershipSheet) { ownershipSheet }

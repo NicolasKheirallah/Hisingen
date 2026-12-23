@@ -1,0 +1,1 @@
+- **Simple mode for the panel.** A short set of cards with every warning, chosen under tabs and cards. Your own layout returns unchanged in Full mode.

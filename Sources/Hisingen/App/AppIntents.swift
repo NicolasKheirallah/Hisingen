@@ -116,7 +116,7 @@ enum AutomationHandoff {
         switch outcome {
         case .sent: return L10n.text("Command accepted; waiting for the vehicle to report the result.")
         case .deferred(let reason): return reason
-        case .refused(let reason): return reason
+        case .refused(let reason), .uncertain(let reason): return reason
         }
     }
 
@@ -201,6 +201,7 @@ struct HisingenShortcuts: AppShortcutsProvider {
             intent: GetVehicleBatteryIntent(),
             phrases: [
                 "Check \(.applicationName) battery",
+                "Check \(\.$car) battery with \(.applicationName)",
                 "What is my \(.applicationName) charge level?",
                 "How much range is left in \(.applicationName)?"
             ],
@@ -209,7 +210,7 @@ struct HisingenShortcuts: AppShortcutsProvider {
         )
         AppShortcut(
             intent: LockVehicleIntent(),
-            phrases: ["Lock my car with \(.applicationName)"],
+            phrases: ["Lock my car with \(.applicationName)", "Lock \(\.$car) with \(.applicationName)"],
             shortTitle: "Lock Vehicle",
             systemImageName: "lock.fill"
         )
@@ -233,7 +234,7 @@ struct HisingenShortcuts: AppShortcutsProvider {
         )
         AppShortcut(
             intent: GetVehicleStatusIntent(),
-            phrases: ["Check my vehicle with \(.applicationName)"],
+            phrases: ["Check my vehicle with \(.applicationName)", "Check \(\.$car) with \(.applicationName)"],
             shortTitle: "Vehicle Status",
             systemImageName: "car.badge.gearshape"
         )

@@ -266,6 +266,10 @@ struct PriceCurveView: View {
             .chartXScale(domain: domainStart...domainEnd)
             .chartYScale(domain: axis.domain)
             .chartXSelection(value: $scrubDate)
+            .chartKeyboardNavigation(selection: $scrubDate, source: L10n.text("Published electricity prices"),
+                                     spacing: .every(bars.first.map { $0.end.timeIntervalSince($0.start) } ?? 3_600)) {
+                bars.map { ChartReading(date: $0.start, value: $0.price, text: "\(Format.shortDate(date: $0.start)) · \(readout(for: $0))") }
+            }
             .chartXAxis {
                 AxisMarks(values: ticks) { value in
                     if let date = value.as(Date.self), calendar.component(.hour, from: date) == 0 {

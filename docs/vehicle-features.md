@@ -34,6 +34,24 @@ See [Install](install.md) to set up either brand.
 
 A recognised model has not necessarily been tested in every year and region. Other cars can appear when Volvo's API lists them. If you have tried one, [report what worked](https://github.com/NicolasKheirallah/Hisingen/issues/new?template=vehicle_compatibility.md).
 
+## Verified support and owner reports
+
+The two are kept apart. A row moves to **Verified** only when a maintainer has checked it on that car. An owner report is what one person saw on one car, and it is never counted as verified.
+
+To report, use **Copy owner report** under Settings, Features, Vehicle Capability Matrix and paste it into a [compatibility report](https://github.com/NicolasKheirallah/Hisingen/issues/new?template=vehicle_compatibility.md). The copied text holds brand, model, year, connection type, app version and the capability assessment. It holds no VIN, registration number, name, position or account. Do not add them.
+
+### Verified
+
+| Model | Year | Connection | What was checked | Date |
+|---|---|---|---|---|
+| None recorded yet | | | | |
+
+### Owner reports
+
+| Model | Year | Connection | Reported working | Reported not working | Issue |
+|---|---|---|---|---|---|
+| None recorded yet | | | | | |
+
 ## Battery and range
 
 For electric cars and plug-in hybrids, Hisingen can show the charge level, electric range, charging state and power, AC or DC, current and voltage, charge target, current limit, estimated completion and consumption.
@@ -129,3 +147,12 @@ Below the specifications, the capabilities card lists what the provider says thi
 - **Backend Control Settings:** the number of charge locations and timers the car allows, and whether it supports departure times, current limits and optimised charging.
 - **Backend Reporting:** what the car says about itself, such as trip reporting, parking assistance and bidirectional charging. These are not controls.
 - **Unwired Backend Fields:** fields the provider sends that Hisingen does not use yet, shown as received. They help when you [report a compatibility result](https://github.com/NicolasKheirallah/Hisingen/issues/new?template=vehicle_compatibility.md).
+
+## Further readings
+
+- **Climate timer settings.** With the Polestar Developer Portal, Plan lists the temperature, each seat, the steering wheel and the battery preset that the climate timers apply. A setting the car does not report reads **Not reported**. The battery preset describes timers only; Hisingen cannot start battery conditioning on demand.
+- **Charge Now without a status.** Where the service cannot say whether the override is active, the charging card says what was sent and what the car has reported about charging since.
+- **Pollen and outdoor air.** The weather popover shows the European air quality index and, in season, pollen from the CAMS forecast via Open-Meteo, with the hour the values are for. These describe the air around the car, not the cabin, and are available in Europe.
+- **Last parked position.** With **Store precise location history** on, Car shows the last recorded position when the car reports none, marked as recorded. Turning the setting off or erasing locations removes it.
+- **Plug & Charge.** Car shows whether the vehicle reports support and whether a contract certificate is present. The service does not report activation, and Hisingen never stores or shows the certificate ID.
+- **Power taken from the battery.** While the car reports discharging (vehicle to load or home) and **Store charging history** is on, Log lists each stretch under Battery Level with the start and end charge. It is kept apart from charging and parked drain. The car reports no exported energy, so no kWh figure is given. The low battery alert also applies during export.

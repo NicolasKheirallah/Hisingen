@@ -49,6 +49,7 @@ struct SettingsNotificationsCard: View {
                             summaryRows
                             soundAndQuietRows
                             Divider().opacity(HisingenTheme.dividerOpacity).padding(.vertical, 2)
+                            openIncidentRows
                             PhoneAlertRows(binder: binder)
                             Divider().opacity(HisingenTheme.dividerOpacity).padding(.vertical, 2)
                             badgeAndMuteRows
@@ -74,6 +75,33 @@ struct SettingsNotificationsCard: View {
                 .hisAnimation(Motion.layout, value: prefs.quietHoursEnabled)
             }
             .hisAnimation(Motion.entrance, value: notificationPermission)
+        }
+    }
+
+    // MARK: - Open incidents
+
+    @ViewBuilder
+    private var openIncidentRows: some View {
+        let incidents = AlertIncidents.load(from: prefs.d).list
+        if !incidents.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(L10n.text("Open Incidents")).hisType(.body, weight: .medium)
+                Text(L10n.text("Each condition alerts once and again only after it has recovered."))
+                    .hisType(.micro).foregroundStyle(.secondary)
+                ForEach(incidents.indices, id: \.self) { index in
+                    let incident = incidents[index]
+                    let nickname = prefs.vehicleNickname(for: incident.vin)
+                    let car = nickname.isEmpty ? prefs.activeBrand.displayName : nickname
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("\(car): \(incident.title)").hisType(.label)
+                        Text(L10n.format("Since %@ · %d repeats combined",
+                                         Format.dateTimeFormatter.string(from: incident.opened), incident.repeats))
+                            .hisType(.micro).foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

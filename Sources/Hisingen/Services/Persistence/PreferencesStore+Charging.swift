@@ -35,6 +35,8 @@ extension PreferencesStore {
         get { ElspotZone(rawValue: d.string(forKey: "electricity_price_zone") ?? "") ?? .se3 }
         set { d.set(newValue.rawValue, forKey: "electricity_price_zone") }
     }
+    /// The evcc instance the reader asked Hisingen to read. Empty means evcc is never contacted.
+    var evccAddress: String { get { d.string(forKey: "evcc_address") ?? "" } set { d.set(newValue, forKey: "evcc_address") } }
     /// Country for electricity pricing. An explicit pick wins; otherwise the saved ENTSO-E
     /// zone, older planner and automatic-rate settings, then the Mac's region decide. The
     /// getter never writes: it runs during SwiftUI body evaluation, and pinning a guess there
@@ -90,6 +92,17 @@ extension PreferencesStore {
             if newValue != europeanSpotZone { d.removeObject(forKey: "planner_entsoe_consent") }
             d.set(newValue?.rawValue, forKey: "european_spot_zone")
         }
+    }
+
+    /// Taxes and fees on the market price, kept per zone because they differ by country and grid.
+    func marketCharges(for zone: EuropeanSpotZone) -> MarketCharges {
+        d.data(forKey: "market_charges_\(zone.rawValue)")
+            .flatMap { try? JSONDecoder().decode(MarketCharges.self, from: $0) } ?? MarketCharges()
+    }
+
+    func setMarketCharges(_ charges: MarketCharges, for zone: EuropeanSpotZone) {
+        let key = "market_charges_\(zone.rawValue)"
+        if charges.isEmpty { d.removeObject(forKey: key) } else { d.set(try? JSONEncoder().encode(charges), forKey: key) }
     }
 
     var advisorySpotZone: EuropeanSpotZone? {
@@ -224,6 +237,20 @@ extension PreferencesStore {
         set { d.set(newValue.map { min(max($0, 0), 1_439) }, forKey: "planner_ready_by_minute") }
     }
 
+    /// Departure times that differ from the daily one, by weekday (1 is Sunday). A negative minute
+    /// means no departure that day. Empty keeps the daily time every day.
+    var plannerWeekdayReadyBy: [Int: Int] {
+        get {
+            let stored = d.dictionary(forKey: "planner_ready_by_weekdays") as? [String: Int] ?? [:]
+            return Dictionary(uniqueKeysWithValues: stored.compactMap { key, minute in
+                Int(key).flatMap { (1...7).contains($0) ? ($0, minute) : nil }
+            })
+        }
+        set {
+            d.set(Dictionary(uniqueKeysWithValues: newValue.map { (String($0.key), $0.value) }), forKey: "planner_ready_by_weekdays")
+        }
+    }
+
     /// The battery level the planner charges to at once, whatever the price. Zero is off.
     var plannerMinimumPercentage: Int {
         get { min(max(d.integer(forKey: "planner_minimum_percentage"), 0), 80) }
@@ -235,15 +262,51 @@ extension PreferencesStore {
         set { d.set(newValue, forKey: "planner_splits_windows") }
     }
 
-    func chargingPlanRules(now: Date) -> ChargingPlanRules {
-        ChargingPlanRules(readyBy: plannerReadyByMinute.flatMap { ChargingPlanRules.nextReadyBy(minuteOfDay: $0, after: now) },
-                          minimumPercentage: plannerMinimumPercentage, splitsWindows: plannerSplitsWindows)
+    /// The household cap wins over Ready By and the minimum charge. Off keeps the earlier behaviour.
+    var plannerCapIsStrict: Bool {
+        get { d.bool(forKey: "planner_cap_is_strict") }
+        set { d.set(newValue, forKey: "planner_cap_is_strict") }
+    }
+
+    /// Zero means no budget.
+    var monthlyChargingBudget: Double {
+        get { d.double(forKey: "monthly_charging_budget") }
+        set { d.set(newValue.isFinite ? max(0, newValue) : 0, forKey: "monthly_charging_budget") }
+    }
+
+    /// The crossings already told, so each is told once a month for one budget figure.
+    var chargingBudgetAlerts: [String] {
+        get { d.stringArray(forKey: "monthly_charging_budget_alerts") ?? [] }
+        set { d.set(newValue, forKey: "monthly_charging_budget_alerts") }
+    }
+
+    /// Weekdays with a planned departure, 1 for Sunday. Empty when every day has one or none is set.
+    var plannedDepartureWeekdays: Set<Int> {
+        guard let daily = plannerReadyByMinute else { return [] }
+        let overrides = plannerWeekdayReadyBy
+        return Set((1...7).filter { (0..<1_440).contains(overrides[$0] ?? daily) })
+    }
+
+    /// Warns when the last start that still meets Ready By is near.
+    var notifyPlannerLastStart: Bool {
+        get { boolDefaultTrue("notify_planner_last_start") }
+        set { d.set(newValue, forKey: "notify_planner_last_start") }
+    }
+
+    func chargingPlanRules(now: Date, vin: String? = nil) -> ChargingPlanRules {
+        let trip = vin.flatMap { chargeLimitOverride(for: $0)?.readyBy(now: now) }
+        // Winter storage pauses the minimum charge, which could otherwise fill above its limit.
+        let stored = vin.flatMap { chargeLimitOverride(for: $0)?.kind } == .storage
+        return ChargingPlanRules(readyBy: trip ?? ChargingPlanRules.nextReadyBy(daily: plannerReadyByMinute, weekdays: plannerWeekdayReadyBy, after: now),
+                          minimumPercentage: stored ? 0 : plannerMinimumPercentage, splitsWindows: plannerSplitsWindows,
+                          capIsStrict: plannerCapIsStrict)
     }
 
     /// Grid energy from the current level to the reader's minimum, never past the charge limit. Zero
     /// when the battery is already there.
     func plannerMinimumEnergyKwh(for state: VehicleState, capacityKwh: Double) -> Double {
-        guard plannerMinimumPercentage > 0, let limit = state.energy.targetPercentage else { return 0 }
+        guard chargeLimitOverride(for: state.identity.vin)?.kind != .storage,
+              plannerMinimumPercentage > 0, let limit = state.energy.targetPercentage else { return 0 }
         return ChargingPlannerSupport.neededEnergyKwh(
             batteryPercentage: state.energy.batteryPercentage,
             targetPercentage: min(plannerMinimumPercentage, limit), usableCapacityKwh: capacityKwh)
@@ -279,7 +342,36 @@ extension PreferencesStore {
         return DateInterval(start: start, end: end)
     }
 
-    func setPlannerWindow(_ window: DateInterval?, for vin: String) {
+    /// The device that received the start for the running window. The stop goes to the same one,
+    /// even when the reader has since chosen another.
+    func plannerWindowExecutor(for vin: String) -> PlannerExecutor {
+        storedExecutor("planner_window_executors_v1", for: vin) ?? .vehicle
+    }
+
+    /// The device the reader chose for future windows. The car until they pick a charger.
+    func plannerExecutor(for vin: String) -> PlannerExecutor {
+        storedExecutor("planner_executors_v1", for: vin) ?? .vehicle
+    }
+
+    func setPlannerExecutor(_ executor: PlannerExecutor, for vin: String) {
+        storeExecutor(executor, key: "planner_executors_v1", for: vin)
+    }
+
+    private func storedExecutor(_ key: String, for vin: String) -> PlannerExecutor? {
+        let all: [String: String]? = map(key)
+        return all?[vin.normalizedVIN].flatMap(PlannerExecutor.init(storageValue:))
+    }
+
+    private func storeExecutor(_ executor: PlannerExecutor?, key: String, for vin: String) {
+        let normalized = vin.normalizedVIN
+        guard !normalized.isEmpty else { return }
+        var all: [String: String] = map(key) ?? [:]
+        all[normalized] = executor?.storageValue
+        d.set(all, forKey: key)
+    }
+
+    func setPlannerWindow(_ window: DateInterval?, executor: PlannerExecutor = .vehicle, for vin: String) {
+        storeExecutor(window == nil ? nil : executor, key: "planner_window_executors_v1", for: vin)
         let key = vin.normalizedVIN
         guard !key.isEmpty else { return }
         var all: [String: [Double]] = map("planner_windows_v1") ?? [:]
@@ -291,10 +383,110 @@ extension PreferencesStore {
         d.set(all, forKey: "planner_windows_v1")
     }
 
+    /// A change of device that is waiting until it is safe.
+    func plannerHandover(for vin: String) -> PlanHandover? {
+        let all: [String: [String]]? = map("planner_handovers_v1")
+        guard let pair = all?[vin.normalizedVIN], pair.count == 2,
+              let target = PlannerExecutor(storageValue: pair[0]), let at = TimeInterval(pair[1]) else { return nil }
+        return PlanHandover(target: target, requestedAt: Date(timeIntervalSince1970: at))
+    }
+
+    func setPlannerHandover(_ handover: PlanHandover?, for vin: String) {
+        setPlannerEntry(handover.map { [$0.target.storageValue, String($0.requestedAt.timeIntervalSince1970)] },
+                        key: "planner_handovers_v1", for: vin)
+    }
+
+    /// A window whose end was slept through. No new start goes out while one is open.
+    func unconfirmedPlannerStop(for vin: String) -> UnconfirmedPlanStop? {
+        let all: [String: [String]]? = map("planner_unconfirmed_stops_v1")
+        guard let pair = all?[vin.normalizedVIN], pair.count == 2,
+              let executor = PlannerExecutor(storageValue: pair[0]), let end = TimeInterval(pair[1]) else { return nil }
+        return UnconfirmedPlanStop(executor: executor, windowEnd: Date(timeIntervalSince1970: end))
+    }
+
+    func setUnconfirmedPlannerStop(_ stop: UnconfirmedPlanStop?, for vin: String) {
+        setPlannerEntry(stop.map { [$0.executor.storageValue, String($0.windowEnd.timeIntervalSince1970)] },
+                        key: "planner_unconfirmed_stops_v1", for: vin)
+    }
+
+    /// The planned window held by the car's own timer, until the previous timer is back.
+    func carPlanTimer(for vin: String) -> CarPlanTimer? {
+        let all: [String: Data]? = map("planner_car_timers_v1")
+        return all?[vin.normalizedVIN].flatMap { try? JSONDecoder().decode(CarPlanTimer.self, from: $0) }
+    }
+
+    func setCarPlanTimer(_ timer: CarPlanTimer?, for vin: String) {
+        let normalized = vin.normalizedVIN
+        guard !normalized.isEmpty else { return }
+        var all: [String: Data] = map("planner_car_timers_v1") ?? [:]
+        all[normalized] = timer.flatMap { try? JSONEncoder().encode($0) }
+        d.set(all, forKey: "planner_car_timers_v1")
+    }
+
+    func chargeLimitOverride(for vin: String) -> ChargeLimitOverride? {
+        let all: [String: Data]? = map("planner_limit_overrides_v1")
+        return all?[vin.normalizedVIN].flatMap { try? JSONDecoder().decode(ChargeLimitOverride.self, from: $0) }
+    }
+
+    func setChargeLimitOverride(_ override: ChargeLimitOverride?, for vin: String) {
+        let normalized = vin.normalizedVIN
+        guard !normalized.isEmpty else { return }
+        var all: [String: Data] = map("planner_limit_overrides_v1") ?? [:]
+        all[normalized] = override.flatMap { try? JSONEncoder().encode($0) }
+        d.set(all, forKey: "planner_limit_overrides_v1")
+    }
+
+    /// The limit the reader allows while the total price is below zero. Zero is off.
+    var plannerNegativePriceTarget: Int {
+        get { min(max(d.integer(forKey: "planner_negative_price_target"), 0), 100) }
+        set { d.set(min(max(newValue, 0), 100), forKey: "planner_negative_price_target") }
+    }
+
+    /// Finish close to departure when the forecast there is below freezing.
+    var plannerFinishLateWhenCold: Bool {
+        get { d.bool(forKey: "planner_finish_late_when_cold") }
+        set { d.set(newValue, forKey: "planner_finish_late_when_cold") }
+    }
+
+    private func setPlannerEntry(_ value: [String]?, key: String, for vin: String) {
+        let normalized = vin.normalizedVIN
+        guard !normalized.isEmpty else { return }
+        var all: [String: [String]] = map(key) ?? [:]
+        all[normalized] = value
+        d.set(all, forKey: key)
+    }
+
+    func plannerLastStartWarning(for vin: String) -> LastViableStart.Warned? {
+        let all: [String: [Double]]? = map("planner_last_start_v1")
+        guard let v = all?[vin.normalizedVIN], v.count == 4 else { return nil }
+        return LastViableStart.Warned(deadline: Date(timeIntervalSince1970: v[0]), targetPercentage: Int(v[1]),
+                                      start: Date(timeIntervalSince1970: v[2]), tooLate: v[3] == 1)
+    }
+
+    func setPlannerLastStartWarning(_ warned: LastViableStart.Warned, for vin: String) {
+        let normalized = vin.normalizedVIN
+        guard !normalized.isEmpty else { return }
+        var all: [String: [Double]] = map("planner_last_start_v1") ?? [:]
+        all[normalized] = [warned.deadline.timeIntervalSince1970, Double(warned.targetPercentage),
+                           warned.start.timeIntervalSince1970, warned.tooLate ? 1 : 0]
+        d.set(all, forKey: "planner_last_start_v1")
+    }
+
     /// Well-to-wheel grid carbon intensity used only for the History tab's indicative
     /// "emissions avoided vs petrol" figure. Defaults to a middle-of-the-road European blend;
     /// a Nordic grid is far cleaner, a coal-heavy one dirtier, hence it is user-adjustable.
     var gridCarbonIntensityGramsPerKwh: Double { get { let value = d.double(forKey: "grid_carbon_intensity_g_per_kwh"); return value > 0 ? value : 120 } set { d.set(min(max(newValue, 0), 1_200), forKey: "grid_carbon_intensity_g_per_kwh") } }
+
+    /// The petrol car the reader compares against. Zero until entered; there is no default car.
+    var petrolReferenceLitresPer100Km: Double {
+        get { d.double(forKey: "petrol_reference_l_per_100km") }
+        set { d.set(newValue, forKey: "petrol_reference_l_per_100km") }
+    }
+
+    var petrolReferencePricePerLitre: Double {
+        get { d.double(forKey: "petrol_reference_price_per_litre") }
+        set { d.set(newValue, forKey: "petrol_reference_price_per_litre") }
+    }
 
     /// The optional Electricity Maps token behind the live grid-carbon line. The key itself is
     /// in the Keychain; this asks only whether one is saved. No key means no live line at all.

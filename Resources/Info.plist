@@ -81,7 +81,7 @@
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Hisingen connects to your Home Assistant on the local network to read your home charger and run charging plans.</string>
+	<string>Hisingen connects to Home Assistant or evcc on your local network to read your home charger and run charging plans.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>© 2026 Nicolas Kheirallah. Not affiliated with Polestar or Volvo Cars.</string>
 	<key>SUAutomaticallyUpdate</key>

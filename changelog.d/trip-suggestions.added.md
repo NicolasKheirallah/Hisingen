@@ -1,0 +1,1 @@
+- **Hisingen can suggest business trips.** Opt in under History → Reports → Ownership records. Routes you have marked as business twice are listed with matching trips, you can exclude places, and nothing is classified until you accept it.

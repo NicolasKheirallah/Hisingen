@@ -35,7 +35,8 @@ extension Notifier {
                             subtitle: self.displayName(for: current),
                             vin: current.identity.vin,
                             urgency: .urgent,
-                            category: Self.openingsCategoryID)
+                            category: Self.openingsCategoryID,
+                            incident: ["openings"])
         }
     }
 
@@ -46,7 +47,8 @@ extension Notifier {
                             title: L10n.text("Vehicle data is stale"),
                             body: self.privateBody(current.freshnessDescription),
                             subtitle: self.displayName(for: current), vin: current.identity.vin,
-                            urgency: .background, category: Self.vehicleAlertCategoryID)
+                            urgency: .background, category: Self.vehicleAlertCategoryID,
+                            incident: ["stale"])
         }
     }
 
@@ -86,5 +88,8 @@ extension Notifier {
         sustainedConditionStartedAt = sustainedConditionStartedAt.filter { !$0.key.hasPrefix(prefix) }
         sustainedNotificationsDelivered = sustainedNotificationsDelivered.filter { !$0.hasPrefix(prefix) }
         persistSustainedState()
+        var incidents = AlertIncidents.load(from: defaults)
+        incidents.drop { $0 == vin }
+        incidents.save(to: defaults)
     }
 }

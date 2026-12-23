@@ -1,0 +1,1 @@
+- **See charger faults over time.** Home Charging settings list faults by charger and by the phases that carried current just before, and say when the phase is unknown. Only faults seen while Hisingen is running are recorded.

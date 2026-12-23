@@ -39,7 +39,7 @@ final class CommandLineSession: CommandLineVehicleDirectory, CommandLineCommandS
 
     func vehicles(refresh: Bool) async -> CommandLineVehicleListReport {
         var reports: [CommandLineVehicleReport] = []
-        for vin in configuredVehicles() {
+        for vin in Self.configuredVehicles(preferences: preferences) {
             let reading = await reading(for: vin, refresh: refresh)
             reports.append(report(for: vin, reading: reading))
         }
@@ -49,7 +49,7 @@ final class CommandLineSession: CommandLineVehicleDirectory, CommandLineCommandS
     /// Every vehicle this Mac knows about, in the order the app shows them: the selected one
     /// first, then whatever each account has discovered. A signed-out vehicle is not listed:
     /// `knownVINs(for:)` already drops it, because Bring Back in Settings is the way back.
-    private func configuredVehicles() -> [String] {
+    static func configuredVehicles(preferences: PreferencesStore) -> [String] {
         if preferences.isDemoMode { return [DemoMode.vin] }
         var seen = Set<String>()
         var vins: [String] = []

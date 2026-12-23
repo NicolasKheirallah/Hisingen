@@ -446,6 +446,66 @@ class RuntimeSmokeTests(unittest.TestCase):
         run(scenario())
 
 
+class PriceScheduleRuntimeTests(unittest.TestCase):
+    def setUp(self) -> None:
+        Clock.now = T0
+        self.hass = FakeHass()
+        self.hass.config.time_zone = "UTC"
+
+    async def start(self) -> runtime_module.Runtime:
+        runtime = runtime_module.Runtime(self.hass)
+        await runtime.async_start()
+        return runtime
+
+    def bands(self, currency: str = "SEK") -> dict[str, Any]:
+        data = plan_data()
+        data["price"] = {"source": "bands", "currency": currency,
+                         "bands": [{"start": "22:00", "end": "06:00", "price": 0.4},
+                                   {"start": "06:00", "end": "22:00", "price": 2.0}]}
+        return data
+
+    def test_bands_plan_the_cheap_night_and_survive_a_restart(self):
+        async def scenario():
+            self.hass.set_charger("connected")
+            runtime = await self.start()
+            response = await runtime._svc_submit(Call(self.bands()))
+            self.assertEqual(response["attributes"]["price_source"], "fixed time bands")
+            self.assertTrue(response["attributes"]["windows"][0]["start"].startswith("2026-11-16T22:00"))
+            await runtime._svc_register(Call({"charger_id": "NX1", "charger": plan_data()["charger"]}))
+            restarted = await self.start()
+            self.assertEqual(restarted.chargers["NX1"]["price"]["source"], "bands")
+            self.assertNotIn(("tibber", "get_prices"), [(d, s) for d, s, _ in self.hass.calls])
+        run(scenario())
+
+    def test_a_price_sensor_plans_from_its_timestamps(self):
+        async def scenario():
+            self.hass.set_charger("connected")
+            self.hass.states_table["sensor.spot"] = FakeState("1", {
+                "unit_of_measurement": "SEK/kWh",
+                "raw_today": [{"start": (T0 + timedelta(hours=h)).isoformat(), "value": 0.1 if h >= 4 else 2.0}
+                              for h in range(12)],
+            }, T0)
+            runtime = await self.start()
+            data = plan_data()
+            data["price"] = {"source": "sensor", "entity_id": "sensor.spot"}
+            preview = await runtime._svc_preview(Call(data))
+            self.assertEqual(preview["attributes"]["price_source"], "sensor.spot")
+            self.assertTrue(preview["attributes"]["windows"][0]["start"].startswith("2026-11-16T22:00"))
+            self.assertNotIn("NX1", runtime.chargers)
+        run(scenario())
+
+    def test_a_schedule_in_another_currency_is_refused_and_changes_nothing(self):
+        async def scenario():
+            self.hass.set_charger("connected")
+            runtime = await self.start()
+            for data in (self.bands("EUR"), {**plan_data(), "price": {"source": "sensor", "entity_id": "sensor.none"}}):
+                with self.assertRaises(ServiceValidationError):
+                    await runtime._svc_submit(Call(data))
+            self.assertEqual(runtime.plans, {})
+            self.assertEqual(runtime.chargers, {})
+        run(scenario())
+
+
 class SolarRuntimeTests(unittest.TestCase):
     def setUp(self) -> None:
         Clock.now = T0
@@ -487,6 +547,69 @@ class SolarRuntimeTests(unittest.TestCase):
             self.grid(-2000)
             await second._evaluate("NX1")
             self.assertEqual(self.limits(), [8, 10])
+        run(scenario())
+
+    def test_status_names_the_controller_meter_age_and_last_request(self):
+        async def scenario():
+            runtime = await self.paired()
+            await runtime._svc_start_solar(Call(self.solar_data))
+            _, attributes = self.hass.published["sensor.hisingen_home_charging_solar_nx1"]
+            self.assertEqual(attributes["controller"], "solar")
+            self.assertEqual((attributes["limiter"], attributes["requested_a"], attributes["limit_a"]), ("easee", 8, 8))
+            self.assertEqual(attributes["maximum_current"], 16)
+            self.assertEqual(attributes["meter_reported_at"], T0.isoformat())
+            # The meter goes quiet: its age keeps growing while the sensor keeps reporting.
+            Clock.now = T0 + timedelta(minutes=20)
+            await runtime._evaluate("NX1")
+            _, attributes = self.hass.published["sensor.hisingen_home_charging_solar_nx1"]
+            self.assertEqual(attributes["meter_reported_at"], T0.isoformat())
+            self.assertEqual(attributes["updated_at"], Clock.now.isoformat())
+            restarted = await self.start()
+            self.assertEqual(restarted.solar["NX1"][1].requested_a, runtime.solar["NX1"][1].requested_a)
+        run(scenario())
+
+    def test_a_rehearsal_sends_nothing_and_names_the_retained_limit(self):
+        async def scenario():
+            runtime = await self.paired()
+            await runtime._svc_start_solar(Call(self.solar_data))
+            sent = len(self.hass.calls)
+            before = runtime.solar["NX1"][1].to_dict()
+            report = await runtime._svc_rehearse(Call({"charger_id": "NX1"}))
+            by_failure = {row["failure"]: row for row in report["scenarios"]}
+            self.assertEqual(by_failure["meter_loss"]["fallback"], "pauses")
+            self.assertEqual(by_failure["meter_loss"]["limit_a"], 0)
+            self.assertEqual(by_failure["meter_loss"]["after_s"], 300)
+            self.assertEqual(by_failure["home_assistant_restart"]["limit_a"], 8)
+            self.assertTrue(by_failure["charger_unavailable"]["limit_may_remain"])
+            self.assertEqual(len(self.hass.calls), sent)
+            self.assertEqual(runtime.solar["NX1"][1].to_dict(), before)
+            await runtime._svc_submit(Call(plan_data()))
+            report = await runtime._svc_rehearse(Call({"charger_id": "NX1"}))
+            self.assertEqual(report["scenarios"][0]["fallback"], "plan_unaffected")
+            self.assertFalse(report["scenarios"][1]["limit_may_remain"])
+        run(scenario())
+
+    def test_a_plan_from_the_mac_keeps_its_split_times(self):
+        async def scenario():
+            runtime = await self.paired()
+            data = plan_data()
+            deadline = datetime.fromisoformat(data["deadline"])
+            windows = [
+                {"start": (deadline - timedelta(hours=hours)).isoformat(),
+                 "end": (deadline - timedelta(hours=hours - 1)).isoformat()}
+                for hours in (5, 2)
+            ]
+            data.update(windows=windows, minimum_percent=30)
+            report = await runtime._svc_submit(Call(data))
+            attributes = report["attributes"]
+            self.assertEqual([w["start"] for w in attributes["windows"]], [w["start"] for w in windows])
+            self.assertEqual(attributes["minimum_percent"], 30)
+            self.assertEqual(datetime.fromisoformat(attributes["deadline"]), deadline)
+            plan = runtime.plans["NX1"]
+            self.assertEqual(type(plan).from_dict(plan.to_dict()).fixed_windows, plan.fixed_windows)
+            data.update(windows=list(reversed(windows)))
+            with self.assertRaises(Exception):
+                await runtime._svc_submit(Call(data))
         run(scenario())
 
     def test_a_plan_takes_the_charger_and_its_full_current(self):

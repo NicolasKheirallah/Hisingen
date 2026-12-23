@@ -210,6 +210,11 @@ final class LocalDataEraser {
         case .samples, .compact:
             break
         }
+        // Whatever mirrors history, such as the Spotlight copy, has to drop the erased rows too.
+        switch scope {
+        case .everything, .samples: NotificationCenter.default.post(name: .historyRemovalChanged, object: nil)
+        case .session, .detach, .locations, .compact: break
+        }
         guard credentialsCleared else { throw CredentialEraseError() }
     }
 
@@ -276,7 +281,12 @@ final class LocalDataEraser {
             do { try preferences.keychain.deleteENTSOEToken() } catch { complete = false }
             do { try preferences.keychain.deletePhoneAlertTarget() } catch { complete = false }
             preferences.phoneAlertsEnabled = false
+            preferences.eraseRuleEffects()
+            // Encryption stays on, so a later backup asks for a passphrase instead of being readable.
+            do { try preferences.keychain.deleteBackupPassphrase() } catch { complete = false }
+            preferences.evccAddress = ""
             preferences.europeanSpotZone = nil
+            for zone in EuropeanSpotZone.allCases { preferences.setMarketCharges(MarketCharges(), for: zone) }
             Task { await ENTSOEDayAheadClient.shared.reset() }
         case .vehicle:
             guard let pairing = store.pairing, vehicles.covers(pairing.vin) else { return true }

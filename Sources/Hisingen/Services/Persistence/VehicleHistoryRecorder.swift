@@ -410,7 +410,8 @@ final class VehicleHistoryRecorder {
         if let percentage = state.energy.batteryPercentage {
             database.history.recordBatteryLevel(
                 vin: vin, percentage: percentage,
-                plugged: state.energy.connection == .connected, timestamp: at)
+                plugged: state.energy.connection == .connected,
+                exporting: state.energy.chargingState == .discharging, timestamp: at)
         }
         if let split = state.energy.diagnostics?.energyBreakdownByPeriod?.sinceCharge, split.hasData {
             let sample = EnergyBreakdownSample(

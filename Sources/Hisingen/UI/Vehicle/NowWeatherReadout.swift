@@ -111,8 +111,8 @@ struct NowWeatherReadout: View {
                             stackedReadings(readings)
                         }
                     }
-                    if outdoorAir?.band != nil {
-                        Text(L10n.text("Air quality from CAMS European forecasts, via Open-Meteo."))
+                    if let outdoorAir {
+                        Text(airSourceLine(outdoorAir))
                             .hisType(.micro)
                             .foregroundStyle(HisingenTheme.inkMuted)
                             .fixedSize(horizontal: false, vertical: true)
@@ -150,6 +150,14 @@ struct NowWeatherReadout: View {
         }
     }
 
+    /// The outdoor figures are a forecast model's values for the car's surroundings, not a
+    /// measurement in the cabin.
+    private func airSourceLine(_ air: OutdoorAirQuality) -> String {
+        let source = L10n.text("Outdoor air from CAMS European forecasts, via Open-Meteo.")
+        guard let observedAt = air.observedAt else { return source }
+        return source + " " + L10n.format("Values for %@.", Format.dateTimeFormatter.string(from: observedAt))
+    }
+
     private func readings(for weather: VehicleWeather) -> [Reading] {
         var readings: [Reading] = []
         if let temperature = weather.temperatureCelsius {
@@ -182,6 +190,11 @@ struct NowWeatherReadout: View {
         if let index = outdoorAir?.europeanAQI, let band = outdoorAir?.band {
             readings.append(Reading(label: L10n.text("Air Quality (EAQI)"),
                                     value: "\(band.displayName) · \(index)"))
+        }
+        for kind in OutdoorAirQuality.Pollen.allCases {
+            guard let grains = outdoorAir?.pollen[kind], grains > 0 else { continue }
+            readings.append(Reading(label: kind.displayName,
+                                    value: L10n.format("%@ grains/m³", Format.number(grains))))
         }
         return readings
     }
@@ -282,6 +295,11 @@ struct NowWeatherReadout: View {
             trips: trips, reportedRangeKm: reportedRange,
             currentTemperatureCelsius: weather.temperatureCelsius,
             departure: departure, hourly: hourly)
+        if let rangeForecast {
+            history.database.saveRangeEstimate(SavedRangeEstimate(
+                departure: rangeForecast.departure, temperatureCelsius: rangeForecast.temperatureCelsius,
+                kwhPer100Km: rangeForecast.kwhPer100Km), vin: state.identity.vin)
+        }
     }
 
     private func rangeForecastLine(_ forecast: RangeForecast) -> String {

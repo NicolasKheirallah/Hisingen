@@ -20,8 +20,11 @@ final class ScheduledCommandController {
     private let send: @MainActor (RemoteCommand, String?) async -> AutomationSendResult
     /// Runs a saved routine for a schedule that names one.
     private let runRoutine: @MainActor (UUID, String?) async -> AutomationSendResult
+    /// Whether a rule for this car, due at the first date, is skipped at the second.
+    private let isPaused: @MainActor (String?, Date, Date) -> Bool
     private let now: @Sendable () -> Date
     private let calendar: Calendar
+    private let perform: @MainActor (RuleEffect, UUID, String) async -> Void
     private let scheduler: AsyncTimerLoop
     private var evaluationInProgress = false
     /// Failed sends of the occurrence in flight, per schedule. Dropped on success, when the limit
@@ -47,12 +50,16 @@ final class ScheduledCommandController {
          runRoutine: @escaping @MainActor (UUID, String?) async -> AutomationSendResult = { _, _ in
              .failed(reason: L10n.text("The routine no longer exists."))
          },
+         isPaused: @escaping @MainActor (String?, Date, Date) -> Bool = { _, _, _ in false },
          now: @escaping @Sendable () -> Date = { Date() },
          calendar: Calendar = .current,
+         perform: @escaping @MainActor (RuleEffect, UUID, String) async -> Void = { _, _, _ in },
          wait: @escaping AsyncTimerLoop.Wait = AsyncTimerLoop.realWait) {
         self.preferences = preferences
         self.send = send
         self.runRoutine = runRoutine
+        self.isPaused = isPaused
+        self.perform = perform
         self.now = now
         self.calendar = calendar
         self.scheduler = AsyncTimerLoop(wait: wait)
@@ -62,6 +69,7 @@ final class ScheduledCommandController {
                      send: @escaping @MainActor (RemoteCommand) async -> AutomationSendResult,
                      now: @escaping @Sendable () -> Date = { Date() },
                      calendar: Calendar = .current,
+         perform: @escaping @MainActor (RuleEffect, UUID, String) async -> Void = { _, _, _ in },
                      wait: @escaping AsyncTimerLoop.Wait = AsyncTimerLoop.realWait) {
         self.init(
             preferences: preferences,
@@ -106,7 +114,6 @@ final class ScheduledCommandController {
     func evaluate(now reference: Date? = nil) async {
         guard !evaluationInProgress else { return }
         evaluationInProgress = true
-        defer { evaluationInProgress = false }
 
         let moment = reference ?? now()
         let schedules = preferences.scheduledCommands
@@ -114,6 +121,7 @@ final class ScheduledCommandController {
         failedSends = failedSends.filter { id, _ in schedules.contains { $0.id == id } }
 
         var retryNeeded = false
+        var routines: [(schedule: ScheduledCommand, routineID: UUID, occurrence: String)] = []
         for schedule in schedules {
             guard let fireDate = schedule.isDue(now: moment, calendar: calendar) else {
                 failedSends[schedule.id] = nil
@@ -124,26 +132,33 @@ final class ScheduledCommandController {
             // The ledger is written before the send: a provider that answers slowly must not let
             // the next tick send the same occurrence again.
             preferences.setScheduledCommandFiredOccurrence(key, for: schedule.id)
-            logger.info("Scheduled command \(schedule.command.identifier, privacy: .public) firing")
-            let result: AutomationSendResult
-            if let routineID = schedule.routineID {
-                result = await runRoutine(routineID, schedule.targetVIN)
-            } else {
-                result = await send(schedule.command, schedule.targetVIN)
+            if isPaused(schedule.targetVIN, fireDate, moment) {
+                failedSends[schedule.id] = nil
+                logger.info("Scheduled command skipped by a pause")
+                continue
             }
-            switch result {
+            logger.info("Scheduled command \(schedule.command.identifier, privacy: .public) firing")
+            if let effect = preferences.ruleEffect(for: schedule.id) {
+                await perform(effect, schedule.id, schedule.timeText())
+                continue
+            }
+            if let routineID = schedule.routineID {
+                routines.append((schedule, routineID, key))
+                continue
+            }
+            switch await send(schedule.command, schedule.targetVIN) {
             case .deferred:
                 // Nothing reached the car, so the occurrence goes back in the ledger and a short
                 // timer tries it again for as long as the catch-up window lasts.
                 preferences.setScheduledCommandFiredOccurrence(nil, for: schedule.id)
                 retryNeeded = true
-            case .failed:
+            case .failed, .uncertain:
                 // A failure includes a request lost to the network, which the car may still have
                 // acted on. Only a command that is safe to repeat is retried, a few times, before
                 // the occurrence is given up.
                 let earlier = failedSends[schedule.id]?.occurrence == key ? (failedSends[schedule.id]?.count ?? 0) : 0
                 let failures = earlier + 1
-                if failures < Self.maxFailedSends, schedule.routineID == nil, AutomationCommandPolicy.isSafeToRepeat(schedule.command) {
+                if failures < Self.maxFailedSends, AutomationCommandPolicy.isSafeToRepeat(schedule.command) {
                     failedSends[schedule.id] = FailedSends(occurrence: key, count: failures)
                     preferences.setScheduledCommandFiredOccurrence(nil, for: schedule.id)
                     retryNeeded = true
@@ -157,6 +172,16 @@ final class ScheduledCommandController {
             }
         }
         scheduleNext(after: max(moment, now()), retrying: retryNeeded)
+        // A routine can wait minutes for the car to confirm a step, so single commands go first
+        // and later schedules may be evaluated while it runs. The ledger already holds these
+        // occurrences.
+        evaluationInProgress = false
+        for (schedule, routineID, occurrence) in routines {
+            guard case .deferred = await runRoutine(routineID, schedule.targetVIN),
+                  preferences.scheduledCommandFiredOccurrence(for: schedule.id) == occurrence else { continue }
+            preferences.setScheduledCommandFiredOccurrence(nil, for: schedule.id)
+            scheduleNext(after: max(moment, now()), retrying: true)
+        }
     }
 
     /// Arms a single tick for the next due moment (or the idle ceiling when nothing is scheduled).

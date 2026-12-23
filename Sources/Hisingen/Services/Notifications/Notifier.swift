@@ -76,7 +76,8 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     /// Builds the sender for alerts that also go to a phone. Tests replace it.
     lazy var phoneAlertSender: () -> PhoneAlertSender = { [preferences] in
         PhoneAlertSender(keychain: preferences.keychain,
-                         homeAssistantAddress: HomeChargingStore(defaults: preferences.d, keychain: preferences.keychain).address)
+                         homeAssistantAddress: HomeChargingStore(defaults: preferences.d, keychain: preferences.keychain).address,
+                         genericDestinations: preferences.genericPhoneDestinations)
     }
 
     /// Handler for notification quick actions, set by the app delegate so the notifier never
@@ -281,6 +282,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         stateStore.save(result.baseline)
 
         updateWarningVehicleCount(state: state)
+        recoverIncidents(current: state)
 
         // Muted vehicles keep their baselines advancing above, so un-muting never
         // replays a burst of stale edge events accumulated during the quiet period.
@@ -325,6 +327,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         checkSoftwareUpdate(previous: previousState, current: state)
         checkVehicleWarnings(previous: previousState, current: state)
         checkServiceDue(current: state)
+        checkTyreRotation(current: state)
         checkSlowCharging(current: state)
         checkStaleTelemetry(current: state)
         checkOpeningsLeftOpen(current: state)
@@ -394,6 +397,9 @@ extension Notifier: VehicleMemoryCaching {
             defaults.set(serviceDueByVIN, forKey: "notifier_service_due_v1")
         }
         persistSustainedState()
+        var incidents = AlertIncidents.load(from: defaults)
+        incidents.drop(where: scope.covers)
+        incidents.save(to: defaults)
         let anomalyKey = "notifier_anomaly_last_checked_by_vin_v1"
         let checked = (defaults.dictionary(forKey: anomalyKey) as? [String: String]) ?? [:]
         defaults.set(checked.filter { !scope.covers($0.key) }, forKey: anomalyKey)

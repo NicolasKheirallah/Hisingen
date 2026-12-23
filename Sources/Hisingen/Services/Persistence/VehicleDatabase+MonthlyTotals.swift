@@ -11,6 +11,10 @@ struct MonthlyVehicleTotals: Codable, Equatable, Sendable {
     var distanceKm = 0.0
     /// The first odometer reading behind `distanceKm`.
     var distanceSince: Date?
+    /// Home sessions, and those whose charge could be compared with charging at plug-in. Absent in
+    /// rows archived before this was kept.
+    var homeSessions: Int?
+    var savings: ChargingSavings.Sums?
 
     mutating func add(_ other: MonthlyVehicleTotals) {
         sessions += other.sessions
@@ -18,11 +22,25 @@ struct MonthlyVehicleTotals: Codable, Equatable, Sendable {
         costs.merge(other.costs, uniquingKeysWith: +)
         distanceKm += other.distanceKm
         distanceSince = [distanceSince, other.distanceSince].compactMap { $0 }.min()
+        if let more = other.homeSessions { homeSessions = (homeSessions ?? 0) + more }
+        if let more = other.savings {
+            var sums = savings ?? ChargingSavings.Sums()
+            sums.add(more)
+            savings = sums
+        }
     }
 
     mutating func add(_ session: HistoricalChargingSession, policy: ElectricityRatePolicy) {
         sessions += 1
         energyKwh += session.energyDeliveredKwh
+        if session.place == .home {
+            homeSessions = (homeSessions ?? 0) + 1
+            if !session.costManuallyEdited, let spot = session.spotEstimatedCost, let immediate = session.immediateSpotCost {
+                var sums = savings ?? ChargingSavings.Sums()
+                sums.add(.init(sessions: 1, energyKwh: session.energyDeliveredKwh, spotSek: spot, immediateSpotSek: immediate))
+                savings = sums
+            }
+        }
         if let cost = session.recordedCostAndCurrency(policy: policy, fallbackCurrency: nil),
            let currency = cost.currency, cost.amount.isFinite {
             costs[currency, default: 0] += cost.amount

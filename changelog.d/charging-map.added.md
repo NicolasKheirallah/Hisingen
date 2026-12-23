@@ -1,0 +1,1 @@
+- **Charging places have a map.** Charging by Location can show the places as pins with a table per place and currency; a place you keep off the map is left out of both, and privacy mode hides it all.

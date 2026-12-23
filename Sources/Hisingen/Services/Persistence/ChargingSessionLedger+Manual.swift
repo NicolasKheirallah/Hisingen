@@ -93,6 +93,16 @@ extension ChargingSessionLedger {
                             OR energy_delivered_kwh IS NOT ?5
                         THEN NULL ELSE spot_estimated_cost
                     END,
+                    immediate_spot_cost = CASE
+                        WHEN ?9 OR started_at != ?1 OR ended_at != ?2 OR charging_place != ?4
+                            OR energy_delivered_kwh IS NOT ?5
+                        THEN NULL ELSE immediate_spot_cost
+                    END,
+                    contract_cost = CASE
+                        WHEN ?9 OR started_at != ?1 OR ended_at != ?2 OR charging_place != ?4
+                            OR energy_delivered_kwh IS NOT ?5 OR location_name IS NOT ?3
+                        THEN NULL ELSE contract_cost
+                    END,
                     cost_manually_edited = CASE WHEN ?9 THEN ?8 ELSE cost_manually_edited END,
                     last_observed_at = ?2
                 WHERE id = ?10 AND vin = ?11 AND ended_at IS NOT NULL;
@@ -108,6 +118,11 @@ extension ChargingSessionLedger {
                 try stmt.bindInt64(priceChanged ? 1 : 0, at: 9)
                 try stmt.bindText(id, at: 10)
                 try stmt.bindText(vin, at: 11)
+                try stmt.executeUpdate()
+            } process: { _ in }
+            // Undoing the import that created this session must not take the correction with it.
+            try sql.query(sql: "UPDATE charging_receipts SET created_session = 0 WHERE session_id = ?;") { stmt in
+                try stmt.bindText(id, at: 1)
                 try stmt.executeUpdate()
             } process: { _ in }
         }

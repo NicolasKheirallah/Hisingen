@@ -696,6 +696,19 @@ struct KeychainStore: Sendable {
         try delete(account: "phone-alert-target")
     }
 
+    /// Opens and writes encrypted backups. Kept so the weekly copy can be written unattended.
+    func saveBackupPassphrase(_ passphrase: String) throws {
+        try save(passphrase, account: "backup-passphrase")
+    }
+
+    func readBackupPassphrase() throws -> String? {
+        try read(account: "backup-passphrase")
+    }
+
+    func deleteBackupPassphrase() throws {
+        try delete(account: "backup-passphrase")
+    }
+
     /// One Keychain item per direct charger vendor. Easee and Zaptec use a login JSON payload,
     /// while NexBlue stores a refresh token.
     func hasStoredChargerCredentials(vendor: String) -> Bool {

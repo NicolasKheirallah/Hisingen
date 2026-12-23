@@ -23,8 +23,8 @@ enum SettingsChange {
     case updater
     case checkForUpdates
     case automation
-    /// One command sent to every configured vehicle, from the Automations card.
-    case broadcastCommand(RemoteCommand)
+    /// One command sent to the cars the reader reviewed on the Automations card.
+    case broadcastCommand(RemoteCommand, approved: Set<String>)
     /// The recurring report cadence or on/off switch changed.
     case reporting
     case volvoSignIn(clientID: String, clientSecret: String, vccApiKey: String, nickname: String)
@@ -40,6 +40,8 @@ enum SettingsChange {
     /// Bring back a vehicle signed out of a still-connected account.
     case reconnectVehicle(String)
     case closeSettings
+    /// Starts or leaves the sample car. Both restart the app so no live loop sees the other mode.
+    case demoMode(Bool)
     /// Builds the redacted diagnostic report and offers a save panel – reachable directly
     /// from sign-in failure surfaces so a broken login can be attached to a bug report.
     case exportDiagnosticLogs

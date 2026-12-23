@@ -17,13 +17,30 @@ struct SettingsPrivacyCard: View {
                 privacyToggle(
                     "Screenshot Privacy Mode",
                     detail: "Blurs VIN, plate and coordinates across the app for safe sharing.",
-                    isOn: binder.toggle(\.privacyRedactionEnabled, .presentation)
+                    isOn: spotlightBinding(\.privacyRedactionEnabled)
                 )
                 privacyToggle(
                     "Require device-owner authentication",
                     detail: "Authenticate before running remote commands",
                     isOn: ownerRequirement
                 )
+                privacyToggle(
+                    "Allow AI tools to read history",
+                    detail: "Trips, charging and totals without names, places or VINs. They cannot send commands.",
+                    isOn: binder.toggle(\.allowAIToolReads, .presentation)
+                )
+                privacyToggle(
+                    "Find trips and charges in Spotlight",
+                    detail: "Lists their dates and figures in search on this Mac. No places or notes.",
+                    isOn: spotlightBinding(\.indexHistoryInSpotlight)
+                )
+                if binder.toggle(\.indexHistoryInSpotlight, .presentation).wrappedValue {
+                    privacyToggle(
+                        "Include private trips",
+                        detail: "Trips you marked Private are left out unless you turn this on.",
+                        isOn: spotlightBinding(\.indexPrivateTripsInSpotlight)
+                    )
+                }
             }
         }
     }
@@ -41,6 +58,14 @@ struct SettingsPrivacyCard: View {
                 if await RemoteActionAuthorizer.authorizeRemovingRequirement() { toggle.wrappedValue = false }
                 binder.bump()
             }
+        })
+    }
+
+    private func spotlightBinding(_ setting: ReferenceWritableKeyPath<PreferencesStore, Bool>) -> Binding<Bool> {
+        let toggle = binder.toggle(setting, .presentation)
+        return Binding(get: { toggle.wrappedValue }, set: { value in
+            toggle.wrappedValue = value
+            SpotlightHistoryIndexer.refresh(force: true)
         })
     }
 

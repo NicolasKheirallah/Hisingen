@@ -20,6 +20,26 @@ extension HistoryInsights {
         /// there are at least six observed hours, since a shorter stretch says nothing about a slope.
         var percentPerDay: Double?
         var observedHours: Double = 0
+        /// Observed hours that had an outdoor temperature reading close by.
+        var temperatureHours: Double = 0
+        var temperatureRange: ClosedRange<Double>?
+        var weeks: [ParkedDrainWeek] = []
+
+        /// Share of the observed time that has a temperature, 0...1.
+        var temperatureCoverage: Double? { observedHours > 0 ? temperatureHours / observedHours : nil }
+    }
+
+    /// One week of the trend. Only weeks with six observed hours or more are reported.
+    struct ParkedDrainWeek: Equatable, Identifiable, Sendable {
+        let start: Date
+        let percentPerDay: Double
+        let hours: Double
+        var id: Date { start }
+    }
+
+    struct TemperatureReading: Equatable, Sendable {
+        let timestamp: Date
+        let celsius: Double
     }
 
     /// Charge lost between consecutive readings that were both taken unplugged.
@@ -30,8 +50,13 @@ extension HistoryInsights {
     /// else is left out rather than guessed, so the figure is a floor of what was observed.
     static func parkedDrain(
         levels: [VehicleMetricRecord], trips: [TripHistoryEntry],
+        temperatures: [TemperatureReading] = [],
         maxGap: TimeInterval = 12 * 3_600, calendar: Calendar = .current
     ) -> ParkedDrain {
+        let readings = temperatures.filter { $0.celsius.isFinite }.sorted { $0.timestamp < $1.timestamp }
+        var cursor = 0
+        var temperatureHours = 0.0
+        var seen: [Double] = []
         var byDay: [Date: (lost: Double, hours: Double)] = [:]
         for (earlier, later) in zip(levels, levels.dropFirst()) {
             guard earlier.text == "parked", later.text == "parked",
@@ -45,12 +70,37 @@ extension HistoryInsights {
             let day = calendar.startOfDay(for: earlier.timestamp)
             let existing = byDay[day] ?? (0, 0)
             byDay[day] = (existing.lost + lost, existing.hours + hours)
+            // Levels arrive oldest first, so the cursor only moves forward.
+            let slack: TimeInterval = 3_600
+            while cursor < readings.count,
+                  readings[cursor].timestamp < earlier.timestamp.addingTimeInterval(-slack) { cursor += 1 }
+            var index = cursor
+            var within: [Double] = []
+            while index < readings.count, readings[index].timestamp <= later.timestamp.addingTimeInterval(slack) {
+                within.append(readings[index].celsius)
+                index += 1
+            }
+            if !within.isEmpty {
+                temperatureHours += hours
+                seen += within
+            }
         }
         let days = byDay.map { ParkedDrainDay(day: $0.key, percentLost: $0.value.lost, hours: $0.value.hours) }
             .sorted { $0.day < $1.day }
         let hours = days.reduce(0) { $0 + $1.hours }
         let lost = days.reduce(0) { $0 + $1.percentLost }
-        return ParkedDrain(days: days, percentPerDay: hours >= 6 ? lost / hours * 24 : nil, observedHours: hours)
+        var byWeek: [Date: (lost: Double, hours: Double)] = [:]
+        for day in days {
+            let start = calendar.dateInterval(of: .weekOfYear, for: day.day)?.start ?? day.day
+            let existing = byWeek[start] ?? (0, 0)
+            byWeek[start] = (existing.lost + day.percentLost, existing.hours + day.hours)
+        }
+        let weeks = byWeek.filter { $0.value.hours >= 6 }
+            .map { ParkedDrainWeek(start: $0.key, percentPerDay: $0.value.lost / $0.value.hours * 24, hours: $0.value.hours) }
+            .sorted { $0.start < $1.start }
+        let range = seen.min().flatMap { low in seen.max().map { low...$0 } }
+        return ParkedDrain(days: days, percentPerDay: hours >= 6 ? lost / hours * 24 : nil, observedHours: hours,
+                           temperatureHours: temperatureHours, temperatureRange: range, weeks: weeks)
     }
 
     // MARK: - Cost

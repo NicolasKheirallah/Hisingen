@@ -14,7 +14,7 @@ extension ChargingSessionLedger {
               let startedAt = stmt.columnDate(at: 2),
               let startSoc = stmt.columnDouble(at: 4),
               let createdAt = stmt.columnDate(at: 10) else { return nil }
-        return HistoricalChargingSession(
+        var session = HistoricalChargingSession(
             id: id, vin: vin, startedAt: startedAt, endedAt: endedAt,
             startSoc: startSoc, endSoc: endSoc ?? stmt.columnDouble(at: 5),
             energyDeliveredKwh: energy ?? (stmt.columnDouble(at: 6) ?? 0.0),
@@ -42,8 +42,13 @@ extension ChargingSessionLedger {
             spotEstimatedCost: stmt.columnDouble(at: 28),
             wallbox: wallboxMeasurement(from: stmt),
             place: stmt.columnText(at: 48).flatMap(ChargingSessionPlace.init(rawValue:)) ?? .home,
-            costManuallyEdited: (stmt.columnInt64(at: 49) ?? 0) != 0
+            costManuallyEdited: (stmt.columnInt64(at: 49) ?? 0) != 0,
+            contractCost: stmt.columnDouble(at: 50), contractCurrency: stmt.columnText(at: 51),
+            receiptCost: stmt.columnDouble(at: 52), receiptCurrency: stmt.columnText(at: 53)
         )
+        session.immediateSpotCost = stmt.columnDouble(at: 54)
+        session.receiptEnergyKwh = stmt.columnDouble(at: 55)
+        return session
     }
 
     /// Decode every row of a `chargingSessionColumns` SELECT. Callers own only their `WHERE`
@@ -95,6 +100,10 @@ extension ChargingSessionLedger {
         wallbox_peak_kw, wallbox_cost, wallbox_partial_cost, wallbox_cost_method,
         wallbox_price_source, wallbox_cost_assumptions, wallbox_missing_kwh,
         wallbox_currency, wallbox_attribution, wallbox_start_reason, wallbox_stop_reason,
-        charging_place, cost_manually_edited
+        charging_place, cost_manually_edited, contract_cost, contract_currency,
+        (SELECT SUM(r.amount) FROM charging_receipts r WHERE r.session_id = charging_sessions.id),
+        (SELECT MIN(r.currency) FROM charging_receipts r WHERE r.session_id = charging_sessions.id),
+        immediate_spot_cost,
+        (SELECT SUM(r.energy_kwh) FROM charging_receipts r WHERE r.session_id = charging_sessions.id)
         """
 }

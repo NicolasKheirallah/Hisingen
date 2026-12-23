@@ -41,17 +41,13 @@ extension InfoTabView {
                 VStack(spacing: 6) {
                     ForEach(positive.indices, id: \.self) { row(positive[$0]) }
                     if caps.supportsPlugAndCharge {
-                        // The 35.29 flag alone is a contract claim: on this backend it reads true
-                        // while the REST projection says false and no PCID comes back. The ID the
-                        // car would present (`Charging` 35.20) is what makes the pair believable.
-                        KVRow(L10n.text("Plug & Charge"),
-                              caps.plugAndChargeIdentifier == nil
-                                  ? L10n.text("Reported supported")
-                                  : L10n.text("Supported"),
-                              symbol: "plug",
-                              info: caps.plugAndChargeIdentifier == nil
-                                  ? L10n.text("The vehicle reports plug and charge, but the backend returned no plug-and-charge ID for it.")
-                                  : nil)
+                        // The flag and the certificate are two separate reports, and neither says
+                        // that a charging contract is active. The ID is never shown.
+                        KVRow(L10n.text("Plug & Charge"), L10n.text("Reported supported"), symbol: "plug")
+                        KVRow(L10n.text("Contract certificate"),
+                              caps.hasPlugAndChargeCertificate ? L10n.text("Present") : L10n.text("Not reported"),
+                              symbol: "checkmark.seal",
+                              info: L10n.text("The vehicle service does not report whether Plug & Charge is activated."))
                     }
                     // Polestar fits a fixed panoramic glass roof and this app has no sunroof
                     // command, so the label deliberately omits "Remote Control": the row reports
@@ -324,6 +320,18 @@ extension InfoTabView {
                         .padding(.top, 6)
                     }
                     .disclosureGroupStyle(WholeRowDisclosureStyle())
+                }
+
+                if let failures = report.serviceFailures, !failures.isEmpty {
+                    Divider().opacity(HisingenTheme.dividerOpacity)
+                    Text(L10n.text("Services without data"))
+                        .hisType(.label, weight: .semibold)
+                    VStack(spacing: 6) {
+                        ForEach(failures) { failure in
+                            KVRow(failure.label, failure.cause.title, symbol: "exclamationmark.triangle",
+                                  info: failure.cause.explanation)
+                        }
+                    }
                 }
 
                 if !degraded.isEmpty {

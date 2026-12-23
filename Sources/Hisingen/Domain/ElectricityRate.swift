@@ -277,12 +277,14 @@ extension HistoricalChargingSession {
         if let manual = manualCost {
             return ResolvedChargingCost(amount: manual, currency: ownCurrency)
         }
+        if let receiptCost { return ResolvedChargingCost(amount: receiptCost, currency: chargingCurrency(receiptCurrency)) }
         // The charger's metered cost is the wall-side figure the bill sees, so it outranks every
         // battery-side estimate unless the user explicitly overrode the session cost.
         if let measured = wallbox?.cost {
             return ResolvedChargingCost(amount: measured, currency: chargingCurrency(wallbox?.currency))
         }
         if wallbox != nil, energyDeliveredKwh <= 0 { return nil }
+        if let contractCost { return ResolvedChargingCost(amount: contractCost, currency: chargingCurrency(contractCurrency)) }
         if let own = ownSessionCost(policy: policy, place: place, isManuallyEdited: costManuallyEdited,
                                     spotCost: spotEstimatedCost, energyKwh: energyDeliveredKwh,
                                     storedCost: estimatedCost, tariffPricePerKwh: tariffPricePerKwh) {
@@ -317,11 +319,13 @@ extension ChargingSession {
                                  fallbackCurrency: String?) -> ResolvedChargingCost? {
         let ownCurrency = chargingCurrency(currencySymbol) ?? chargingCurrency(fallbackCurrency)
         if let manual = manualCost { return ResolvedChargingCost(amount: manual, currency: ownCurrency) }
+        if let receiptCost { return ResolvedChargingCost(amount: receiptCost, currency: chargingCurrency(receiptCurrency)) }
         if let measured = wallbox?.cost {
             return ResolvedChargingCost(amount: measured, currency: chargingCurrency(wallbox?.currency))
         }
         // Charger-only session whose cost could not be completed: no price rather than a zero.
         if wallbox != nil, !hasBatteryReading { return nil }
+        if let contractCost { return ResolvedChargingCost(amount: contractCost, currency: chargingCurrency(contractCurrency)) }
         if let own = ownSessionCost(policy: policy, place: place, isManuallyEdited: costManuallyEdited,
                                     spotCost: spotCost, energyKwh: kwhDelivered,
                                     storedCost: cost, tariffPricePerKwh: tariffPricePerKwh) {
@@ -340,6 +344,15 @@ extension ElectricityPriceContract {
         guard self == .hourly else { return points }
         let folded = settle(points.map { ElectricityPricePoint(startDate: $0.start, endDate: $0.end, sekPerKwh: $0.pricePerKwh) },
                             calendar: calendar)
-        return folded.map { HomePricePoint(start: $0.startDate, end: $0.endDate, pricePerKwh: $0.sekPerKwh) }
+        return folded.map { slot in
+            var settled = HomePricePoint(start: slot.startDate, end: slot.endDate, pricePerKwh: slot.sekPerKwh)
+            // Averaged only when every quarter inside carries it; otherwise the tariff stands in.
+            let inside = points.filter { $0.start >= slot.startDate && $0.end <= slot.endDate }
+            let seconds = inside.reduce(0.0) { $0 + $1.end.timeIntervalSince($1.start) }
+            if seconds > 0, inside.allSatisfy({ $0.gridPerKwh != nil }) {
+                settled.gridPerKwh = inside.reduce(0.0) { $0 + ($1.gridPerKwh ?? 0) * $1.end.timeIntervalSince($1.start) } / seconds
+            }
+            return settled
+        }
     }
 }

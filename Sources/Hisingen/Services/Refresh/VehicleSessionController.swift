@@ -69,7 +69,12 @@ final class VehicleSessionController {
     private let providers: ProviderRegistry
     private weak var context: (any VehicleSessionControllerContext)?
 
-    private var refreshCoordinator: RefreshCoordinator
+    private var refreshCoordinator: RefreshCoordinator {
+        didSet { connectionID = UUID() }
+    }
+    /// Changes whenever the account, brand or connection is replaced, so work that spans several
+    /// requests can tell that it no longer talks to the same session.
+    private(set) var connectionID = UUID()
 
     /// Polestar connection mode the current `RefreshCoordinator` was built against. A mode
     /// flip reaches `credentialsDidChange` with the brand unchanged, so without this snapshot
@@ -179,6 +184,12 @@ final class VehicleSessionController {
         optimisticState: VehicleState?
     ) {
         refreshCoordinator.beginCommandConfirmation(receipt, optimisticState: optimisticState)
+    }
+    func commandReceiptStatus(id: UUID) -> CommandConfirmationStatus? {
+        refreshCoordinator.confirmations.status(of: id)
+    }
+    func newestCommandReceiptID(issuedSince date: Date) -> UUID? {
+        refreshCoordinator.confirmations.newestReceiptID(issuedSince: date)
     }
     func dismissCommandReceipt(id: UUID) {
         refreshCoordinator.dismissCommandReceipt(id: id)
@@ -576,7 +587,12 @@ final class VehicleSessionController {
     private func handleFailure(_ error: VehicleServiceError) {
         lastError = error.localizedDescription
         // Earlier builds stored an empty reading for such a car. Showing it would hide the reason.
-        if case .marketNotSupported = error, let shown = latest,
+        let servesNothing: Bool
+        switch error {
+        case .marketNotSupported, .vehicleNotServed: servesNothing = true
+        default: servesNothing = false
+        }
+        if servesNothing, let shown = latest,
            shown.energy.batteryPercentage == nil, shown.maintenance.odometerKm == nil {
             latest = nil
         }

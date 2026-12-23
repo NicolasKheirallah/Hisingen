@@ -21,6 +21,7 @@ struct DiagnosticsSnapshot: Sendable {
     var unavailableFeatures: [AppFeature] = []
     var servingCachedSnapshot: Bool = false
     var liveStreamConnected: Bool = false
+    var liveConnection: LiveConnectionStatus? = nil
     var liveStreamRetryAt: Date? = nil
     /// The stream is parked because its session needs the user's sign-in, not because it is
     /// waiting out a backoff. Distinguishing the two is what stops a support bundle from

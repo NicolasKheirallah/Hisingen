@@ -20,6 +20,8 @@ There is no Hisingen-operated backend. Every connection goes from the Mac to the
 | Perific (`api.enegic.com`) | Sign-in, meter requests | House meter connected |
 | Elpriset just nu.se (`www.elprisetjustnu.se`) | Price zone and day | Swedish spot prices used |
 | ENTSO-E (`web-api.tp.entsoe.eu`) | Token, price zone and dates | ENTSO-E token saved |
+| Octopus Energy (`api.octopus.energy`) | The Agile region letter and dates. No account or key | An Octopus Agile region turned on |
+| evcc, at a local address entered | A read request for its state. No token, no commands | An evcc address saved and its card open |
 | Electricity Maps (`api.electricitymap.org`) | Token and zone | Electricity Maps token saved |
 | ntfy (`ntfy.sh` or the server entered) | Alert title and text, and the topic and token | Phone alerts set to ntfy |
 

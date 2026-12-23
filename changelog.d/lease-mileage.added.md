@@ -1,0 +1,1 @@
+- **You can track a lease allowance.** Enter the contract dates, allowance and excess rate to see distance used, the projection with its reading date and the expected excess cost, also after an extension.

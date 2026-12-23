@@ -1,0 +1,1 @@
+- **Fuel and electricity side by side for plug-in hybrids.** History adds both over the same whole months with the distance driven, and lists months without a fill-up as unknown fuel use instead of zero.

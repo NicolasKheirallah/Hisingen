@@ -21,7 +21,8 @@ struct PhoneAlertRows: View {
     private var preferences: PreferencesStore { binder.preferences }
     private var sender: PhoneAlertSender {
         PhoneAlertSender(keychain: preferences.keychain,
-                         homeAssistantAddress: HomeChargingStore(defaults: preferences.d, keychain: preferences.keychain).address)
+                         homeAssistantAddress: HomeChargingStore(defaults: preferences.d, keychain: preferences.keychain).address,
+                         genericDestinations: preferences.genericPhoneDestinations)
     }
 
     var body: some View {
@@ -52,6 +53,7 @@ struct PhoneAlertRows: View {
                         field(L10n.text("Action"), prompt: "notify.mobile_app_my_phone", text: $action)
                         note(L10n.text("Uses the Home Assistant connection from Home Charging and the companion app on your phone."))
                     }
+                    privacyRows
                     HStack(spacing: 8) {
                         Button(L10n.text("Save and Test")) { submit() }
                             .buttonStyle(.hisSecondary)
@@ -72,6 +74,37 @@ struct PhoneAlertRows: View {
                 .padding(.leading, 24)
                 .task { await load() }
             }
+        }
+    }
+
+    private var destination: PhoneDestination { service == .ntfy ? .ntfy : .homeAssistant }
+
+    /// The choice for the selected service, and the lock-screen message it will produce.
+    private var privacyRows: some View {
+        let forced = preferences.privateNotificationDetails
+        let generic = preferences.genericPhoneDestinations.contains(destination)
+        let sample = PhoneAlert(title: L10n.text("Vehicle left open"), body: L10n.text("Driver door"))
+        let shown = generic ? sample.generic : sample
+        return VStack(alignment: .leading, spacing: 4) {
+            Toggle(L10n.text("Send only a generic message"), isOn: Binding(
+                get: { generic },
+                set: { on in
+                    preferences.setGenericPhoneAlerts(on, for: destination)
+                    binder.bump()
+                }))
+                .controlSize(.small)
+                .disabled(forced)
+            if forced { note(L10n.text("On because private notification details is on.")) }
+            note(L10n.text("Lock screen preview"))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(shown.title).hisType(.label, weight: .semibold)
+                Text(shown.body).hisType(.micro)
+            }
+            .padding(8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.primary.opacity(0.04))
+            .accessibilityElement(children: .combine)
+            if !generic { note(L10n.text("Example. Real alerts carry the car's name and details.")) }
         }
     }
 

@@ -4,8 +4,17 @@ import Foundation
 enum EuropeanSpotZone: String, CaseIterable, Identifiable, Sendable {
     case no1 = "NO1", no2 = "NO2", no3 = "NO3", no4 = "NO4", no5 = "NO5"
     case dk1 = "DK1", dk2 = "DK2", fi = "FI", deLu = "DE-LU", fr = "FR", nl = "NL", be = "BE", at = "AT"
+    case ee = "EE", lv = "LV", lt = "LT", pl = "PL", cz = "CZ", sk = "SK", hu = "HU", si = "SI", hr = "HR"
+    case ro = "RO", bg = "BG", gr = "GR", ch = "CH", es = "ES", pt = "PT"
+    /// Octopus Agile regions. The letter is the one that ends the tariff code on the bill.
+    case gbA = "GB-A", gbB = "GB-B", gbC = "GB-C", gbD = "GB-D", gbE = "GB-E", gbF = "GB-F", gbG = "GB-G"
+    case gbH = "GB-H", gbJ = "GB-J", gbK = "GB-K", gbL = "GB-L", gbM = "GB-M", gbN = "GB-N", gbP = "GB-P"
 
     var id: Self { self }
+
+    var isOctopusAgile: Bool { rawValue.hasPrefix("GB-") }
+
+    var title: String { isOctopusAgile ? "Octopus Agile · \(rawValue)" : rawValue }
 
     var eic: String {
         switch self {
@@ -22,6 +31,22 @@ enum EuropeanSpotZone: String, CaseIterable, Identifiable, Sendable {
         case .nl: "10YNL----------L"
         case .be: "10YBE----------2"
         case .at: "10YAT-APG------L"
+        case .ee: "10Y1001A1001A39I"
+        case .lv: "10YLV-1001A00074"
+        case .lt: "10YLT-1001A0008Q"
+        case .pl: "10YPL-AREA-----S"
+        case .cz: "10YCZ-CEPS-----N"
+        case .sk: "10YSK-SEPS-----K"
+        case .hu: "10YHU-MAVIR----U"
+        case .si: "10YSI-ELES-----O"
+        case .hr: "10YHR-HEP------M"
+        case .ro: "10YRO-TEL------P"
+        case .bg: "10YCA-BULGARIA-R"
+        case .gr: "10YGR-HTSO-----Y"
+        case .ch: "10YCH-SWISSGRIDZ"
+        case .es: "10YES-REE------0"
+        case .pt: "10YPT-REN------W"
+        case .gbA, .gbB, .gbC, .gbD, .gbE, .gbF, .gbG, .gbH, .gbJ, .gbK, .gbL, .gbM, .gbN, .gbP: ""
         }
     }
 
@@ -36,6 +61,22 @@ enum EuropeanSpotZone: String, CaseIterable, Identifiable, Sendable {
         case .nl: "Europe/Amsterdam"
         case .be: "Europe/Brussels"
         case .at: "Europe/Vienna"
+        case .ee: "Europe/Tallinn"
+        case .lv: "Europe/Riga"
+        case .lt: "Europe/Vilnius"
+        case .pl: "Europe/Warsaw"
+        case .cz: "Europe/Prague"
+        case .sk: "Europe/Bratislava"
+        case .hu: "Europe/Budapest"
+        case .si: "Europe/Ljubljana"
+        case .hr: "Europe/Zagreb"
+        case .ro: "Europe/Bucharest"
+        case .bg: "Europe/Sofia"
+        case .gr: "Europe/Athens"
+        case .ch: "Europe/Zurich"
+        case .es: "Europe/Madrid"
+        case .pt: "Europe/Lisbon"
+        case .gbA, .gbB, .gbC, .gbD, .gbE, .gbF, .gbG, .gbH, .gbJ, .gbK, .gbL, .gbM, .gbN, .gbP: "Europe/London"
         }
         calendar.timeZone = TimeZone(identifier: identifier) ?? .gmt
         return calendar
@@ -86,7 +127,7 @@ actor ENTSOEDayAheadClient {
     func fetchedAt(for zone: EuropeanSpotZone) -> Date? { cache[zone]?.loadedAt }
 
     func prices(zone: EuropeanSpotZone, token: String, now: Date = .now) async -> EuropeanSpotPrices? {
-        guard !token.isEmpty else { return nil }
+        guard zone.isOctopusAgile || !token.isEmpty else { return nil }
         if let saved = cache[zone], saved.loadedAt <= now {
             let age = now.timeIntervalSince(saved.loadedAt)
             if let prices = saved.prices {
@@ -136,7 +177,7 @@ actor ENTSOEDayAheadClient {
     /// Historical day-ahead prices covering `[start, end)` for pricing imported charging sessions
     /// outside Sweden when Tibber is not connected.
     func prices(zone: EuropeanSpotZone, token: String, from start: Date, to end: Date) async -> EuropeanSpotPrices? {
-        guard !token.isEmpty, end > start,
+        guard zone.isOctopusAgile || !token.isEmpty, end > start,
               let url = requestURL(zone: zone, token: token, from: start, to: end) else { return nil }
         let outcome = await fetch(url: url, zone: zone)
         if case .prices(let prices) = outcome { return prices }
@@ -171,7 +212,8 @@ actor ENTSOEDayAheadClient {
                 return .unavailable
             }
             guard http.statusCode == 200,
-                  let prices = ENTSOEDayAheadXML.parse(data, matching: zone.eic) else { return .unavailable }
+                  let prices = zone.isOctopusAgile ? OctopusAgileRates.parse(data)
+                    : ENTSOEDayAheadXML.parse(data, matching: zone.eic) else { return .unavailable }
             return .prices(prices)
         } catch {
             return .unavailable
@@ -186,6 +228,7 @@ actor ENTSOEDayAheadClient {
 
     func requestURL(zone: EuropeanSpotZone, token: String, from start: Date, to end: Date) -> URL? {
         guard end > start else { return nil }
+        if zone.isOctopusAgile { return OctopusAgileRates.url(zone: zone, from: start, to: end) }
         let format = DateFormatter()
         format.calendar = Calendar(identifier: .gregorian)
         format.locale = Locale(identifier: "en_US_POSIX")

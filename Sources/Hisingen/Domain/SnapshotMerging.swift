@@ -99,6 +99,16 @@ extension EnergyAndChargingSnapshot {
             // snapshot and the live reading below appends to it.
             samples: previous.samples
         )
+        // Queued writes and timer presets describe this refresh alone.
+        merged.pendingChargeLocationCount = pendingChargeLocationCount
+        merged.pendingChargeLocationDeletionCount = pendingChargeLocationDeletionCount
+        merged.pendingGlobalChargeTimer = pendingGlobalChargeTimer
+        merged.pendingChargeNowOverride = pendingChargeNowOverride
+        merged.pendingClimateTimerCount = pendingClimateTimerCount
+        merged.pendingClimateTimerDeletionCount = pendingClimateTimerDeletionCount
+        merged.pendingTimerSettings = pendingTimerSettings
+        merged.climateTimerSettings = climateTimerSettings
+            ?? (policy.features.contains(.climateStatus) ? previous.climateTimerSettings : nil)
         // A just-sent command owns the displayed values until its lock expires.
         if !policy.isCommandLocked { merged.dropStalePowerFlow() }
         merged.absorbChargingSample(at: policy.fetchedAt)

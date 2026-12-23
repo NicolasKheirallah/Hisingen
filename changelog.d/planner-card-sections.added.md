@@ -1,0 +1,1 @@
+- **Choose which tools the Charging Planner card shows.** Under Settings, Tabs and Cards, **Show in card** turns trip planning, winter storage, price outlook and the other rows on or off. An active trip or storage limit stays visible.

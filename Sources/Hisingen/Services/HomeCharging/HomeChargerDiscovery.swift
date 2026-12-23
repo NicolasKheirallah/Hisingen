@@ -47,6 +47,8 @@ struct HomeAssistantDiscovery: Equatable, Sendable {
     /// False when the token could not run the template call. Chargers are still found by their
     /// entity names, only without the device serial number.
     var usedDeviceRegistry: Bool
+    /// The state table discovery read, so a chosen mapping can be checked before pairing.
+    var states: [HAEntityState] = []
 }
 
 /// Finds charger entities in the state table. The Home Assistant NexBlue integration creates
@@ -223,7 +225,8 @@ enum HomeChargerDiscovery {
             timeZone: config.timeZone,
             version: config.version,
             hasTibber: config.hasIntegration("tibber"),
-            usedDeviceRegistry: registry != nil
+            usedDeviceRegistry: registry != nil,
+            states: states
         )
     }
 

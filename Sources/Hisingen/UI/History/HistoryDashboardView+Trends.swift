@@ -7,6 +7,47 @@ import SwiftUI
 // odometer, battery health, cabin air quality, cabin temperature, and the automation log.
 
 extension HistoryDashboardView {
+    /// Time spent low, mid and high, from observed stretches only.
+    @ViewBuilder
+    var chargeBandRows: some View {
+        if let bands = ChargeBandTime(readings: snapshot.batteryLevels.compactMap { record in
+            record.value.map { (record.timestamp, $0) }
+        }) {
+            KVRow(L10n.text("Time above 80%"), Format.percent(bands.high / bands.observed * 100, decimals: 0),
+                  symbol: "battery.100")
+            KVRow(L10n.text("Time from 20 to 80%"), Format.percent(bands.middle / bands.observed * 100, decimals: 0),
+                  symbol: "battery.50")
+            KVRow(L10n.text("Time below 20%"), Format.percent(bands.low / bands.observed * 100, decimals: 0),
+                  symbol: "battery.25")
+            Text(L10n.format("Observed %d of %d hours. Time with no readings is left out.",
+                             Int(bands.observed / 3_600), Int(bands.span / 3_600)))
+                .hisType(.micro)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// The raw figure above stays; this adds the same reading restated at a comparable temperature.
+    @ViewBuilder
+    var temperatureAdjustedRows: some View {
+        switch BatteryHealthTemperature.adjust(
+            records: batteryHealthRecords,
+            temperatures: allTimeTelemetryRecords.compactMap { record in
+                record.ambientTemperatureCelsius.map { (record.timestamp, $0) }
+            }) {
+        case .adjusted(let value):
+            KVRow(L10n.format("State of health at %@", Format.temperature(celsius: value.temperatureCelsius,
+                                                                        unit: preferences.temperatureUnit)),
+                  Format.percent(value.adjustedPercent, decimals: 1), symbol: "thermometer.medium",
+                  info: L10n.format("Estimate from %d readings with a known temperature. Unadjusted: %@.",
+                                    value.sampleCount, Format.percent(value.rawPercent, decimals: 1)))
+        case .withheld(let comparable):
+            KVRow(L10n.text("Temperature adjustment"), L10n.text("Not enough data"), symbol: "thermometer.medium",
+                  info: L10n.format("Needs %d readings from the last year across at least 10 °C. %d so far.",
+                                    BatteryHealthTemperature.minimumSamples, comparable))
+        }
+    }
+
     // MARK: - Consumption trend (electric)
 
     var efficiencyChartCard: some View {
@@ -39,7 +80,8 @@ extension HistoryDashboardView {
                 let plotAverage = average.map { unit.plotValue(kwhPer100Km: $0) }
                 ChartSwitcher(.consumption) {
                     HistoryScrubChart(items: points, date: { $0.timestamp },
-                                      callout: { "\(Format.dateFormatter.string(from: $0.timestamp)) · \(unit.format(kwhPer100Km: $0.kwhPer100Km))" }) {
+                                      callout: { "\(Format.dateFormatter.string(from: $0.timestamp)) · \(unit.format(kwhPer100Km: $0.kwhPer100Km))" },
+                                      value: { unit.plotValue(kwhPer100Km: $0.kwhPer100Km) }, source: L10n.text("Reported by the car")) {
                         // Raw readings are the evidence: muted points on a thin line. The moving
                         // average is the reading of them, so it is the solid, heavier line.
                         ForEach(points) { point in
@@ -183,7 +225,8 @@ extension HistoryDashboardView {
                 let fuelUnit = preferences.fuelEconomyUnit
                 ChartSwitcher(.fuelConsumption) {
                     HistoryScrubChart(items: points, date: { $0.timestamp },
-                                      callout: { "\(Format.dateFormatter.string(from: $0.timestamp)) · \(Format.fuelEconomy(lPer100Km: $0.kwhPer100Km, unit: fuelUnit))" }) {
+                                      callout: { "\(Format.dateFormatter.string(from: $0.timestamp)) · \(Format.fuelEconomy(lPer100Km: $0.kwhPer100Km, unit: fuelUnit))" },
+                                      value: { fuelUnit.plotValue(lPer100Km: $0.kwhPer100Km) }, source: L10n.text("Reported by the car")) {
                         ForEach(points) { point in
                             LineMark(
                                 x: .value(L10n.text("Date"), point.timestamp),
@@ -241,7 +284,8 @@ extension HistoryDashboardView {
                 }
                 ChartSwitcher(.odometer) {
                     HistoryScrubChart(items: odometerPoints, date: { $0.timestamp },
-                                      callout: { "\(Format.dateFormatter.string(from: $0.timestamp)) · \(Format.distance(km: $0.odometerKm, decimals: 0, unit: preferences.distanceUnit, grouped: true))" }) {
+                                      callout: { "\(Format.dateFormatter.string(from: $0.timestamp)) · \(Format.distance(km: $0.odometerKm, decimals: 0, unit: preferences.distanceUnit, grouped: true))" },
+                                      value: { preferences.distanceUnit.convert(km: $0.odometerKm) }, source: L10n.text("Reported by the car")) {
                         ForEach(odometerPoints) { point in
                             LineMark(
                                 x: .value(L10n.text("Date"), point.timestamp),
@@ -335,6 +379,7 @@ extension HistoryDashboardView {
                 if let latest {
                     KVRow(L10n.text("Degradation"),
                           Format.percent(latest.degradationPct, decimals: 1), symbol: "arrow.down.right")
+                    temperatureAdjustedRows
                     KVRow(L10n.text("Estimated Usable Capacity"), Format.energyKwh(latest.effectiveUsableKwh), symbol: "battery.100")
                     KVRow(L10n.text("Recorded At Odometer"),
                           Format.distance(km: latest.odometerKm, decimals: 0, unit: preferences.distanceUnit, grouped: true), symbol: "road.lanes")
@@ -356,6 +401,7 @@ extension HistoryDashboardView {
                           Format.count(batteryHealthRecords.count), symbol: "questionmark.circle",
                           info: L10n.text("New SoH values are calculated only from vehicle-reported range at 100% charge divided by the configured WLTP range. Previous methods remain visible only for trend continuity."))
                 }
+                chargeBandRows
                 dataConfidenceNote(for: batteryHealthRecords.map(\.timestamp))
             }
         }
@@ -363,7 +409,8 @@ extension HistoryDashboardView {
 
     func batteryHealthReadings(_ records: [BatteryHealthRecord]) -> some View {
         HistoryScrubChart(items: records, date: { $0.timestamp },
-                          callout: { "\(Format.dateFormatter.string(from: $0.timestamp)) · \(Format.percent($0.stateOfHealthPct, decimals: 1))" }) {
+                          callout: { "\(Format.dateFormatter.string(from: $0.timestamp)) · \(Format.percent($0.stateOfHealthPct, decimals: 1))" },
+                          value: { $0.stateOfHealthPct }, source: L10n.text("Battery health records"), spacing: .events) {
             ForEach(records) { record in
                 LineMark(
                     x: .value(L10n.text("Date"), record.timestamp),
@@ -433,7 +480,8 @@ extension HistoryDashboardView {
                     ChartSwitcher(.airQuality) {
                         HistoryScrubChart(items: chronological.filter { $0.airQualityIndex != nil },
                                           date: { $0.timestamp },
-                                          callout: { "\(Format.dateFormatter.string(from: $0.timestamp)) · \(L10n.format("%d AQI", Int($0.airQualityIndex ?? 0)))" }) {
+                                          callout: { "\(Format.dateFormatter.string(from: $0.timestamp)) · \(L10n.format("%d AQI", Int($0.airQualityIndex ?? 0)))" },
+                                          value: { $0.airQualityIndex.map { Double($0) } }, source: L10n.text("Reported by the car")) {
                             ForEach(aqiPoints, id: \.record.id) { item in
                                 LineMark(
                                     x: .value(L10n.text("Date"), item.record.timestamp),
@@ -553,8 +601,6 @@ extension HistoryDashboardView {
 
     var automationHistoryCard: some View {
         let stats = commandStatistics
-        let durations = commands.compactMap(\.durationMs)
-        let averageLatency = durations.isEmpty ? nil : durations.reduce(0, +) / durations.count
         let breakdown = Dictionary(grouping: commands, by: \.command)
             .map { (command: $0.key, total: $0.value.count, failed: $0.value.filter { $0.status == "failed" }.count) }
             .sorted { $0.total > $1.total }
@@ -576,10 +622,8 @@ extension HistoryDashboardView {
                     if let mostUsed = stats.mostUsedCommand {
                         curveStat(L10n.text("Most Used"), mostUsed.replacingOccurrences(of: "-", with: " ").capitalized)
                     }
-                    if let averageLatency {
-                        curveStat(L10n.text("Avg Latency"), L10n.format("%d ms", averageLatency))
-                    }
                 }
+                CommandTimingRows(history: history, commands: commands)
                 if breakdown.count > 1 {
                     VStack(spacing: 3) {
                         ForEach(breakdown.prefix(6), id: \.command) { row in
@@ -684,7 +728,8 @@ extension HistoryDashboardView {
                 let tempUnit = preferences.temperatureUnit
                 ChartSwitcher(.cabinTemperature) {
                     HistoryScrubChart(items: plotted, date: { $0.timestamp },
-                                      callout: { "\(Format.dateFormatter.string(from: $0.timestamp)) · \(Format.temperature(celsius: $0.interiorCelsius ?? 0, unit: tempUnit))" }) {
+                                      callout: { "\(Format.dateFormatter.string(from: $0.timestamp)) · \(Format.temperature(celsius: $0.interiorCelsius ?? 0, unit: tempUnit))" },
+                                      value: { $0.interiorCelsius }, source: L10n.text("Reported by the car")) {
                         // Each run of readings is its own line, and a stretch with no readings is a
                         // break, as the caption below says. It used to draw straight across the gap.
                         ForEach(plotted) { record in

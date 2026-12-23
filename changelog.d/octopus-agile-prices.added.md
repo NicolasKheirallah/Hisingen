@@ -1,0 +1,1 @@
+- **Octopus Agile prices.** Half-hour prices for the 14 Great Britain regions can drive the charging planner. No account or key is needed, and nothing is requested until you turn it on.

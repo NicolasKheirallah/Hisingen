@@ -53,14 +53,29 @@ extension InfoTabView {
     // MARK: - Parking location
 
     var parkingLocationCard: some View {
+        // The car's own report wins. Without one, the last position Hisingen stored is shown,
+        // and only while location history is on, so turning it off or erasing it removes this too.
+        let recorded = recordedParkingLocation
+        let parked = state.location ?? recorded
+        let mapState = ParkingMapState(location: parked, privacyMode: preferences.privacyRedactionEnabled)
         if preferences.privacyRedactionEnabled {
+            var age: Date?
+            if case .hidden(let observedAt) = mapState { age = observedAt }
             return AnyView(Card {
-                Label(L10n.text("Screenshot Privacy Mode"), systemImage: "location.slash")
-                    .hisType(.label)
-                    .foregroundStyle(HisingenTheme.inkMuted)
+                VStack(alignment: .leading, spacing: 3) {
+                    Label(L10n.text("Screenshot Privacy Mode"), systemImage: "location.slash")
+                        .hisType(.label)
+                    Text(mapState == .unavailable
+                         ? L10n.text("Parking position unavailable.")
+                         : L10n.text("Map and address are hidden.") + " " + ParkingMapView.ageText(age))
+                        .hisType(.caption)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .foregroundStyle(HisingenTheme.inkMuted)
+                .frame(maxWidth: .infinity, alignment: .leading)
             })
         }
-        guard let location = state.location, let lat = location.latitude, let lon = location.longitude else {
+        guard let location = parked, let lat = location.latitude, let lon = location.longitude else {
             return AnyView(Card {
                 HisingenEmptyState(
                     symbol: "location.slash", title: L10n.text("Parking position unavailable."),
@@ -110,6 +125,23 @@ extension InfoTabView {
                     .menuStyle(.borderlessButton)
                     .menuIndicator(.visible)
                     .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if case .map(let latitude, let longitude, let observedAt) = mapState {
+                    ParkingMapView(latitude: latitude, longitude: longitude, observedAt: observedAt,
+                                   rangeKm: state.energy.rangeKm.map(Double.init),
+                                   batteryPercent: state.energy.batteryPercentage,
+                                   distanceUnit: preferences.distanceUnit)
+                    Text(ParkingMapView.ageText(observedAt))
+                        .hisType(.caption)
+                        .foregroundStyle(HisingenTheme.inkMuted)
+                }
+
+                if recorded != nil {
+                    Text(L10n.text("Last position Hisingen recorded. The car has not reported one since."))
+                        .hisType(.caption)
+                        .foregroundStyle(HisingenTheme.inkMuted)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 VStack(alignment: .leading, spacing: 3) {

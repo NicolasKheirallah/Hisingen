@@ -50,7 +50,9 @@ extension ChargingSessionLedger {
             currencySymbol: record.currencySymbol, completionReason: record.completionReason,
             summaryVersion: record.summaryVersion, spotCost: record.spotEstimatedCost,
             wallbox: record.wallbox, place: record.place,
-            costManuallyEdited: record.costManuallyEdited
+            costManuallyEdited: record.costManuallyEdited,
+            contractCost: record.contractCost, contractCurrency: record.contractCurrency,
+            receiptCost: record.receiptCost, receiptCurrency: record.receiptCurrency
         )
     }
 
@@ -170,7 +172,7 @@ extension ChargingSessionLedger {
                         estimated_cost = CASE
                             WHEN cost_manually_edited = 1 THEN estimated_cost ELSE estimated_cost * ?
                         END,
-                        spot_estimated_cost = NULL
+                        spot_estimated_cost = NULL, immediate_spot_cost = NULL, contract_cost = NULL, contract_currency = NULL
                     WHERE id = ? AND ended_at IS NOT NULL;
                     """) { stmt in
                     try stmt.bindDouble(summary.energyKwh, at: 1)

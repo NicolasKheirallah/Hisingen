@@ -1,0 +1,1 @@
+- **Arrival and departure rules can watch a named place.** A position drifting at the edge does not fire the rule again, and removing the place turns the rule off.

@@ -1,0 +1,1 @@
+- **A window saved in the car follows new prices.** When tomorrow's prices arrive before the window starts, the new hours are sent once, and a timer you changed is left alone.

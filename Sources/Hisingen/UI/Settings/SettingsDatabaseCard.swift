@@ -32,6 +32,7 @@ struct SettingsDatabaseCard: View {
     @State private var showWipeConfirmation = false
     @State private var showFleetLocationClearConfirmation = false
     @State private var showFleetWipeConfirmation = false
+    @State private var erasePreview = ""
     @State private var showAPIDiagnosticInspector = false
     @State private var persistLocationHistory = false
     @State private var retentionDays = 90
@@ -454,25 +455,7 @@ struct SettingsDatabaseCard: View {
         .help(L10n.text("Shows the in-memory redacted request log with live filters. No raw credentials, VINs, or locations are retained."))
 
         Button {
-            if let onExportDiagnosticLogs {
-                onExportDiagnosticLogs()
-                return
-            }
-            let db = database
-            Task { @MainActor in
-                let data = await Task.detached(priority: .userInitiated) {
-                    try? await DiagnosticLogExporter.buildReport(database: db)
-                }.value
-                guard let data else {
-                    setFeedback((L10n.text("The diagnostic report could not be created."), true))
-                    return
-                }
-                saveDataWithPanel(
-                    suggestedFilename: "hisingen_diagnostics_\(Int(Date().timeIntervalSince1970)).json",
-                    contentType: .json,
-                    data: data
-                )
-            }
+            onExportDiagnosticLogs?()
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: "doc.badge.clock")
@@ -488,6 +471,8 @@ struct SettingsDatabaseCard: View {
     @ViewBuilder
     private var destructiveButtons: some View {
         Button(role: .destructive) {
+            guard let vin = selectedVIN else { return }
+            erasePreview = previewText(.vehicle(vin))
             showWipeConfirmation = true
         } label: {
             HStack(spacing: 4) {
@@ -504,6 +489,7 @@ struct SettingsDatabaseCard: View {
         // the per-vehicle button must not be able to mean "every vehicle" by being
         // pressed while no vehicle is loaded.
         Button(role: .destructive) {
+            erasePreview = previewText(.all)
             showFleetWipeConfirmation = true
         } label: {
             HStack(spacing: 4) {
@@ -600,7 +586,8 @@ struct SettingsDatabaseCard: View {
                 }
                 Button(L10n.text("Cancel"), role: .cancel) {}
             } message: {
-                Text(L10n.text("Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, command audits, and this vehicle’s name and theme will be permanently removed. Account credentials are kept."))
+                Text(L10n.text("Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, command audits, and this vehicle’s name and theme will be permanently removed. Account credentials are kept.")
+                     + "\n\n" + erasePreview)
             }
             .confirmationDialog(
                 L10n.text("Erase all local vehicle data?"),
@@ -612,11 +599,22 @@ struct SettingsDatabaseCard: View {
                 }
                 Button(L10n.text("Cancel"), role: .cancel) {}
             } message: {
-                Text(L10n.text("This permanently deletes all vehicle history, cached images, settings for each vehicle, and saved vehicle and home charging credentials from this Mac."))
+                Text(L10n.text("This permanently deletes all vehicle history, cached images, settings for each vehicle, and saved vehicle and home charging credentials from this Mac.")
+                     + "\n\n" + erasePreview)
             }
     }
 
     // MARK: - Maintenance
+
+    private func previewText(_ scope: VehicleScope) -> String {
+        let preview = ErasePreview(scope: scope, knownVINs: fleet.vehicles, database: database,
+                                   defaults: preferences.d)
+        let names = preview.vins.map {
+            StatusItemController.exceptionName(vin: $0, state: fleet.snapshot(for: $0), cars: fleet.cars,
+                                               preferences: preferences)
+        }
+        return preview.text(carNames: names, wholeFleet: scope == .all)
+    }
 
     private enum MaintenanceOperation: Equatable {
         case vacuum

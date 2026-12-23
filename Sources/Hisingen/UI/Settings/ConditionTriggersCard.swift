@@ -7,6 +7,8 @@ import SwiftUI
 struct ConditionTriggersCard: View {
     let binder: PreferenceBinder
     let fleet: FleetSnapshot
+    var locations: [ChargeLocationSnapshot] = []
+    var places: [NamedPlace] = []
     /// The currency of the price source, or `nil` while there is none to compare against.
     @State private var priceCurrency: String?
 
@@ -68,7 +70,7 @@ struct ConditionTriggersCard: View {
                         if event.watchesPrice, let priceCurrency { $0.currency = priceCurrency }
                     }
                 })) {
-                    ForEach(events(including: trigger.event), id: \.self) { Text(Self.title($0)).tag($0) }
+                    ForEach(events(including: trigger.event), id: \.self) { Text($0.title).tag($0) }
                 }
                 .labelsHidden()
                 .controlSize(.small)
@@ -89,10 +91,11 @@ struct ConditionTriggersCard: View {
                 .help(L10n.text("Delete"))
                 .accessibilityLabel(L10n.text("Delete"))
             }
-            automationActionMenu(command: trigger.command, routineID: trigger.routineID,
-                                 routines: preferences.commandRoutines) { command, routineID in
+            RuleActionPicker(ruleID: trigger.id, command: trigger.command, routineID: trigger.routineID,
+                             binder: binder, kind: trigger.event.title) { command, routineID in
                 mutate(index) { $0.command = command; $0.routineID = routineID }
             }
+            requirementRows(index: index, trigger: trigger)
             AutomationVehiclePicker(fleet: fleet, targetVIN: Binding(
                 get: { trigger.targetVIN }, set: { vin in mutate(index) { $0.targetVIN = vin } }))
         }
@@ -114,19 +117,88 @@ struct ConditionTriggersCard: View {
         }
     }
 
-    private func events(including current: ConditionTrigger.Event) -> [ConditionTrigger.Event] {
-        ConditionTrigger.Event.allCases.filter { !$0.watchesPrice || priceCurrency != nil || $0 == current }
+    @ViewBuilder
+    private func requirementRows(index: Int, trigger: ConditionTrigger) -> some View {
+        let requirements = trigger.requirements ?? []
+        ForEach(requirements) { requirement in
+            HStack(spacing: 8) {
+                Text(L10n.format("Only if: %@", requirement.kind.title)).hisType(.caption)
+                requirementValue(index: index, requirement: requirement)
+                Spacer(minLength: 0)
+                Button {
+                    mutate(index) { $0.requirements?.removeAll { $0.id == requirement.id } }
+                } label: {
+                    Image(systemName: "minus.circle").hisType(.caption).foregroundStyle(HisingenTheme.inkMuted)
+                }
+                .buttonStyle(.pressable)
+                .help(L10n.text("Delete"))
+                .accessibilityLabel(L10n.format("Remove condition: %@", requirement.kind.title))
+            }
+        }
+        Menu(L10n.text("Add Requirement")) {
+            ForEach(ConditionRequirement.Kind.allCases.filter { kind in !requirements.contains { $0.kind == kind } }, id: \.self) { kind in
+                Button(kind.title) {
+                    let value = kind == .batteryBelow ? 50 : 0
+                    mutate(index) { $0.requirements = ($0.requirements ?? []) + [ConditionRequirement(kind: kind, value: value)] }
+                }
+            }
+        }
+        .menuStyle(.borderlessButton)
+        .controlSize(.small)
+        .fixedSize()
+        if let reason = preferences.conditionTriggerBlock(for: trigger.id), !requirements.isEmpty {
+            Text(L10n.format("Did not run last time. %@", reason))
+                .hisType(.micro)
+                .foregroundStyle(HisingenTheme.semanticWarning)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
-    private static func title(_ event: ConditionTrigger.Event) -> String {
-        switch event {
-        case .batteryBelow: return L10n.text("Battery falls below")
-        case .batteryAbove: return L10n.text("Battery reaches")
-        case .pluggedIn: return L10n.text("Cable is plugged in")
-        case .unplugged: return L10n.text("Cable is unplugged")
-        case .priceBelow: return L10n.text("Price falls below")
-        case .priceAbove: return L10n.text("Price rises above")
+    @ViewBuilder
+    private func requirementValue(index: Int, requirement: ConditionRequirement) -> some View {
+        switch requirement.kind {
+        case .batteryBelow:
+            picker(index: index, requirement: requirement, values: Array(stride(from: 10, through: 100, by: 5))) { Format.percent(Double($0)) }
+        case .colderThan:
+            picker(index: index, requirement: requirement, values: Array(stride(from: -20, through: 30, by: 5))) { Format.temperature(celsius: Double($0), unit: preferences.temperatureUnit, decimals: 0) }
+        case .atPlace:
+            Picker("", selection: Binding(get: { requirement.placeID }, set: { id in
+                change(index, requirement.id) { $0.placeID = id }
+            })) {
+                Text(L10n.text("Any saved charge location")).tag(nil as String?)
+                ForEach(locations) { Text($0.alias.isEmpty ? L10n.text("Saved charge location") : $0.alias).tag(Optional($0.id)) }
+                ForEach(places) { Text($0.name).tag(Optional($0.locationID)) }
+            }
+            .labelsHidden()
+            .controlSize(.small)
+            .frame(maxWidth: 170)
+            .accessibilityLabel(L10n.text("Saved charge location"))
+        case .pluggedIn:
+            EmptyView()
         }
+    }
+
+    private func picker(index: Int, requirement: ConditionRequirement, values: [Int], title: @escaping (Int) -> String) -> some View {
+        Picker("", selection: Binding(get: { requirement.value }, set: { picked in
+            change(index, requirement.id) { $0.value = picked }
+        })) {
+            ForEach(values, id: \.self) { Text(title($0)).tag($0) }
+        }
+        .labelsHidden()
+        .controlSize(.small)
+        .frame(maxWidth: 86)
+        .accessibilityLabel(requirement.kind.title)
+    }
+
+    private func change(_ index: Int, _ id: UUID, _ edit: (inout ConditionRequirement) -> Void) {
+        mutate(index) { trigger in
+            guard let position = trigger.requirements?.firstIndex(where: { $0.id == id }) else { return }
+            edit(&trigger.requirements![position])
+        }
+    }
+
+    private func events(including current: ConditionTrigger.Event) -> [ConditionTrigger.Event] {
+        ConditionTrigger.Event.allCases.filter { !$0.watchesPrice || priceCurrency != nil || $0 == current }
     }
 
     private func mutate(_ index: Int, _ change: (inout ConditionTrigger) -> Void) {

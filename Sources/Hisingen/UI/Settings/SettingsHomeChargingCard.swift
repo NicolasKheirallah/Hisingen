@@ -67,7 +67,7 @@ struct SettingsHomeChargingCard: View {
                         Text(L10n.text("Add another charger")).frame(minHeight: 24)
                     }
                     .buttonStyle(.hisSecondary)
-                    .accessibilityHint(L10n.text("Pairs a second charger. Both stay listed, one holds the live connection and the other keeps its last reading."))
+                    .accessibilityHint(L10n.text("Pairs another charger. All stay listed, one holds the live connection and the others keep their last reading."))
                 }
             }
         }
@@ -224,6 +224,8 @@ struct SettingsHomeChargingCard: View {
             Text(L10n.format("Still needed: %@.", map.missingRequired.joined(separator: ", ")))
                 .hisType(.label).foregroundStyle(HisingenTheme.semanticWarning)
         }
+        HomeChargerMappingFindings(findings: HomeChargerMappingCheck.findings(
+            map: map, states: discovery.states, fingerprints: [:], now: Date()).filter { $0.problem != nil })
         Button { pair(discovery) } label: { Text(L10n.text("Pair charger")).frame(minHeight: 24) }
             .buttonStyle(.hisProminent)
             .disabled(!map.isUsable || vin.isEmpty)
@@ -321,6 +323,13 @@ struct SettingsHomeChargingCard: View {
                 KVRow(L10n.text("Imported date range"), HomeChargingTime.range(receipt.range, in: pairing.timeZone))
             }
         }
+        if !pairing.source.isDirect {
+            HomeSolarStatusRows(model: model, pairing: pairing)
+            HomeChargerMappingSection(model: model, pairing: pairing)
+            HomePriceScheduleSection(model: model, pairing: pairing)
+            HomeEnergySourceSection(model: model, pairing: pairing)
+        }
+        HomeChargerFaultSection(model: model)
         // Charger sessions are only kept when the existing history switch is on, so it sits here
         // beside the row that reports it.
         toggleRow(L10n.text("Charging Session History"),
@@ -396,10 +405,7 @@ struct SettingsHomeChargingCard: View {
             Text(removalFailure).hisType(.label).foregroundStyle(HisingenTheme.semanticCritical)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        if case .finished(let summary) = model.syncState, summary.unassigned > 0 {
-            Text(L10n.format("%d charger sessions could not be tied to a vehicle and are kept unassigned.", summary.unassigned))
-                .hisType(.micro).foregroundStyle(HisingenTheme.inkMuted)
-        }
+        ChargerSessionReviewList(model: model, vins: fleet.vehicles, vehicleTitle: vehicleTitle)
     }
 
     private var linkIsProblem: Bool {
@@ -552,11 +558,12 @@ struct SettingsHomeChargingCard: View {
         let charger = discovery.chargers.first { $0.id == selectedCharger }
         let location = savedLocations.first { $0.id == locationID }
         let chargerID = charger?.id ?? HomeChargingPlanEntity.slug(map.chargingState ?? "charger")
-        let pairing = HomeChargingPairing(
+        var pairing = HomeChargingPairing(
             baseURL: HomeAssistantAddress.normalise(address).urlString ?? address,
             chargerID: chargerID, chargerName: charger?.name ?? L10n.text("Home charger"), entities: map, vin: vin,
             locationID: locationID.isEmpty ? nil : locationID, locationAlias: location?.alias ?? L10n.text("Home"),
             isSharedCharger: isShared, timeZoneIdentifier: discovery.timeZone)
+        pairing.entityFingerprints = HomeChargerMappingCheck.fingerprints(map: map, states: discovery.states)
         model.pair(pairing)
         self.discovery = nil
     }

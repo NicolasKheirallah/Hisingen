@@ -65,22 +65,20 @@ struct SettingsAccountList: View {
                     .hisType(.caption)
                     .foregroundStyle(HisingenTheme.semanticWarning)
             }
-            if PreferencesStore.demoModeAvailable {
-                Toggle(isOn: Binding(
-                    get: { preferences.isDemoMode },
-                    set: { preferences.isDemoMode = $0 }
-                )) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(L10n.text("Demo mode"))
-                            .hisType(.body)
-                        Text(L10n.text("Relaunch Hisingen to apply."))
-                            .hisType(.caption)
-                            .foregroundStyle(HisingenTheme.inkMuted)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            Toggle(isOn: Binding(
+                get: { preferences.isDemoMode },
+                set: { onSettingsChanged(.demoMode($0)) }
+            )) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L10n.text("Demo mode"))
+                        .hisType(.body)
+                    Text(L10n.text("Shows an invented car. Hisingen restarts to switch."))
+                        .hisType(.caption)
+                        .foregroundStyle(HisingenTheme.inkMuted)
                 }
-                .toggleStyle(.switch)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .toggleStyle(.switch)
         }
         .confirmationDialog(
             L10n.format("Remove %@ from Hisingen?", removalCandidate?.label ?? ""),

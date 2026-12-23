@@ -35,7 +35,7 @@ extension Notifier {
             self.postNotice(identifier: "hisingen.\(current.identity.vin).slow-charging", thread: "hisingen.charging.\(current.identity.vin)",
                             title: L10n.text("Charging power is unusually low"), body: self.privateBody(power),
                             subtitle: self.displayName(for: current), vin: current.identity.vin,
-                            urgency: .background)
+                            urgency: .background, incident: ["slow-charging"])
         }
     }
 
@@ -65,7 +65,7 @@ extension Notifier {
                    thread: "hisingen.charging.\(current.identity.vin)",
                    title: L10n.text("Plug-In Reminder"),
                    body: privateBody(detailedBody),
-                   subtitle: name, vin: current.identity.vin)
+                   subtitle: name, vin: current.identity.vin, incident: ["plugin-reminder"])
         // Optional Reminders write-back on the same moment. The writer checks that
         // Reminders access was already granted and never raises the permission prompt
         // from this background path; the battery figure follows the private-banner
@@ -121,6 +121,13 @@ extension Notifier {
 
     func post(_ event: ChargingEvent, state: VehicleState, title: String,
                       body: String, urgency: Urgency = .info, category: String? = nil) {
+        let incident: [String]
+        switch event {
+        case .fault: incident = ["charging-fault"]
+        case .interrupted: incident = ["charging-interrupted"]
+        case .lowBattery: incident = [event.identifierComponent]
+        case .started, .completed: incident = []
+        }
         postNotice(
             identifier: "hisingen.\(state.identity.vin).\(event.identifierComponent)",
             thread: "hisingen.charging.\(state.identity.vin)",
@@ -129,7 +136,8 @@ extension Notifier {
             subtitle: displayName(for: state),
             vin: state.identity.vin,
             urgency: urgency,
-            category: category
+            category: category,
+            incident: incident
         )
     }
 

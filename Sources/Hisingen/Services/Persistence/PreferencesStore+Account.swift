@@ -75,25 +75,11 @@ extension PreferencesStore {
             }
         }
     }
-    /// Sample data remains available to development and test builds only. A release ignores and
-    /// removes a stale persisted flag so local QA cannot turn the installed app into a demo.
-    static let demoModeAvailable: Bool = {
-#if DEBUG
-        true
-#else
-        false
-#endif
-    }()
-
+    /// The sample car, offered on the sign-in screen and in Settings. It is never remembered as
+    /// one of the reader's own cars.
     var isDemoMode: Bool {
-        get { Self.demoModeAvailable && d.bool(forKey: "demo_mode_v1") }
-        set {
-            if Self.demoModeAvailable {
-                d.set(newValue, forKey: "demo_mode_v1")
-            } else {
-                d.removeObject(forKey: "demo_mode_v1")
-            }
-        }
+        get { d.bool(forKey: "demo_mode_v1") }
+        set { d.set(newValue, forKey: "demo_mode_v1") }
     }
     var activeBrand: VehicleBrand {
         get { VehicleBrand(rawValue: d.string(forKey: "active_vehicle_brand") ?? "") ?? .polestar }
@@ -318,7 +304,7 @@ extension PreferencesStore {
         var seen = Set<String>()
         return stored
             .map { $0.normalizedVIN }
-            .filter { !$0.isEmpty && !detached.contains($0) && seen.insert($0).inserted }
+            .filter { !$0.isEmpty && $0 != DemoMode.vin && !detached.contains($0) && seen.insert($0).inserted }
     }
 
     /// Adds to the account's known set. Union, not replacement: a dormant scan can add a car
@@ -329,10 +315,19 @@ extension PreferencesStore {
         var values = (d.stringArray(forKey: knownVINsKey(for: brand)) ?? [])
             .map { $0.normalizedVIN }
             .filter { !$0.isEmpty && seen.insert($0).inserted }
-        for vin in vins.map({ $0.normalizedVIN }) where !vin.isEmpty && !detached.contains(vin) {
+        for vin in vins.map({ $0.normalizedVIN }) where !vin.isEmpty && vin != DemoMode.vin && !detached.contains(vin) {
             if seen.insert(vin).inserted { values.append(vin) }
         }
         d.set(values, forKey: knownVINsKey(for: brand))
+    }
+
+    nonisolated static func activeAccountKey(for brand: VehicleBrand) -> String {
+        "active_account_v1_\(brand.rawValue)"
+    }
+
+    /// The app's own identifier of the account in use, never the provider's or an address.
+    func activeAccountID(for brand: VehicleBrand) -> String? {
+        d.string(forKey: Self.activeAccountKey(for: brand))
     }
 
     func clearKnownVINs(for brand: VehicleBrand) {

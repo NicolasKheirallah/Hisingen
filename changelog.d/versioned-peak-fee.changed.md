@@ -1,0 +1,1 @@
+- **Power-peak fee changes now have a start date.** Settings keeps the earlier rule for the days before it, lists what applied until when, and removing the fee no longer changes how earlier months are read.

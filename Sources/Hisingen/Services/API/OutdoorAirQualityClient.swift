@@ -2,7 +2,7 @@ import Foundation
 @testable import HisingenDomain
 
 /// Open-Meteo's air-quality forecast for one place, used for a single line in the weather readout.
-/// It asks only for the index and fine particles, rounds the coordinates like every other
+/// It asks only for the index, fine particles and pollen, rounds the coordinates like every other
 /// Open-Meteo request, and returns nil for every failure so a missing answer is never a guessed one.
 struct OutdoorAirQualityClient: Sendable {
     let http: ThirdPartyHTTP
@@ -34,21 +34,31 @@ struct OutdoorAirQualityClient: Sendable {
         components.queryItems = [
             URLQueryItem(name: "latitude", value: OpenMeteoCoordinate.rounded(latitude)),
             URLQueryItem(name: "longitude", value: OpenMeteoCoordinate.rounded(longitude)),
-            URLQueryItem(name: "current", value: "european_aqi,pm2_5")
+            URLQueryItem(name: "current", value: (["european_aqi", "pm2_5"]
+                + OutdoorAirQuality.Pollen.allCases.map(\.rawValue)).joined(separator: ",")),
+            URLQueryItem(name: "timeformat", value: "unixtime")
         ]
         return components.url
     }
 
     /// Reads the `current` block. A null or negative figure is dropped rather than read as clean
-    /// air, and an answer with neither figure is a failure.
+    /// air, and an answer with no figure at all is a failure.
     static func reading(from json: [String: Any]) -> OutdoorAirQuality? {
         guard let current = json["current"] as? [String: Any] else { return nil }
         let index = (current["european_aqi"] as? NSNumber).map(\.doubleValue)
             .flatMap { $0.isFinite && $0 >= 0 ? Int($0.rounded()) : nil }
         let particles = (current["pm2_5"] as? NSNumber).map(\.doubleValue)
             .flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
-        guard index != nil || particles != nil else { return nil }
-        return OutdoorAirQuality(europeanAQI: index, particulateMatter25: particles)
+        var pollen: [OutdoorAirQuality.Pollen: Double] = [:]
+        for kind in OutdoorAirQuality.Pollen.allCases {
+            if let grains = (current[kind.rawValue] as? NSNumber)?.doubleValue, grains.isFinite, grains >= 0 {
+                pollen[kind] = grains
+            }
+        }
+        guard index != nil || particles != nil || !pollen.isEmpty else { return nil }
+        let observedAt = (current["time"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) }
+        return OutdoorAirQuality(europeanAQI: index, particulateMatter25: particles,
+                                 observedAt: observedAt, pollen: pollen)
     }
 }
 

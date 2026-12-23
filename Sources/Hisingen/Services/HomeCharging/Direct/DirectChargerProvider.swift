@@ -39,6 +39,15 @@ enum DirectChargerError: Error, Equatable, LocalizedError, Sendable {
         }
     }
 
+    /// Whether a command that failed this way may still have been carried out.
+    var leavesCommandInDoubt: Bool {
+        switch self {
+        case .unreachable, .malformedResponse: return true
+        case .rejected(let status, _): return status >= 500
+        default: return false
+        }
+    }
+
     /// Public-only classification for unified-log lines. The vendor's message text stays
     /// private at the call site; this carries the kind (and status code) so a redacted
     /// export still tells unreachable apart from refused.

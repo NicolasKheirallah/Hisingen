@@ -29,6 +29,7 @@ extension PreferencesStore {
         let key = vin.normalizedVIN
         // An empty VIN names no vehicle; it never stands for all of them.
         guard !key.isEmpty else { return }
+        removeFleetData(vin: key)
         for store in Self.perVehicleStores {
             store.remove(d, store.key, key)
         }
@@ -50,6 +51,7 @@ extension PreferencesStore {
     /// member because "no VIN" used to mean this, and the reader asking for every vehicle to be
     /// gone is the one thing that may take what the reader authored.
     func clearAllLocalVehicleDefaults() {
+        removeFleetData(vin: nil)
         for store in Self.perVehicleStores {
             d.removeObject(forKey: store.key)
         }

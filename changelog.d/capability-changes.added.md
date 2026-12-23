@@ -1,0 +1,1 @@
+- **See when your car gains or loses a feature.** Vehicle Capabilities lists the changes and names the routines that use a feature the car no longer offers.

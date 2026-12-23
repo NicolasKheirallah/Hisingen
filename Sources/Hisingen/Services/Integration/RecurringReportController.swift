@@ -88,11 +88,42 @@ final class RecurringReportController {
         return (period, vehicle.vin, vehicle.name)
     }
 
+    /// Writes finished periods to the reader's folder. It keeps its own record of what is
+    /// written, so a folder that was unreachable is caught up once it returns.
+    private func saveFiles(now moment: Date) async {
+        let path = preferences.recurringReportFolder
+        guard preferences.recurringReportEnabled, !path.isEmpty,
+              let vehicle = activeVehicle(), !vehicle.vin.isEmpty else { return }
+        let due = ReportFileSaver.due(
+            after: preferences.recurringReportSavedPeriod(for: vehicle.vin),
+            cadence: preferences.recurringReportCadence, now: moment, calendar: calendar)
+        for period in due {
+            guard let report = await loadReport(period, vehicle.name) else { return }
+            if !report.isEmpty {
+                do {
+                    try ReportFileSaver.write(report, to: URL(fileURLWithPath: path, isDirectory: true))
+                } catch {
+                    logger.error("Could not save the recurring report: \(DiagnosticRedaction.describe(error), privacy: .public)")
+                    // Said once per period; the write is tried again on every tick.
+                    if preferences.recurringReportFolderWarning != period.key {
+                        preferences.recurringReportFolderWarning = period.key
+                        notifier.notifyReport(
+                            title: L10n.text("The report could not be saved."),
+                            body: L10n.text("The report folder cannot be reached. Hisingen tries again, or choose another folder."))
+                    }
+                    return
+                }
+            }
+            preferences.setRecurringReportSavedPeriod(period.key, for: vehicle.vin)
+        }
+    }
+
     func evaluate(now moment: Date? = nil) async {
         guard !evaluationInProgress else { return }
         evaluationInProgress = true
         defer { evaluationInProgress = false }
 
+        await saveFiles(now: moment ?? now())
         guard let due = duePeriod(now: moment) else { return }
         guard let report = await loadReport(due.period, due.name) else {
             // The load failed rather than the window being empty; retry on the next tick instead of

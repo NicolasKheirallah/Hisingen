@@ -1,0 +1,1 @@
+- **A backup can be checked without restoring it.** Hisingen restores it into a temporary database, reads sample records, removes the temporary files and shows when a backup last passed.

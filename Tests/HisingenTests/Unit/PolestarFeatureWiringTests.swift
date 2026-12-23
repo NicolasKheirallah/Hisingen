@@ -200,11 +200,11 @@ struct PolestarFeatureWiringTests {
         let flagOnly = try #require(myCars(car: Protobuf.messageField(35, Protobuf.intField(29, 1)),
                                            vin: "VIN-PNC"))
         #expect(flagOnly.supportsPlugAndCharge)
-        #expect(flagOnly.plugAndChargeIdentifier == nil)
+        #expect(!flagOnly.hasPlugAndChargeCertificate)
 
         let paired = try #require(myCars(car: Protobuf.messageField(
             35, Protobuf.intField(29, 1) + Protobuf.stringField(20, "PCID-1")), vin: "VIN-PNC"))
-        #expect(paired.plugAndChargeIdentifier == "PCID-1")
+        #expect(paired.hasPlugAndChargeCertificate)
     }
 
     @Test func myCarsClimatizationTypeAndRuntimeReachTheCard() throws {

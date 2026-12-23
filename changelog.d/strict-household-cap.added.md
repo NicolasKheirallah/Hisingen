@@ -1,0 +1,1 @@
+- **The household cap can come before Ready By.** With the cap first, the planner charges only inside it, also below the minimum charge, and shows the shortfall and the earliest finish. Ready By still comes first by default.

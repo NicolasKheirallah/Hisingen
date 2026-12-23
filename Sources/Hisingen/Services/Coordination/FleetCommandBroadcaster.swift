@@ -21,6 +21,20 @@ struct FleetCommandReport: Equatable, Sendable {
     let command: RemoteCommand
     let results: [FleetCommandResult]
 
+    func run(startedAt: Date) -> FleetRun {
+        FleetRun(startedAt: startedAt, commandIdentifier: command.identifier, title: command.title,
+                 entries: results.map { item in
+            let outcome: FleetRun.Outcome
+            switch item.result {
+            case .sent: outcome = .sent
+            case .uncertain: outcome = .unknown
+            default: outcome = .notSent
+            }
+            return FleetRun.Entry(vin: item.vehicle.vin, name: item.vehicle.displayName,
+                                  outcome: outcome, reason: item.result.reason)
+        })
+    }
+
     var sent: [FleetCommandResult] { results.filter { $0.result.didSend } }
     var failed: [FleetCommandResult] { results.filter { !$0.result.didSend } }
     var sentCount: Int { sent.count }
@@ -55,9 +69,11 @@ struct FleetCommandBroadcaster {
     let vehicles: Vehicles
     let send: Send
 
-    func broadcast(_ command: RemoteCommand) async -> FleetCommandReport {
+    /// `approved` limits the send to the cars the reader reviewed. A car that appeared since is
+    /// left out.
+    func broadcast(_ command: RemoteCommand, approved: Set<String>? = nil) async -> FleetCommandReport {
         var results: [FleetCommandResult] = []
-        for vehicle in vehicles() {
+        for vehicle in vehicles() where approved?.contains(vehicle.vin) ?? true {
             let result = await send(command, vehicle.vin)
             results.append(FleetCommandResult(vehicle: vehicle, result: result))
         }
