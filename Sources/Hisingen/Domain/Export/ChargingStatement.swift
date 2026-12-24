@@ -41,12 +41,15 @@ struct ChargingStatement: Equatable, Sendable {
     var unpricedKwh: Double { rows.filter { $0.amount == nil }.reduce(0) { $0 + $1.energyKwh } }
 
     var totals: [Total] {
-        Dictionary(grouping: rows.filter { $0.amount != nil }, by: { $0.currency ?? "" })
-            .map { currency, rows in
-                Total(currency: currency, energyKwh: rows.reduce(0) { $0 + $1.energyKwh },
-                      amount: rows.reduce(0) { $0 + ($1.amount ?? 0) })
-            }
-            .sorted { $0.currency < $1.currency }
+        let pricedRows = rows.filter { $0.amount != nil }
+        let grouped = Dictionary(grouping: pricedRows) { $0.currency ?? "" }
+        var totals: [Total] = []
+        for (currency, groupedRows) in grouped {
+            let energyKwh = groupedRows.reduce(0.0) { $0 + $1.energyKwh }
+            let amount = groupedRows.reduce(0.0) { $0 + ($1.amount ?? 0) }
+            totals.append(Total(currency: currency, energyKwh: energyKwh, amount: amount))
+        }
+        return totals.sorted { $0.currency < $1.currency }
     }
 
     /// `sessions` are the finished ones the reader chose to claim. A session priced under dated terms
