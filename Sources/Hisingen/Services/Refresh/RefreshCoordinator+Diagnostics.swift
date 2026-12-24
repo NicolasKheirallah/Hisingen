@@ -16,6 +16,7 @@ extension RefreshCoordinator {
             unavailableFeatures: latest?.freshness.unavailableFeatures ?? [],
             servingCachedSnapshot: latest?.freshness.isCached ?? false,
             liveStreamConnected: streamEngine?.isConnected ?? false,
+            liveConnection: latest.map(liveConnectionStatus),
             liveStreamRetryAt: streamEngine?.retryAt,
             liveStreamNeedsAuthorization: streamNeedsAuthorization,
             lastLiveFrameAt: streamEngine?.metrics.lastFrameAt,
@@ -40,5 +41,21 @@ extension RefreshCoordinator {
         let sequence = diagnosticsSequence
         Task { await LatestDiagnosticsStore.shared.update(snapshot, sequence: sequence) }
         onEvent?(.diagnostics(snapshot))
+    }
+
+    private func liveConnectionStatus(for state: VehicleState) -> LiveConnectionStatus {
+        var isCarAsleep = false
+        if case .unavailable = state.identity.availability { isCarAsleep = true }
+        return LiveConnectionStatus(.init(
+            isEnabled: preferences.features.contains(.realTimeUpdates),
+            isOffered: streaming != nil,
+            isConnected: streamEngine?.isConnected ?? false,
+            networkAvailable: networkAvailable,
+            isMacAsleep: sleeping,
+            needsAuthorization: streamNeedsAuthorization,
+            isCarAsleep: isCarAsleep,
+            isWanted: desiredLiveStreamPurpose(for: state) != nil,
+            drop: streamEngine?.metrics.drop,
+            retryAt: streamEngine?.retryAt))
     }
 }

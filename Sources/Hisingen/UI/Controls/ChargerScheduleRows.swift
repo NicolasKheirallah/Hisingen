@@ -46,6 +46,7 @@ struct ChargerScheduleRows: View {
             if pairedCharger?.source == .easee {
                 PanelRule()
                 EaseeScheduleRow(model: model)
+                HomeTimerDriftRow(model: model, revision: scheduleRevision)
             }
             if canReadNexBlueSchedule {
                 PanelRule()
@@ -75,6 +76,9 @@ struct ChargerScheduleRows: View {
                         .padding(.vertical, 3)
                     }
                 }
+            }
+            if canReadNexBlueSchedule {
+                HomeTimerDriftRow(model: model, revision: scheduleRevision)
             }
         }
         .task(id: nexBlueReadKey) { await readNexBlueSchedule() }

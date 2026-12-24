@@ -1,0 +1,1 @@
+- **Refused commands.** A command the car refuses for its privacy setting, its mode, another running command or a car error now says what to do.

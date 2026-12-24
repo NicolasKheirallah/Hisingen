@@ -83,6 +83,24 @@ struct SettingsNotificationsCard: View {
         }
     }
 
+    /// Conditions that alerted and have not recovered, so the reader can see why nothing new arrives.
+    @ViewBuilder
+    private var openIncidentRows: some View {
+        let incidents = AlertIncidents.load(from: prefs.d).list
+        if !incidents.isEmpty {
+            SettingsGroupHeading(L10n.text("Open Incidents"))
+            SettingsNote(L10n.text("Each condition alerts once and again only after it has recovered."))
+            ForEach(incidents.indices, id: \.self) { index in
+                let incident = incidents[index]
+                let nickname = prefs.vehicleNickname(for: incident.vin)
+                let car = nickname.isEmpty ? prefs.activeBrand.displayName : nickname
+                SettingsRow("\(car): \(incident.title)",
+                            detail: L10n.format("Since %@ · %d repeats combined",
+                                                Format.dateTimeFormatter.string(from: incident.opened), incident.repeats)) { EmptyView() }
+            }
+        }
+    }
+
     private var presetRow: some View {
         SettingsRow(L10n.text("Alert set"), detail: presetDetail) {
             SettingsMenuPicker(L10n.text("Alert set"), selection: Binding<AlertPreset?>(
@@ -239,6 +257,7 @@ struct SettingsNotificationsCard: View {
             SettingsToggleRow(L10n.text("Quiet Hours"), detail: quietDetail,
                               isOn: binder(\.quietHoursEnabled, .notifications))
             if prefs.quietHoursEnabled { quietRows }
+            openIncidentRows
             PhoneAlertRows(binder: binder)
         }
         .hisAnimation(Motion.layout, value: prefs.quietHoursEnabled)

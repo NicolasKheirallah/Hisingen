@@ -67,5 +67,7 @@ struct LocationTrigger: Codable, Equatable, Identifiable, Sendable {
         return watched == locationID
     }
 
+    var watchesNamedPlace: Bool { locationID?.hasPrefix(NamedPlace.locationIDPrefix) == true }
+
     var isRunnable: Bool { isEnabled && (routineID != nil || AutomationCommandPolicy.allows(command)) }
 }

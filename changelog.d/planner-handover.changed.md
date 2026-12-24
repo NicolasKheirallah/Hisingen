@@ -1,0 +1,1 @@
+- **Moving the planner to another device waits until it is safe.** The new device is read back first, a running window ends where it started, and you decide if it takes too long. After sleeping past a window end, no new start goes out until the car reports that it stopped or you confirm it.

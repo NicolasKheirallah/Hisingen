@@ -53,7 +53,8 @@ struct DepartureScenarioTests {
             now: start, departure: time(2), battery: 60, rangeKm: 120, target: 70,
             capacityKwh: 50, powerKw: 11, prices: prices([1, 3]), fits: { _ in false }))
         #expect(result.reachablePercent == nil)
-        #expect(result.cheapest == nil)
+        #expect(result.cheapest?.exceedsCap == true)
+        #expect(result.capped == nil)
         #expect(result.estimatedRangeKm == nil)
         #expect(DepartureScenario.calculate(now: start, departure: time(2), battery: .nan, rangeKm: nil,
                                             target: 80, capacityKwh: 75, powerKw: 11, prices: []) == nil)
@@ -105,5 +106,39 @@ struct DepartureScenarioTests {
         #expect(SolarCoverage.fraction(forecast: forecast, array: array,
                                        window: DateInterval(start: start, end: time(2)),
                                        chargerKw: 5, energyKwh: 10) == nil)
+    }
+}
+
+struct DepartureStrategyTests {
+    private let start = Date(timeIntervalSince1970: 1_800_000_000)
+    private func time(_ hours: Double) -> Date { start.addingTimeInterval(hours * 3600) }
+    private func prices(_ rates: [Double]) -> [ElectricityPricePoint] {
+        rates.enumerated().map { .init(startDate: time(Double($0.offset)), endDate: time(Double($0.offset + 1)), sekPerKwh: $0.element) }
+    }
+
+    @Test
+    func theCapConstrainedPlanIsListedBesideTheUnconstrainedOnes() throws {
+        let result = try #require(DepartureScenario.calculate(
+            now: start, departure: time(3), battery: 40, rangeKm: nil, target: 50,
+            capacityKwh: 50, powerKw: 5.5, prices: prices([3, 1, 2]), fits: { $0.start >= time(2) }))
+        #expect(result.immediate?.exceedsCap == true)
+        #expect(result.cheapest?.window.start == time(1))
+        #expect(result.cheapest?.exceedsCap == true)
+        #expect(result.capped?.window.start == time(2))
+        #expect(result.capped?.cost == 11)
+        #expect(result.unpricedSeconds == 0)
+    }
+
+    @Test
+    func missingPricesAreCountedAndNothingIsCalledCheapest() throws {
+        let result = try #require(DepartureScenario.calculate(
+            now: start, departure: time(3), battery: 40, rangeKm: nil, target: 50,
+            capacityKwh: 50, powerKw: 5.5, prices: prices([3])))
+        #expect(result.cheapest == nil)
+        #expect(result.capped == nil)
+        #expect(result.immediate?.cost == 16.5)
+        #expect(result.latest?.cost == nil)
+        #expect(result.latest?.unpricedSeconds == 3600)
+        #expect(result.unpricedSeconds == 7200)
     }
 }

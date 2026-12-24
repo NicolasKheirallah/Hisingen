@@ -19,32 +19,50 @@ extension HistoryDashboardView {
                     routeRow(route)
                     if route.id != logDerived.routes.prefix(6).last?.id { Divider().opacity(HisingenTheme.dividerOpacity) }
                 }
-                if logDerived.routes.isEmpty {
-                    Text(L10n.text("A route shows here once you have driven it three times."))
-                        .hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
-                }
+                routeNote(logDerived.routes.isEmpty
+                          ? L10n.text("A route shows here once you have driven it three times.")
+                          : L10n.text("Trips count as one route when both ends are within 300 m and the distance within 15 %."))
                 if !logDerived.mapPlaces.isEmpty { placesMap }
             }
         }
     }
 
-    private func routeRow(_ route: RepeatedRoute) -> some View {
+    private func routeRow(_ route: RepeatedRoutes.Route) -> some View {
+        let ends = tripEnds(route.latest)
         let unnamed = L10n.text("Unnamed place")
-        var facts = [L10n.format("%d trips", route.count), Format.shortDuration(minutes: Int(route.averageMinutes.rounded()))]
-        if let use = route.averageConsumption { facts.append(preferences.energyConsumptionUnit.format(kwhPer100Km: use)) }
-        return HStack(alignment: .firstTextBaseline, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("\(route.start ?? unnamed) → \(route.end ?? unnamed)")
+        let count = route.trips.count
+        let temperatures = route.temperatures
+        let consumption = route.consumption
+        func minutes(_ duration: TimeInterval) -> String { Format.shortDuration(minutes: max(1, Int(duration / 60))) }
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("\(ends.start ?? unnamed) → \(ends.end ?? unnamed)")
                     .hisType(.body, weight: .medium).foregroundStyle(HisingenTheme.ink)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(facts.joined(separator: " · ")).hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
+                Spacer(minLength: 8)
+                Text(Format.distance(km: route.medianDistanceKm, decimals: 1, unit: preferences.distanceUnit))
+                    .hisType(.body, weight: .semibold).monospacedDigit()
             }
-            Spacer(minLength: 8)
-            Text(Format.distance(km: route.averageKm, decimals: 1, unit: preferences.distanceUnit))
-                .hisType(.body, weight: .semibold).monospacedDigit()
+            routeNote([L10n.format("%d trips", count), minutes(route.medianDuration)].joined(separator: " · "))
+            routeNote(L10n.format("Journey time from %@ to %@. Latest: %@.", minutes(route.durations.lowerBound),
+                                  minutes(route.durations.upperBound), minutes(route.latest.duration)))
+            if let median = consumption.median {
+                routeNote(L10n.format("Usually %@, known for %d of %d trips.",
+                                      preferences.energyConsumptionUnit.format(kwhPer100Km: median), consumption.count, count))
+            }
+            if let range = temperatures.range {
+                routeNote(L10n.format("%@ to %@, known for %d of %d trips.",
+                                      Format.temperature(celsius: range.lowerBound, unit: preferences.temperatureUnit),
+                                      Format.temperature(celsius: range.upperBound, unit: preferences.temperatureUnit),
+                                      temperatures.count, count))
+            }
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
+    }
+
+    private func routeNote(_ text: String) -> some View {
+        Text(text).hisType(.label).foregroundStyle(HisingenTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
     }
 
     /// The map asks Apple for the area it shows, so it waits for the reader to open it.

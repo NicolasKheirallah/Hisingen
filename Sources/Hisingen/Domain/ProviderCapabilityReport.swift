@@ -141,6 +141,8 @@ struct ProviderCapabilityReport: Codable, Equatable, Sendable {
     /// A connection-level explanation when the channel itself changed what could be read, for
     /// example a portal refresh served by the Polestar ID fallback.
     let connectionNote: String?
+    /// Services that failed while others answered. Optional so earlier snapshots decode.
+    var serviceFailures: [ProviderServiceFailure]? = nil
 
     init(
         providerName: String,

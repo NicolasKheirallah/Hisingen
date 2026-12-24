@@ -59,6 +59,8 @@ struct PeriodReportInput: Equatable, Sendable {
     var generatedAt: Date
     var redacted: Bool
     var incompleteHistory = false
+    /// Tolls, congestion and parking on trips in the period, each in the currency paid.
+    var extras: [TripExtra] = []
 
     var distanceKm: Double { trips.reduce(0) { $0 + $1.distanceKm } }
     var distanceText: String {
@@ -117,7 +119,7 @@ struct PeriodReportInput: Equatable, Sendable {
     }
 
     var isEmpty: Bool {
-        trips.isEmpty && charges.isEmpty && maintenance.isEmpty
+        trips.isEmpty && charges.isEmpty && maintenance.isEmpty && extras.isEmpty
     }
 }
 
@@ -181,6 +183,17 @@ enum VehiclePeriodReport {
             }
         }
 
+        if !input.extras.isEmpty {
+            heading(L10n.text("Tolls and parking"))
+            for extra in input.extras {
+                lines.append("• " + [Format.shortDate(date: extra.tripDate), extra.kind.title, extra.formatted]
+                    .joined(separator: " · "))
+            }
+            for total in TripExtra.totals(input.extras) {
+                row(L10n.text("Total"), TripExtra.format(total.amount, currencyCode: total.currencyCode))
+            }
+        }
+
         heading(L10n.text("Charging"))
         if input.charges.isEmpty {
             lines.append(L10n.text("No charging sessions in this period."))
@@ -233,6 +246,18 @@ enum VehiclePeriodReport {
                 csvNumber(charge.cost, 2),
                 input.currencySymbol,
                 "", "", ""
+            ]))
+        }
+        for extra in input.extras {
+            rows.append(csvRow([
+                "trip_extra",
+                Format.iso8601.string(from: extra.tripDate),
+                "",
+                "",
+                csvNumber(extra.amount, 2),
+                extra.currencyCode,
+                extra.kind.rawValue,
+                "", ""
             ]))
         }
         for entry in input.maintenance {

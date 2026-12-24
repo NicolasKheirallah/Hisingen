@@ -1,6 +1,7 @@
 using Hisingen.Domain;
 using Hisingen.Persistence.Diagnostics;
 using Hisingen.Persistence.Export;
+using Hisingen.Persistence.History;
 using Hisingen.Persistence.Preferences;
 using Hisingen.Persistence.Trips;
 using Microsoft.UI.Xaml;
@@ -28,6 +29,8 @@ internal sealed class LocalDataSection : IDisposable
     private readonly ComboBox exportDataset;
     private StackPanel? statisticsPanel;
     private StackPanel? apiLogPanel;
+    private Button? cancelExport;
+    private CancellationTokenSource? exportCancellation;
 
     public LocalDataSection(PreferencesStore preferences, SettingsServiceContext context, Func<nint> windowHandle)
     {
@@ -50,6 +53,8 @@ internal sealed class LocalDataSection : IDisposable
             SettingsUi.Row(
                 SettingsUi.Loc("Settings.LocalData.ExportDataset", "Dataset"), exportDataset),
             ExportButtons(),
+            SettingsUi.Label(SettingsUi.Loc("Settings.LocalData.Currency", "Ambiguous currencies"), "HisBodyTextStyle"),
+            CurrencyRepair(),
             SettingsUi.Label(SettingsUi.Loc("Settings.LocalData.ApiLog", "API log inspector"), "HisBodyTextStyle"),
             ApiLog(),
             SettingsUi.Label(SettingsUi.Loc("Settings.LocalData.Wipe", "Erase data"), "HisBodyTextStyle"),
@@ -315,6 +320,119 @@ internal sealed class LocalDataSection : IDisposable
         }
     }
 
+    private UIElement CurrencyRepair()
+    {
+        var panel = new StackPanel { Spacing = 6 };
+        panel.Children.Add(SettingsUi.Label(
+            SettingsUi.Loc("Settings.LocalData.CurrencyNote",
+                "Older charging sessions may only say “kr”. Choose the months and the currency they were paid in. Amounts are not changed."),
+            "HisLabelTextStyle", muted: true));
+        var months = new StackPanel { Spacing = 2 };
+        var currency = new ComboBox
+        {
+            PlaceholderText = SettingsUi.Loc("Settings.LocalData.CurrencyChoose", "Choose a currency"),
+            ItemsSource = VehicleHistoryStore.KronaCurrencies
+        };
+        AutomationProperties.SetName(currency,
+            SettingsUi.Loc("Settings.LocalData.CurrencyChoose", "Choose a currency"));
+        var preview = SettingsUi.Button(
+            SettingsUi.Loc("Settings.LocalData.CurrencyPreview", "Find “kr” sessions"),
+            SettingsUi.Loc("Settings.LocalData.CurrencyPreviewHelp", "Lists the affected months without changing anything."));
+        var apply = SettingsUi.Button(
+            SettingsUi.Loc("Settings.LocalData.CurrencyApply", "Set currency"),
+            SettingsUi.Loc("Settings.LocalData.CurrencyApplyHelp", "Sets the chosen currency on the selected months."));
+        var undo = SettingsUi.Button(
+            SettingsUi.Loc("Settings.LocalData.CurrencyUndo", "Undo last repair"),
+            SettingsUi.Loc("Settings.LocalData.CurrencyUndoHelp", "Restores “kr” on the sessions from the latest repair."));
+        apply.IsEnabled = false;
+        undo.IsEnabled = false;
+        // The preview belongs to one vehicle; a later selection must preview again.
+        TripHistoryScope? previewed = null;
+
+        string[] Selected() => months.Children.OfType<CheckBox>()
+            .Where(box => box.IsChecked == true).Select(box => (string)box.Tag).ToArray();
+        void Enable() => apply.IsEnabled = currency.SelectedItem is string && Selected().Length > 0;
+
+        void Render(TripHistoryScope scope)
+        {
+            months.Children.Clear();
+            previewed = scope;
+            if (context.CurrencyRepairStore?.Invoke() is not { } store)
+            {
+                return;
+            }
+
+            var result = store.PreviewLegacyCurrency(scope);
+            foreach (var period in result.Periods)
+            {
+                var box = new CheckBox
+                {
+                    Tag = period.Period,
+                    Content = string.Format(System.Globalization.CultureInfo.CurrentCulture,
+                        SettingsUi.Loc("Settings.LocalData.CurrencyMonth", "{0}: {1} sessions, {2:N2} kr"),
+                        period.Period, period.Sessions, period.Cost)
+                };
+                box.Checked += (_, _) => Enable();
+                box.Unchecked += (_, _) => Enable();
+                months.Children.Add(box);
+            }
+
+            months.Children.Add(SettingsUi.Label(string.Format(System.Globalization.CultureInfo.CurrentCulture,
+                SettingsUi.Loc("Settings.LocalData.CurrencyUnknown",
+                    "Sessions with a cost and no currency, left unchanged: {0}"), result.UnknownSessions),
+                "HisLabelTextStyle", muted: true));
+            undo.IsEnabled = result.CanUndo;
+            Enable();
+        }
+
+        void Run(Func<VehicleHistoryStore, TripHistoryScope, int?> action)
+        {
+            if (context.SelectedScope?.Invoke() is not { } scope)
+            {
+                status.Text = SettingsUi.Loc("Settings.LocalData.SelectVehicle", "Select a vehicle first.");
+                return;
+            }
+
+            if (context.CurrencyRepairStore?.Invoke() is not { } store)
+            {
+                status.Text = SettingsUi.Loc("Settings.LocalData.CurrencyUnavailable",
+                    "Saved history is not available.");
+                return;
+            }
+
+            try
+            {
+                var changed = action(store, scope);
+                Render(scope);
+                if (changed is { } count)
+                {
+                    status.Text = string.Format(System.Globalization.CultureInfo.CurrentCulture,
+                        SettingsUi.Loc("Settings.LocalData.CurrencyDone", "Updated {0} sessions."), count);
+                }
+            }
+            catch (Exception exception)
+            {
+                StartupLog.Write("settings-currency-repair", exception);
+                status.Text = SettingsUi.Loc("Settings.LocalData.CurrencyFailed",
+                    "The currencies could not be updated.");
+            }
+        }
+
+        currency.SelectionChanged += (_, _) => Enable();
+        preview.Click += (_, _) => Run((_, _) => null);
+        apply.Click += (_, _) => Run((store, scope) =>
+            scope == previewed && currency.SelectedItem is string code
+                ? store.RepairLegacyCurrency(scope, Selected(), code)
+                : null);
+        undo.Click += (_, _) => Run((store, scope) =>
+            scope == previewed ? store.UndoLegacyCurrencyRepair(scope) : null);
+
+        var buttons = new NowWrapPanel { Children = { preview, currency, apply, undo } };
+        panel.Children.Add(months);
+        panel.Children.Add(buttons);
+        return panel;
+    }
+
     private UIElement ExportButtons()
     {
         var csv = SettingsUi.Button("CSV…", SettingsUi.Loc("Settings.LocalData.ExportCsvHelp",
@@ -324,9 +442,16 @@ internal sealed class LocalDataSection : IDisposable
         Button[] actions = [csv, json];
         csv.Click += (_, _) => AsyncFaults.FireAndForget("export", () => ExportAsync(HistoryExportFormat.Csv, actions));
         json.Click += (_, _) => AsyncFaults.FireAndForget("export", () => ExportAsync(HistoryExportFormat.Json, actions));
+        cancelExport = SettingsUi.Button(
+            SettingsUi.Loc("Settings.LocalData.CancelExport", "Cancel export"),
+            SettingsUi.Loc("Settings.LocalData.CancelExportHelp",
+                "Stops the running export and removes the unfinished file."));
+        cancelExport.Visibility = Visibility.Collapsed;
+        cancelExport.Click += (_, _) => exportCancellation?.Cancel();
         var buttons = new NowWrapPanel();
         buttons.Children.Add(csv);
         buttons.Children.Add(json);
+        buttons.Children.Add(cancelExport);
         return buttons;
     }
 
@@ -366,7 +491,6 @@ internal sealed class LocalDataSection : IDisposable
         }
 
         var dataset = SettingsUi.Selected<SettingsHistoryDataset>(exportDataset);
-        var completion = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         foreach (var action in actions)
         {
             action.IsEnabled = false;
@@ -374,41 +498,58 @@ internal sealed class LocalDataSection : IDisposable
 
         try
         {
-            ExportRequested.Invoke(this, new HistoryExportArgs
+            // The file is chosen first so the host can stream into it instead of returning
+            // the whole document.
+            var picker = new FileSavePicker { SuggestedFileName = DatasetFileStem(dataset) };
+            picker.FileTypeChoices.Add(format == HistoryExportFormat.Csv ? "CSV" : "JSON",
+                new List<string> { format == HistoryExportFormat.Csv ? ".csv" : ".json" });
+            InitializeWithWindow.Initialize(picker, windowHandle());
+            var file = await picker.PickSaveFileAsync();
+            if (file is null)
             {
-                Format = format,
-                Dataset = dataset,
-                IncludePreciseLocation = false,
-                Scope = scope,
-                Completion = completion
-            });
-            var content = await SettingsUi.AwaitNullable(
-                completion, message => status.Text = message);
-            if (content is null)
-            {
-                status.Text = SettingsUi.Loc("Settings.LocalData.ExportNoData",
-                    "No history was available to export.");
                 return;
             }
 
+            using var cancellation = new CancellationTokenSource();
+            var completion = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            exportCancellation = cancellation;
+            cancelExport!.Visibility = Visibility.Visible;
+            string? written = null;
             try
             {
-                var name = DatasetFileStem(dataset);
-                var picker = new FileSavePicker { SuggestedFileName = name };
-                picker.FileTypeChoices.Add(format == HistoryExportFormat.Csv ? "CSV" : "JSON",
-                    new List<string> { format == HistoryExportFormat.Csv ? ".csv" : ".json" });
-                InitializeWithWindow.Initialize(picker, windowHandle());
-                var file = await picker.PickSaveFileAsync();
-                if (file is not null)
+                ExportRequested.Invoke(this, new HistoryExportArgs
                 {
-                    await Windows.Storage.FileIO.WriteTextAsync(file, content);
-                    status.Text = SettingsUi.Loc("Settings.LocalData.ExportDone", "History exported.");
+                    Format = format,
+                    Dataset = dataset,
+                    IncludePreciseLocation = false,
+                    Scope = scope,
+                    DestinationPath = file.Path,
+                    CancellationToken = cancellation.Token,
+                    Completion = completion
+                });
+                written = await SettingsUi.AwaitNullable(completion, message => status.Text = message);
+                status.Text = written == file.Path
+                    ? SettingsUi.Loc("Settings.LocalData.ExportDone", "History exported.")
+                    : cancellation.IsCancellationRequested
+                        ? SettingsUi.Loc("Settings.LocalData.ExportCancelled", "The export was cancelled.")
+                        : SettingsUi.Loc("Settings.LocalData.ExportNoData",
+                            "No history was available to export.");
+            }
+            finally
+            {
+                exportCancellation = null;
+                cancelExport.Visibility = Visibility.Collapsed;
+                // The picker creates an empty file; do not leave it behind when nothing was written.
+                if (written != file.Path && new FileInfo(file.Path) is { Exists: true, Length: 0 } empty)
+                {
+                    empty.Delete();
                 }
             }
-            catch (Exception)
-            {
-                status.Text = SettingsUi.Loc("Settings.LocalData.ExportFailed", "History could not be exported.");
-            }
+        }
+        catch (Exception exception)
+        {
+            StartupLog.Write("settings-history-export-save", exception);
+            status.Text = SettingsUi.Loc("Settings.LocalData.ExportFailed", "History could not be exported.");
         }
         finally
         {

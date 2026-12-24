@@ -181,7 +181,9 @@ enum HomeSessionSync {
             let tariff = pairing.networkFeeOrePerKwh > 0
                 ? GridTariff.flat(orePerKwh: pairing.networkFeeOrePerKwh)
                 : (environment.defaultGridTariff ?? .flat(orePerKwh: environment.defaultNetworkFeeOrePerKwh))
-            let cost = HomeSessionPricer.price(candidate, tibber: tibber, gridTariff: tariff,
+            let slots = pairing.networkFeeOrePerKwh > 0
+                ? tibber.map { var slot = $0; slot.gridPerKwh = nil; return slot } : tibber
+            let cost = HomeSessionPricer.price(candidate, tibber: slots, gridTariff: tariff,
                                                fallback: environment.fallback, tibberSource: tibberSource)
             guard let result = ledger.recordWallboxSession(candidate, decision: decision, cost: cost,
                                                            locationName: pairing.locationAlias) else {

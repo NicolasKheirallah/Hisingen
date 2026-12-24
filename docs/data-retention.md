@@ -33,6 +33,7 @@ Polestar, Volvo Cars, Apple and the other services Hisingen contacts have their 
 | Air quality, tyre pressure and cleared warnings | SQLite | 365 days. An active warning is kept |
 | Trip purpose tags and details | SQLite | 365 days after the last change. Trips you enter by hand, and what you wrote about them, do not expire |
 | Battery-health estimates | SQLite | 3,650 days |
+| Due dates and trip extras (tolls, congestion, parking) | SQLite | Until you delete them or erase history |
 | Fuel fill-ups and maintenance entries | SQLite | Until you delete them or erase history |
 | Vehicle images | SQLite | 120 days, and at most 24 |
 | Swedish spot prices | SQLite | Replaced on each fetch, about two days per zone |
@@ -68,6 +69,7 @@ Turning the setting off clears the stored coordinates and charging locations for
 ## Records in more detail
 
 - **Charging sessions** contain the times, battery levels, energy, power, coverage, completion reason, tariff, currency and estimated cost. A session that never gained charge is marked abandoned and hidden.
+- **Charging plan records** contain the windows, target, deadline, device and result of each plan that Auto-Start ran. They are stored only while **Store charging history** is on and are kept as long as charging sessions.
 - **Charging samples** contain battery level, power, voltage and current. They have no coordinates.
 - **Historical telemetry** contains the odometer, trip meters, consumption, outside temperature and, if enabled, coordinates. Repeated readings of a parked car are skipped, apart from one that marks where a trip ended. Trips in Log are worked out from these rows when shown.
 - **Battery-health estimates** are calculated on the Mac and are not readings from the vehicle's battery-management system. New rows are marked `calculated-v2`; rows from the older method are marked `legacy-estimate`.
@@ -80,12 +82,13 @@ Turning the setting off clears the stored coordinates and charging locations for
 |---|---|---|
 | Measurements from a charger, whether read live or imported | The same `charging_sessions` row as the car's own record | It follows the rules for charging sessions |
 | Pairings, plans, the grid tariff, the Tibber home, its network fee and the chosen house meter | `UserDefaults` | You unpair the charger or disconnect the service |
+| Receipt files you attach to charging sessions | History database, included in full database backups | You remove them, the session ages out, or you erase the car or all data |
 | Tokens, and the Zaptec account and password | Keychain | You sign out of or disconnect the service |
 | House-meter hours | `~/Library/Caches/Hisingen/` | You change or disconnect the meter, or erase all data |
 
 Unpairing a charger or disconnecting a service keeps sessions that were already recorded. Erasing local history removes them.
 
-**Remove Connection and Token**, under **Settings → Electricity → Home Charging**, removes the pairings, plans, Home Assistant connection, direct charger logins, Tibber connection, grid tariff and house meter. The Electricity Maps token has its own remove button.
+**Remove Connection and Token**, under **Settings → Connections → Home Charging**, removes the pairings, plans, Home Assistant connection, direct charger logins, Tibber connection, grid tariff and house meter. The Electricity Maps token has its own remove button.
 
 Spot prices are public market data. Erase, prune and backup operations leave them out.
 
@@ -107,15 +110,17 @@ If the Keychain refuses a deletion, Hisingen reports it. The vehicle data has al
 
 ## Exports and backups
 
+Before either erase, the confirmation lists the affected cars, the stored history, the recovery copies beside the database, the weekly backups that are kept, and reminds you that exported files and Time Machine or disk snapshots are outside Hisingen's control.
+
 Erasing data in Hisingen does not touch copies outside it, including Time Machine backups, APFS snapshots and disk images.
 
 Monthly reports saved to a folder you chose also stay there.
 
 **History exports** can contain VINs, times, charging history and, if enabled, locations. **Settings archives** contain only appearance, feature, update, tariff and notification preferences.
 
-**Database backups** (`.sqlite`) are complete copies of the vehicle database, including any saved locations. Hisingen creates them with mode `0600`. They are neither encrypted nor signed. Automatic Backup keeps the last four weekly copies and one a month for a year.
+**Database backups** (`.sqlite`) are complete copies of the vehicle database, including any saved locations. Hisingen creates them with mode `0600`. By default they are neither encrypted nor signed. With **Encrypt Backups** on, weekly copies and manual exports are `.hisbackup` archives (AES-GCM, key derived from your passphrase with PBKDF2), which open on any Mac with that passphrase. The passphrase is kept in the Keychain and cannot be recovered. A plain copy made earlier stays readable until you convert or delete it. Automatic Backup keeps the last four weekly copies and one a month for a year.
 
-**Restoring** a backup replaces the history tables. Hisingen first writes the current database to `hisingen.sqlite3.pre-restore-<version>.bak` beside the live file and refuses to continue if it cannot. Custom themes, images, spot prices and provider backoff state are carried over from the current database. [Database backup and restore](security/privacy.md#database-backup-and-restore) covers what the restore checks.
+**Restoring** a backup replaces the history tables, after a preview of its schema version, cars, rows and date range beside what this Mac holds. Cancelling the preview changes nothing. **Check a Backup** restores a copy into a temporary database, reads sample records back and removes the temporary files; the date of the last successful check is kept apart from the backup date. Hisingen first writes the current database to `hisingen.sqlite3.pre-restore-<version>.bak` beside the live file and refuses to continue if it cannot. Custom themes, images, spot prices and provider backoff state are carried over from the current database. [Database backup and restore](security/privacy.md#database-backup-and-restore) covers what the restore checks.
 
 Do not commit any of these files, attach them to a public issue or include them in a release:
 

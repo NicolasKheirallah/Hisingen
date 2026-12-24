@@ -63,6 +63,31 @@ struct SecondChargerModelTests {
         model.stop()
     }
 
+    @Test("Three chargers at three locations are each read once per background poll")
+    func threeLocationsPollWithinBounds() async throws {
+        let entries = [pairing(chargerID: "nexblue-1", name: "Garage", locationID: "home-loc"),
+                       pairing(chargerID: "nexblue-2", name: "Carport", locationID: "work-loc"),
+                       pairing(chargerID: "nexblue-3", name: "Cabin", locationID: "cabin-loc")]
+        let scoped = try configuredStore("ThreeChargerPoll", pairings: entries)
+        let transport = MockHomeAssistantTransport()
+        transport.route({ $0.httpMethod == "GET" }) { _ in .json("{\"message\":\"Entity not found.\"}", status: 404) }
+        let model = model(scoped, transport: transport)
+        func reads(_ id: String) -> Int {
+            transport.requests.filter { $0.url?.path.contains(id) == true }.count
+        }
+
+        await model.pollOtherChargers()
+
+        #expect(model.pairings.count == 3)
+        #expect(reads("nexblue-1") == 0)
+        #expect(reads("nexblue-2") > 0)
+        #expect(reads("nexblue-2") == reads("nexblue-3"))
+        let first = transport.requests.count
+        await model.pollOtherChargers()
+        #expect(transport.requests.count == first * 2)
+        model.stop()
+    }
+
     // MARK: - Listing and selection
 
     @Test

@@ -594,6 +594,11 @@ struct PolestarDataPortalTests {
         #expect(state.airQuality?.cleaningState == .off)
         #expect(state.airQuality?.airQualityIndex == 25)
         #expect(state.climateTimers.count == 2)
+        // Each preset is read on its own; a seat the frame leaves out stays unknown, and the
+        // battery preset is not reported as live conditioning.
+        #expect(state.energy.climateTimerSettings == ClimateTimerSettings(
+            temperatureCelsius: 21.5, driverSeat: 2, passengerSeat: 0, battery: .whenPluggedIn))
+        #expect(state.energy.diagnostics?.batteryPreconditioningStatus != "BP_WHEN_PLUGGED")
         #expect(state.maintenance.odometerKm == 42151)
         #expect(state.location?.latitude == 57.708870)
         #expect(state.exteriorStatus?.isLocked == true)

@@ -42,6 +42,16 @@ Changed something by mistake? Press **Undo** at the top of the page, or pick an 
 
  **Privacy & Data → System permissions** shows what macOS allows Hisingen to do.
 
+## Try it without a car
+
+**Try with sample data** on the sign-in screen, or **Demo mode** in Settings, restarts Hisingen with an invented car. It contacts no vehicle service, raises no alerts and is never remembered as one of your cars. **Exit demo** restarts again and removes anything you entered on the sample car.
+
+## The parking map
+
+The parking location card on **Car** maps the last reported position and says how old it is. The map is drawn by Apple Maps, so Apple receives the area it shows. With Screenshot Privacy Mode on, the map and address are hidden and only the age is stated.
+
+**Show range circle** draws the range the car reports as a straight-line radius, less the reserve you choose. It does not follow roads, so the area you can drive to is smaller.
+
 ## Multiple vehicles
 
 One garage can hold several cars across Polestar and Volvo. Each brand has its own sign-in. Each car keeps its own history, charging baseline, nickname and settings, and switching cars does not mix them.
@@ -53,6 +63,10 @@ Switch cars from the panel, the menu bar or the keyboard. Signing out a car is d
 Volvo has moved to a new sign-in system. A session from the old one does not carry over, so sign in once more in Settings after you update. Select *Remember me* on Volvo's page, or the session ends with the browser login.
 
 If you use your own developer application, check its client ID. IDs that start with `vid-` use the new system. IDs that start with `dc-` use the original one, which Volvo says stops working after 31 January 2027.
+
+### See only what needs a look
+
+Right-click the menu bar icon and open **Exceptions**. It lists new and cleared warnings, stalled charging plans and stale readings for every car, and opens a car's details when you choose it. It reads **All Clear** only when every car was checked, and **Unknown** otherwise. **Mark Warnings as Seen** resets what counts as new.
 
 ## Notifications
 
@@ -74,12 +88,16 @@ Choose what you want to hear about in **Settings → Notifications**. What is av
 
 Mute a car under **Settings → Vehicles**, or set quiet hours for the days you choose, to hold alerts back. Some banners have buttons, such as **Lock** or **Resume Schedule**. **Private Notification Banners** hides the details.
 
+A condition, such as a door left open or a vehicle warning, alerts once. Repeats for the same car join an open incident, listed under Notifications, until a fresh reading shows it has recovered. After that a new occurrence alerts again.
+
 ### Alerts on your phone
 
 Hisingen can send the same text to your phone. The Mac must be awake.
 
 - **ntfy:** choose a topic name that is hard to guess, because anyone who knows it can read the alerts. You can use your own server and an access token.
 - **Home Assistant:** uses the connection from [Home charging](home-charging.md#connect-through-home-assistant) and the companion app's action, such as `notify.mobile_app_my_phone`.
+
+**Send only a generic message** is chosen for each service, with a lock screen preview. The phone then gets only "Hisingen" and "Open Hisingen for details.". **Private Notification Banners** turns it on for every service.
 
 ### Reminders
 
@@ -109,16 +127,18 @@ Press ⌘F in **Log** to search trips, charging sessions, commands and changes i
 
 ### Log setup
 
-**Log Setup…** in the Log menu holds what Hisingen cannot read from the car. Each part is optional.
+**Log Setup…** in the Log menu holds the trip rules, which mark trips you have not classified as business or private, by day, hour or place. **Named Places…** there lists the places you named from a trip.
+
+### Budget and Lease
+
+The **Budget and Lease** card under Reports shows only what you have set up. Use its **Edit** menu, and open **Compare with a petrol car** on the card itself.
 
 | Part | What it does |
 | --- | --- |
-| Monthly charging budget | Compares the month's charging cost with your budget and, from the third day, shows where the pace leads |
+| Monthly charging budget | Compares the month's charging cost for all cars with your budget and shows where the pace leads |
 | Lease | Compares the odometer with an even pace over the lease, and estimates the distance and cost at the end |
-| Compare with a petrol car | Sets what the electricity cost this year against petrol for the same distance |
-| Public charging plans | Shows whether a plan saved more than its fee this year, from sessions whose place name contains the network |
-| Trip rules | Marks trips you have not classified as business or private, by day, hour or place |
-| Named places | Lists the places you named from a trip |
+| Compare with a petrol car | Sets what charging cost against petrol for the same recorded distance |
+| Public charging plans | Shows whether a plan saved more than its fee over its complete months, from sessions whose place name contains the network. Set it under **Dated electricity contracts** |
 
 ### Places and routes
 
@@ -137,6 +157,30 @@ The chart at the top of **Log** shows where each charge started and ended. Choos
 | **Charging habits** | How many charges start and end in each fifth of the battery |
 
 Point at a bar or line to read its time and levels.
+
+### Reports saved to a folder
+
+Under **Settings → Automation → Recurring Report**, **Choose folder…** also writes each finished period of the selected car as a PDF. There is one file per car and period, named with the period and a short code instead of the VIN. Privacy Mode applies to the contents. If the folder cannot be reached, Hisingen says so once, keeps trying and then writes up to 12 missed periods. It never creates the folder itself.
+
+### Ask your history
+
+**Ask your history** answers distance, trips, charges, energy delivered and charging cost for a day, week, month, year or the last 30 days. A question only chooses those two pickers, so no service receives it and every figure comes from the same report as the History card. The answer lists the records it used. Questions about averages, extremes, places, trip purposes or comparisons are not supported and say so. English is understood beside the app's language.
+
+### Year in review
+
+The year card under Reports adds up one calendar year, with a square for each day. Its **Export…** menu makes a PDF or plain text. The plain text sheet shows exactly the text that **Copy** and **Export…** produce: totals only, with no car name, VIN, place or trip label. It lists the months that have no records, and says how many charges have a known cost.
+
+### Charts from the keyboard
+
+Press Tab to focus a History, house energy, electricity price or solar chart. The value you land on is shown in the chart, and VoiceOver reads it with its unit, its source and the length of any gap before it. VoiceOver also lists these as actions on the chart.
+
+| Key | Goes to |
+|---|---|
+| Left, Right | The previous or next reading |
+| Up, Down | The next or previous peak |
+| G, Shift-G | The next or previous missing interval |
+| Home, End | The oldest or newest reading |
+| D | A date you pick |
 
 ### Chart views
 
@@ -184,13 +228,13 @@ Some views open with a sentence that sums up the chart. It appears only when the
 
 ### Charging sessions
 
-Click a session to see its details and curve under it, with steps to the older and newer one. **Attach Receipt…** keeps a copy of a PDF or picture with the session. A session can be deleted, with undo, unless your home charger measured it.
+Click a session to see its details and curve under it, with steps to the older and newer one. **Attach receipt…** keeps a copy of a PDF or image, up to 10 MB each, with the session. A session can be deleted, with undo, unless your home charger measured it.
 
  Open **Details** under the curve for current, voltage and the slider. Use the slider or the arrow keys to read each sample. **Home and public charging** compares sessions in the current selection, and averages the price over energy with a known cost only. Amounts in different currencies are not added together.
 
 ### Period report
 
-**Period Report** covers a week or a month: distance, energy delivered and ownership costs. Copy it, export it as a PDF or text, or press ⌥⌘C to compare two periods or two cars. **Save Every Month as PDF…** in its export menu writes each finished month to a folder you choose. Hisingen must be running for that, and a folder it cannot reach is tried again later.
+**Period Report** covers a week or a month: distance, energy delivered and ownership costs. Copy it, export it as a PDF or text, or press ⌥⌘C to compare two periods or two cars. To have each finished period saved as a PDF, choose a folder under **Recurring Report** in Settings.
 
 | Figure | How it is worked out |
 |---|---|
@@ -201,11 +245,31 @@ Click a session to see its details and curve under it, with steps to the older a
 
 A trip or session without the figures it needs shows no cost.
 
+### Charging map
+
+Open **Charging Map** under Charging by Location. Places with a known position are pinned and every place is listed with its cost in each currency. The eye button keeps a place off both the map and that list. Screenshot Privacy Mode hides the whole section.
+
+### Trip map
+
+An expanded trip shows its start and end, and a dot for each position recorded in between. No line joins them, because the road taken is not known. **Directions** opens Apple Maps' own suggestion.
+
+### Due dates
+
+Under **Period Report**, set the inspection, insurance and vehicle tax dates. Each has one reminder at 09:00 two weeks ahead while Hisingen notifications are on. **Renew for one year** and **Remove date** replace or cancel it.
+
+### Tolls and parking
+
+Expand a trip and choose **Add toll or parking**. A trip holds one toll, one congestion charge and one parking fee; saving again replaces the amount. Reports total them per currency and never convert or add them to the ownership subtotal.
+
+### Parked loss
+
+Under the battery level chart, parked loss counts only stretches between two unplugged readings with no trip, charge or long gap. It states the observed hours, how much of them has a temperature reading, and a weekly figure once two weeks have six observed hours each.
+
 ### Business trips
 
-Mark a trip as **Business** or **Private**. **Classify Unclassified Trips** does it for all of them, and a trip rule does it for new ones. A trip can be split in two, joined with the one before, and given tolls and parking. The mileage log produces a CSV of business trips with dates, places, reason, distance and the amount at your rate. **Add Trip** records a drive that Hisingen missed. Check what your tax authority requires before you file.
+Mark a trip as **Business** or **Private**. **Classify Unclassified Trips** does it for all of them, and a trip rule does it for new ones. A detected trip can be split at a recorded reading or joined with the one before or after, and any trip can be given tolls and parking. The mileage log produces a CSV of business trips with dates, places, reason, distance and the amount at your rate. **Add Trip** records a drive that Hisingen missed. Check what your tax authority requires before you file.
 
-**Import Trips…** reads a CSV with a start, an end and a distance for each trip: the file a Polestar exports from the car, one from another logbook app, or Hisingen's own. A distance column without a unit is read as kilometres. This has not been tried with a file from a car yet, so check the totals before you accept them.
+**Import Trips…** reads a CSV with a start, an end and a distance for each trip: the file a Polestar exports from the car, one from another logbook app, or Hisingen's own. A distance column without a unit is read as kilometres. Each row is shown against the inferred trips before it is stored, and **Imported Files…** removes one import again. This has not been tried with a file from a car yet, so check the rows before you accept them.
 
 ## macOS integration
 
@@ -229,8 +293,8 @@ You can change the last three in **Settings → General → Keyboard Shortcuts**
 
 ### Widgets, Spotlight and Focus
 
-- **Widgets:** add the vehicle status widget to the desktop in three sizes and choose a car for each one. On macOS 26 and later there are also Control Center controls.
-- **Spotlight:** search for the car's nickname to see its battery, range and charging state. The VIN is not in the index. Turn on **Find trips in Spotlight** in Log Setup to search your trips by date, distance or place as well. A result opens Log on that day.
+- **Widgets:** add the vehicle status widget to the desktop in three sizes and choose a car for each one. The **All cars** widget lists every car with its charge and reading age, and marks readings older than a day. On macOS 26 and later there are also Control Center controls.
+- **Spotlight:** search for the car's nickname to see its battery, range and charging state. The VIN is not in the index. Turn on **Find trips and charges in Spotlight** under Privacy to search for them by date, distance or energy as well. A result opens Log on that day. Places are left out, and so are private trips unless you add them.
 - **Focus:** the Hisingen Focus filter applies a vehicle and notification choice while a Focus is on. It can also switch to one of your saved layouts, and your own arrangement and mutes come back when the Focus ends. What you change meanwhile stays.
 - **Floating panel:** an optional small window shows progress while the car charges.
 
@@ -258,7 +322,9 @@ Choose from nine themes: Hisingen, Monochrome Precision, Heritage Blue, Nordic N
 
 In **Settings → Tabs & Cards** you can turn cards on or off, move them, reorder or hide tabs, and create tabs of your own. Settings always stays visible.
 
-Turning off a card also stops Hisingen from requesting the data behind it. A row marked **Not reported** or **Not supported** has nothing to show for this car.
+**Simple** mode there shows a short, fixed set of cards with every warning. Your own layout is not changed and returns in **Full** mode.
+
+Turning off a card leaves its data requests on. When you turn off the last card that shows a reading that a report or rule uses, Hisingen names them and offers **Hide and Keep Reading** or **Hide and Stop Reading**. A row marked **Not reported** or **Not supported** has nothing to show for this car.
 
 **Controls on Now** chooses the cards under the car: Locks, Climate, Charging, Air Cleaning, Windows, Honk & Flash and Tailgate. The first three are on by default. You can use one layout for every car or customise it per car. **Compact summary** hides the artwork.
 
@@ -327,6 +393,10 @@ If the Keychain blocks a deletion, the vehicle data has already gone. Allow acce
 - **The whole account:** choose **Sign Out Entire Account…**, or sign out the last car. Hisingen removes the account's credentials and stays signed out after a restart.
 
 Local history is kept after you sign out unless you turn on **Erase local history on sign out** in **Privacy & Data**.
+
+## Trips and charges in Spotlight
+
+This is off until you turn on **Find trips and charges in Spotlight** under **Settings → Privacy**. Each entry holds a date, a distance or energy figure and the car's nickname, never a place, note or VIN. Trips you marked Private are left out unless you also turn on **Include private trips**. Removing a record, signing a car out or turning the setting off removes it from search. The newest 500 trips and 500 charges of each car are listed.
 
 ## Privacy
 

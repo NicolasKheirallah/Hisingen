@@ -12,10 +12,14 @@ struct GetChargingStatusIntent: AppIntent {
                description: "Vehicle nickname or VIN (optional)")
     var vehicle: String?
 
+    @Parameter(title: "Car")
+    var car: CarEntity?
+
     @MainActor
-    func perform() async throws -> some ProvidesDialog & ReturnsValue<String> {
-        guard let (state, _) = AutomationHandoff.snapshot(for: vehicle) else {
-            return .result(value: "--", dialog: IntentDialog(stringLiteral: L10n.text("No vehicle telemetry available in Hisingen.")))
+    func perform() async throws -> some ProvidesDialog & ReturnsValue<String> & ShowsSnippetView {
+        guard let (state, preferences) = AutomationHandoff.snapshot(for: car?.id ?? vehicle) else {
+            return .result(value: "--", dialog: IntentDialog(stringLiteral: L10n.text("No vehicle telemetry available in Hisingen.")),
+                           view: OptionalCarAnswerView(answer: nil))
         }
         var parts = [state.energy.chargingState.displayName]
         if let power = state.energy.powerWatts, power > 0 { parts.append(Format.kilowatts(watts: power)) }
@@ -23,8 +27,12 @@ struct GetChargingStatusIntent: AppIntent {
         if let minutes = state.energy.estimatedTimeToFullMinutes, minutes > 0 {
             parts.append(L10n.format("%@ remaining", Format.shortDuration(minutes: minutes)))
         }
-        let response = L10n.format("%@: %@.", state.identity.modelName ?? L10n.text("Vehicle"), parts.joined(separator: ", "))
-        return .result(value: response, dialog: IntentDialog(stringLiteral: response))
+        let answer = CarAnswer.make(state: state, preferences: preferences, figures: [
+            .init(label: L10n.text("Charging"), value: parts.joined(separator: ", "))
+        ])
+        let response = L10n.format("%@: %@.", answer.name, parts.joined(separator: ", "))
+        return .result(value: response, dialog: IntentDialog(stringLiteral: answer.spoken),
+                       view: OptionalCarAnswerView(answer: answer))
     }
 }
 
@@ -45,9 +53,12 @@ struct SetChargeTargetIntent: AppIntent {
                description: "Vehicle nickname or VIN (optional)")
     var vehicle: String?
 
+    @Parameter(title: "Car")
+    var car: CarEntity?
+
     @MainActor
     func perform() async throws -> some ProvidesDialog {
-        let result = await AutomationHandoff.send(.setChargeTarget(percent), vehicle: vehicle)
+        let result = await AutomationHandoff.send(.setChargeTarget(percent), vehicle: car?.id ?? vehicle)
         return .result(dialog: IntentDialog(stringLiteral: result))
     }
 }
@@ -64,9 +75,12 @@ struct StartChargingOverrideIntent: AppIntent {
                description: "Vehicle nickname or VIN (optional)")
     var vehicle: String?
 
+    @Parameter(title: "Car")
+    var car: CarEntity?
+
     @MainActor
     func perform() async throws -> some ProvidesDialog {
-        let result = await AutomationHandoff.send(.startChargingOverride, vehicle: vehicle)
+        let result = await AutomationHandoff.send(.startChargingOverride, vehicle: car?.id ?? vehicle)
         return .result(dialog: IntentDialog(stringLiteral: result))
     }
 }
@@ -80,9 +94,12 @@ struct StopChargingOverrideIntent: AppIntent {
                description: "Vehicle nickname or VIN (optional)")
     var vehicle: String?
 
+    @Parameter(title: "Car")
+    var car: CarEntity?
+
     @MainActor
     func perform() async throws -> some ProvidesDialog {
-        let result = await AutomationHandoff.send(.stopChargingOverride, vehicle: vehicle)
+        let result = await AutomationHandoff.send(.stopChargingOverride, vehicle: car?.id ?? vehicle)
         return .result(dialog: IntentDialog(stringLiteral: result))
     }
 }
@@ -103,9 +120,12 @@ struct SetAmpLimitIntent: AppIntent {
                description: "Vehicle nickname or VIN (optional)")
     var vehicle: String?
 
+    @Parameter(title: "Car")
+    var car: CarEntity?
+
     @MainActor
     func perform() async throws -> some ProvidesDialog {
-        let result = await AutomationHandoff.send(.setAmpLimit(amps), vehicle: vehicle)
+        let result = await AutomationHandoff.send(.setAmpLimit(amps), vehicle: car?.id ?? vehicle)
         return .result(dialog: IntentDialog(stringLiteral: result))
     }
 }

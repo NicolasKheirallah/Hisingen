@@ -190,6 +190,10 @@ struct SolarForecastLine: View {
         .chartXScale(domain: domainStart...domainEnd)
         .chartYScale(domain: axis.domain)
         .chartXSelection(value: $scrubDate)
+        .chartKeyboardNavigation(selection: $scrubDate, source: L10n.text("Solar forecast"),
+                                 spacing: .every(SolarForecastPoint.interval)) {
+            points.map { ChartReading(date: $0.start, value: Double($0.wattsPerSquareMeter), text: "\(Format.shortDate(date: $0.start)) · \(readout(for: $0))") }
+        }
         .chartXAxis {
             AxisMarks(values: ticks) { value in
                 if let date = value.as(Date.self), calendar.component(.hour, from: date) == 0 {

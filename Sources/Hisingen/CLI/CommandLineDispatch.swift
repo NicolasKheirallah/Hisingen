@@ -190,7 +190,7 @@ struct CommandLineDispatchMapper {
                 outcome: nil,
                 message: presentation?.message ?? reason)
 
-        case .refused(let reason):
+        case .refused(let reason), .uncertain(let reason):
             // Authorization is the one refusal the terminal can explain better than the app can:
             // it knows which of the two questions went unanswered.
             if let declined = authorizer.declinedReason {

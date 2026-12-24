@@ -32,9 +32,9 @@ struct PeriodReportCard: View {
     @State private var periodsBack = 0
     @State private var showMaintenanceSheet = false
     @State private var showComparison = false
+    @State private var showHistoryQuery = false
     @State private var showOwnershipSheet = false
     @State private var saveNotice: String?
-    @State private var automaticFolder: String?
 
     var body: some View {
         HistoryCardSurface {
@@ -43,6 +43,8 @@ struct PeriodReportCard: View {
                 Button(L10n.text("Compare periods")) { showComparison = true }
                     .buttonStyle(.hisSecondary)
                     .keyboardShortcut("c", modifiers: [.command, .option])
+                Button(L10n.text("Ask your history")) { showHistoryQuery = true }
+                    .buttonStyle(.hisSecondary)
                     .disabled(state.identity.vin.isEmpty)
                 if isLoading {
                     ProgressView().controlSize(.small)
@@ -55,8 +57,14 @@ struct PeriodReportCard: View {
                     depreciation(report)
                     Divider().opacity(HisingenTheme.dividerOpacity)
                     trips(report)
+                    ForEach(TripExtra.totals(report.extras), id: \.currencyCode) { total in
+                        KVRow(L10n.text("Tolls and parking"),
+                              TripExtra.format(total.amount, currencyCode: total.currencyCode))
+                    }
                     Divider().opacity(HisingenTheme.dividerOpacity)
                     maintenanceLog
+                    DueDatesSection(history: history, vin: state.identity.vin)
+                    OwnershipRecordsSection(history: history, vin: state.identity.vin)
                     Divider().opacity(HisingenTheme.dividerOpacity)
                     actions(report)
                 } else {
@@ -64,6 +72,8 @@ struct PeriodReportCard: View {
                         .hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
                         .fixedSize(horizontal: false, vertical: true)
                     maintenanceLog
+                    DueDatesSection(history: history, vin: state.identity.vin)
+                    OwnershipRecordsSection(history: history, vin: state.identity.vin)
                     Button(L10n.text("Ownership figures")) { showOwnershipSheet = true }
                         .buttonStyle(.hisSecondary)
                 }
@@ -75,7 +85,9 @@ struct PeriodReportCard: View {
             ReportComparison(history: history, fleet: fleet, vin: state.identity.vin, period: selectedPeriod)
                 .defaultAppStorage(preferences.d)
         }
-        .onAppear { automaticFolder = AutomaticReport.folder(in: preferences.d)?.lastPathComponent }
+        .sheet(isPresented: $showHistoryQuery) {
+            HistoryQuerySheet(history: history, vin: state.identity.vin)
+        }
         .sheet(isPresented: $showMaintenanceSheet) { maintenanceSheet }
         .sheet(isPresented: $showOwnershipSheet) { ownershipSheet }
     }
@@ -303,23 +315,10 @@ struct PeriodReportCard: View {
             Menu(L10n.text("Export…")) {
                 Button("PDF") { exportPDF(report) }
                 Button(L10n.text("Plain Text")) { export(report) }
-                Divider()
-                if let folder = automaticFolder {
-                    Button(L10n.format("Stop Saving to “%@”", folder)) { setAutomaticFolder(nil) }
-                } else {
-                    Button(L10n.text("Save Every Month as PDF…")) { chooseAutomaticFolder() }
-                }
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
             .hisType(.label)
-            if let folder = automaticFolder {
-                Text(AutomaticReport.lastFailed(in: preferences.d)
-                     ? L10n.format("Last month could not be saved to “%@”. Trying again later.", folder)
-                     : L10n.format("Each finished month is saved to “%@”.", folder))
-                    .hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
             Spacer(minLength: 0)
         }
     }
@@ -359,24 +358,6 @@ struct PeriodReportCard: View {
             announce(error == nil ? L10n.format("Report saved to %@", url.lastPathComponent)
                      : L10n.text("The report could not be saved."))
         }
-    }
-
-    private func chooseAutomaticFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.canCreateDirectories = true
-        panel.message = L10n.text("Choose where Hisingen saves a PDF of each month when it ends.")
-        panel.begin { result in
-            guard result == .OK, let url = panel.url else { return }
-            MainActor.assumeIsolated { setAutomaticFolder(url) }
-        }
-    }
-
-    private func setAutomaticFolder(_ folder: URL?) {
-        AutomaticReport.setFolder(folder, in: preferences.d)
-        automaticFolder = folder?.lastPathComponent
-        NotificationCenter.default.post(name: AutomaticReport.folderChanged, object: nil)
     }
 
     private func announce(_ text: String) {

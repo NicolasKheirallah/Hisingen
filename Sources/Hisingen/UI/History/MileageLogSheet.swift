@@ -18,12 +18,16 @@ struct MileageLogSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var includesPrivate = false
     @State private var rateText = ""
+    @State private var chosenPreset: MileageRatePreset?
     @State private var log: MileageLogExport?
     @State private var revision = 0
     @State private var lookup: Task<Void, Never>?
     @State private var message: String?
     @State private var exportError: String?
     @State private var geocoder = ReverseGeocoder()
+    @State private var acknowledged: Set<String> = []
+    @State private var editing: TripHistoryEntry?
+    @State private var confirmingExport = false
 
     private var unit: DistanceUnit { preferences.distanceUnit }
 
@@ -34,10 +38,16 @@ struct MileageLogSheet: View {
     /// Lines whose missing address can be found from a stored position.
     private var addressable: [MileageLogExport.Line] {
         lines.filter {
-            ($0.details.startPlace.isEmpty && $0.trip.startLatitude != nil && $0.trip.startLongitude != nil)
-                || ($0.details.endPlace.isEmpty && $0.trip.endLatitude != nil && $0.trip.endLongitude != nil)
+            ($0.details.startPlace.isEmpty && $0.startPlaceName == nil && $0.trip.startLatitude != nil && $0.trip.startLongitude != nil)
+                || ($0.details.endPlace.isEmpty && $0.endPlaceName == nil && $0.trip.endLatitude != nil && $0.trip.endLongitude != nil)
         }
     }
+
+    private var issues: [MileageCheck.Issue] {
+        MileageCheck.issues(lines: log?.lines ?? [], exported: Set(lines.map(\.trip.id)))
+    }
+
+    private var openIssues: Int { issues.count { !acknowledged.contains($0.id) } }
 
     var body: some View {
         let rate = LoggedTripValidation.parse(rateText)
@@ -55,6 +65,7 @@ struct MileageLogSheet: View {
             HistoryDashboardView.LabeledField(
                 title: L10n.format("Rate per %@ (%@)", unit.suffix, preferences.currencySymbol), text: $rateText,
                 reason: rateInvalid ? L10n.text("Enter a rate above zero, or leave it empty.") : nil)
+            officialRates
             Toggle(L10n.text("Include private and unclassified trips"), isOn: $includesPrivate)
                 .toggleStyle(.checkbox)
             Divider().opacity(HisingenTheme.dividerOpacity)
@@ -67,6 +78,14 @@ struct MileageLogSheet: View {
                 if let log, log.ratePerKm != nil {
                     KVRow(L10n.text("Amount"), Format.currency(log.totalAmount, symbol: log.currency), symbol: "banknote")
                 }
+            }
+            if !issues.isEmpty {
+                MileageIssueList(issues: issues, acknowledged: acknowledged, unit: unit,
+                                 open: { editing = $0 },
+                                 setAcknowledged: { issue, accepted in
+                                     history.setMileageIssue(issue.id, acknowledged: accepted, vin: vin)
+                                     acknowledged = history.acknowledgedMileageIssues(for: vin)
+                                 })
             }
             if !addressable.isEmpty, !preferences.privacyRedactionEnabled {
                 HStack(spacing: 8) {
@@ -87,7 +106,9 @@ struct MileageLogSheet: View {
             HStack {
                 Spacer()
                 Button(L10n.text("Close"), role: .cancel) { dismiss() }
-                Button(L10n.text("Export CSV")) { export() }
+                Button(L10n.text("Export CSV")) {
+                    if openIssues > 0 { confirmingExport = true } else { export() }
+                }
                     .buttonStyle(.hisProminent)
                     .keyboardShortcut(.defaultAction)
                     .disabled(lines.isEmpty || rateInvalid || lookup != nil)
@@ -102,7 +123,50 @@ struct MileageLogSheet: View {
         }
         .onChange(of: rateText) { storeRate() }
         .onDisappear { lookup?.cancel() }
-        .task(id: "\(month?.timeIntervalSince1970 ?? 0)_\(revision)") { await reload() }
+        .task(id: "\(month?.timeIntervalSince1970 ?? 0)_\(revision)_\(tripsSignature)") { await reload() }
+        .sheet(item: $editing) { trip in
+            let line = log?.lines.first { $0.trip.id == trip.id }
+            TripEntrySheet(
+                request: .edit(trip), history: history, vin: vin, unit: unit,
+                details: line?.details ?? TripDetails(), purpose: line?.purpose,
+                onChange: {
+                    revision &+= 1
+                    onChange()
+                })
+        }
+        .confirmationDialog(L10n.format("Export with %d findings not accepted?", openIssues),
+                            isPresented: $confirmingExport) {
+            Button(L10n.text("Export Anyway")) { export() }
+            Button(L10n.text("Cancel"), role: .cancel) {}
+        }
+    }
+
+    /// Rates for the selected month, or today's when every month is selected.
+    private var presets: [MileageRatePreset] { MileageRatePreset.forMonth(month ?? Date()) }
+
+    @ViewBuilder private var officialRates: some View {
+        if !presets.isEmpty {
+            Menu(L10n.text("Use an official rate")) {
+                ForEach(presets) { preset in
+                    Button(preset.title) {
+                        chosenPreset = preset
+                        rateText = String(format: "%.2f", locale: L10n.displayLocale, preset.rate(per: unit))
+                    }
+                }
+            }
+            .controlSize(.small)
+            .fixedSize()
+        }
+        if let preset = chosenPreset {
+            note(L10n.format("This rate is in %@. The log writes your currency symbol, %@, so check that they match.",
+                             preset.currencyCode, preferences.currencySymbol))
+            if let reduced = preset.reducedRate {
+                note(L10n.format("Above %d %@ a year the official rate is %@. The log applies one rate to every trip.",
+                                 reduced.above, preset.perMile ? "mi" : "km",
+                                 String(format: "%.2f %@", locale: L10n.displayLocale, reduced.rate, preset.currencyCode)))
+            }
+            Link(L10n.text("Official source"), destination: preset.source).hisType(.caption)
+        }
     }
 
     private func note(_ text: String) -> some View {
@@ -117,7 +181,13 @@ struct MileageLogSheet: View {
         revision &+= 1
     }
 
+    /// Changes when an edit moves, lengthens or replaces a trip.
+    private var tripsSignature: Double {
+        trips.reduce(Double(trips.count)) { $0 + $1.distanceKm + $1.startedAt.timeIntervalSince1970 }
+    }
+
     private func reload() async {
+        acknowledged = history.acknowledgedMileageIssues(for: vin)
         let selected = trips.filter { trip in
             month.map { Calendar.current.isDate(trip.endedAt, equalTo: $0, toGranularity: .month) } ?? true
         }
@@ -135,11 +205,11 @@ struct MileageLogSheet: View {
             var found = 0
             for line in pending {
                 var details = line.details
-                if details.startPlace.isEmpty, let lat = line.trip.startLatitude, let lon = line.trip.startLongitude {
+                if details.startPlace.isEmpty, line.startPlaceName == nil, let lat = line.trip.startLatitude, let lon = line.trip.startLongitude {
                     guard let place = await geocoder.geocode(latitude: lat, longitude: lon) else { break }
                     details.startPlace = place
                 }
-                if details.endPlace.isEmpty, let lat = line.trip.endLatitude, let lon = line.trip.endLongitude {
+                if details.endPlace.isEmpty, line.endPlaceName == nil, let lat = line.trip.endLatitude, let lon = line.trip.endLongitude {
                     guard let place = await geocoder.geocode(latitude: lat, longitude: lon) else { break }
                     details.endPlace = place
                 }

@@ -8,6 +8,37 @@ struct ChargingPlanRules: Equatable, Sendable {
     var minimumPercentage = 0
     /// Charging may stop and start again to use separate cheap hours.
     var splitsWindows = false
+    /// The household cap wins over `readyBy` and the minimum charge. Off keeps the ready-by time first.
+    var capIsStrict = false
+    /// The forecast at departure is below freezing, so a window that finishes near it is preferred.
+    var finishesLate = false
+
+    func preferringLateFinish(if enabled: Bool, weather: VehicleWeather?) -> ChargingPlanRules {
+        guard enabled, let readyBy,
+              let hour = weather?.hourlyTemperatures?.last(where: { $0.time <= readyBy }),
+              readyBy.timeIntervalSince(hour.time) < 3_600 else { return self }
+        var rules = self
+        rules.finishesLate = hour.temperatureCelsius <= 0
+        return rules
+    }
+
+    /// The departure within the next day. `weekdays` overrides `daily` for the weekday the departure
+    /// falls on (1 is Sunday); a negative minute means that day has none.
+    static func nextReadyBy(daily minute: Int?, weekdays: [Int: Int], after now: Date,
+                            calendar: Calendar = .current) -> Date? {
+        guard let minute else { return nil }
+        guard !weekdays.isEmpty else { return nextReadyBy(minuteOfDay: minute, after: now, calendar: calendar) }
+        let today = calendar.startOfDay(for: now)
+        for offset in 0...1 {
+            guard let day = calendar.date(byAdding: .day, value: offset, to: today) else { continue }
+            let chosen = weekdays[calendar.component(.weekday, from: day)] ?? minute
+            guard (0..<1_440).contains(chosen),
+                  let departure = calendar.date(bySettingHour: chosen / 60, minute: chosen % 60, second: 0, of: day),
+                  departure > now, departure.timeIntervalSince(now) <= 24 * 3_600 else { continue }
+            return departure
+        }
+        return nil
+    }
 
     /// The next time the clock shows `minuteOfDay`, in the reader's own time zone.
     static func nextReadyBy(minuteOfDay: Int, after now: Date, calendar: Calendar = .current) -> Date? {
@@ -26,11 +57,17 @@ struct SmartChargingPlan: Equatable, Sendable {
         case minimumCharge
         /// No priced window finishes in time, so this is the latest start that still does.
         case readyBy
+        /// The strict household cap leaves too little time, so this charges as much as the cap allows.
+        case capLimited
+        /// Freezing forecast, so this finishes close to the departure instead of at the cheapest time.
+        case coldMorning
     }
 
     /// The whole plan. `chargingWindows` lists its parts when it has more than one.
     var plan: ChargingPlan
     var reason: Reason
+    /// What finishing late costs over the cheapest window, when it was chosen for the cold.
+    var extraCost = 0.0
 
     /// The part to act on first, as a plan of its own.
     var next: ChargingPlan {
@@ -42,6 +79,13 @@ struct SmartChargingPlan: Equatable, Sendable {
         part.windows = []
         return part
     }
+}
+
+/// What the strict household cap costs: the energy that will be missing at the ready-by time.
+struct CapShortfall: Equatable, Sendable {
+    var shortfallKwh: Double
+    /// When the whole charge could be done under the cap, or `nil` when the meter data shows no such time.
+    var earliestFinish: Date?
 }
 
 extension ChargingPlan {
@@ -60,7 +104,9 @@ extension ChargingPlanner {
 
     /// `energyKwh` reaches the charge limit; `minimumEnergyKwh` reaches the reader's minimum level and is
     /// zero when the battery is already there. `canSchedule` is the household power limit. The minimum
-    /// charge and the ready-by time come before price and before that limit.
+    /// charge and the ready-by time come before price and before that limit, unless `rules.capIsStrict`.
+    /// `addedFee` is what charging in the given windows adds to the monthly power-peak fee, in the price
+    /// series' currency. It is added to the energy cost when windows are compared.
     static func smartPlan(
         prices: [ElectricityPricePoint],
         now: Date,
@@ -70,36 +116,154 @@ extension ChargingPlanner {
         rules: ChargingPlanRules,
         granularity: TimeInterval = 3_600,
         currency: String = "SEK",
-        canSchedule: (DateInterval) -> Bool = { _ in true }
+        canSchedule: (DateInterval) -> Bool = { _ in true },
+        addedFee: (([DateInterval]) -> Double)? = nil
     ) -> SmartChargingPlan? {
         guard energyKwh.isFinite, energyKwh > 0, chargerPowerKw.isFinite, chargerPowerKw > 0 else { return nil }
         let deadline = rules.readyBy.flatMap { $0 > now ? $0 : nil }
         let allowed: (DateInterval) -> Bool = { window in
             (deadline.map { window.end <= $0 } ?? true) && canSchedule(window)
         }
+        // What the windows cost in all: the energy at its planned price and any higher peak fee.
+        func total(_ plan: ChargingPlan) -> Double {
+            plan.averagePrice * energyKwh + (addedFee?(plan.chargingWindows) ?? 0)
+        }
         let single = cheapestWindow(prices: prices, now: now, energyKwh: energyKwh, chargerPowerKw: chargerPowerKw,
-                                    granularity: granularity, currency: currency, canSchedule: allowed)
+                                    granularity: granularity, currency: currency, canSchedule: allowed,
+                                    surcharge: addedFee.map { fee in { fee([$0]) } })
         var best = single
-        if rules.splitsWindows,
-           let split = splitPlan(prices: prices, now: now, energyKwh: energyKwh, chargerPowerKw: chargerPowerKw,
-                                 currency: currency, deadline: deadline, canSchedule: canSchedule),
-           split.windows.count > 1 || single == nil {
-            best = split
+        if rules.splitsWindows {
+            var splits = [splitPlan(prices: prices, now: now, energyKwh: energyKwh, chargerPowerKw: chargerPowerKw,
+                                    currency: currency, deadline: deadline, canSchedule: canSchedule)]
+            if let addedFee {
+                // The split search adds up hourly prices only, so it is also run over the hours that raise no fee.
+                splits.append(splitPlan(prices: prices, now: now, energyKwh: energyKwh, chargerPowerKw: chargerPowerKw,
+                                        currency: currency, deadline: deadline,
+                                        canSchedule: { canSchedule($0) && addedFee([$0]) <= 0 }))
+            }
+            if let split = splits.compactMap({ $0 }).min(by: { total($0) < total($1) }),
+               single.map({ split.windows.count > 1 && (addedFee == nil || total(split) < total($0)) }) ?? true {
+                best = split
+            }
+        }
+
+        func priced(_ plan: ChargingPlan, _ reason: SmartChargingPlan.Reason) -> SmartChargingPlan {
+            var plan = plan
+            if let addedFee {
+                let fee = addedFee(plan.chargingWindows)
+                let nowFee = addedFee([DateInterval(start: now, duration: max(splitStep, plan.hours * 3_600))])
+                plan.peakFee = fee
+                if reason == .cheapest { plan.savings += nowFee - fee }
+            }
+            return SmartChargingPlan(plan: plan, reason: reason)
         }
 
         if minimumEnergyKwh > 0, best.map({ $0.start > now }) ?? true {
             let duration = max(splitStep, minimumEnergyKwh / chargerPowerKw * 3_600)
-            return SmartChargingPlan(
-                plan: unpriced(start: now, duration: duration, energyKwh: minimumEnergyKwh, prices: prices, now: now, currency: currency),
-                reason: .minimumCharge)
+            if !rules.capIsStrict || canSchedule(DateInterval(start: now, duration: duration)) {
+                return priced(
+                    unpriced(start: now, duration: duration, energyKwh: minimumEnergyKwh, prices: prices, now: now, currency: currency),
+                    .minimumCharge)
+            }
         }
-        if let best { return SmartChargingPlan(plan: best, reason: .cheapest) }
+        if let best, rules.finishesLate, let deadline,
+           let late = cheapestWindow(prices: prices, now: now, energyKwh: energyKwh, chargerPowerKw: chargerPowerKw,
+                                     granularity: granularity, currency: currency,
+                                     canSchedule: { canSchedule($0) && $0.end <= deadline && deadline.timeIntervalSince($0.end) <= 3_600 },
+                                     surcharge: addedFee.map { fee in { fee([$0]) } }),
+           late.end > best.end {
+            var plan = priced(late, .coldMorning)
+            plan.extraCost = max(0, total(late) - total(best))
+            return plan
+        }
+        if let best { return priced(best, .cheapest) }
         guard let deadline else { return nil }
         let duration = max(splitStep, energyKwh / chargerPowerKw * 3_600)
         let start = max(now, deadline.addingTimeInterval(-duration))
-        return SmartChargingPlan(
-            plan: unpriced(start: start, duration: duration, energyKwh: energyKwh, prices: prices, now: now, currency: currency),
-            reason: .readyBy)
+        if rules.capIsStrict, !canSchedule(DateInterval(start: start, duration: duration)) {
+            let windows = cappedRuns(now: now, deadline: deadline, duration: duration,
+                                     splits: rules.splitsWindows, canSchedule: canSchedule)
+            guard let first = windows.first, let last = windows.last else { return nil }
+            let seconds = windows.reduce(0) { $0 + $1.duration }
+            var plan = unpriced(start: first.start, duration: seconds, energyKwh: min(energyKwh, seconds / 3_600 * chargerPowerKw),
+                                prices: prices, now: now, currency: currency)
+            plan.end = last.end
+            if windows.count > 1 { plan.windows = windows }
+            return priced(plan, .capLimited)
+        }
+        return priced(
+            unpriced(start: start, duration: duration, energyKwh: energyKwh, prices: prices, now: now, currency: currency),
+            .readyBy)
+    }
+
+    /// The most time the cap leaves before `deadline`: the longest single stretch, or with split charging
+    /// the longest stretches together. Never more than `duration`.
+    static func cappedRuns(now: Date, deadline: Date, duration: TimeInterval, splits: Bool,
+                           canSchedule: (DateInterval) -> Bool) -> [DateInterval] {
+        var runs: [DateInterval] = []
+        var cursor = now
+        let limit = min(deadline, now.addingTimeInterval(72 * 3_600))
+        while cursor < limit {
+            var end = cursor
+            while end < limit, end.timeIntervalSince(cursor) < duration {
+                let next = min(nextStep(after: end), limit)
+                guard canSchedule(DateInterval(start: cursor, end: next)) else { break }
+                end = next
+            }
+            if end > cursor {
+                runs.append(DateInterval(start: cursor, end: end))
+                cursor = end
+            } else {
+                cursor = nextStep(after: cursor)
+            }
+        }
+        var chosen: [DateInterval] = []
+        var left = duration
+        for run in runs.sorted(by: { $0.duration == $1.duration ? $0.start < $1.start : $0.duration > $1.duration })
+            .prefix(splits ? maximumSplitWindows : 1) where left > 0 {
+            let used = min(left, run.duration)
+            chosen.append(DateInterval(start: run.start, duration: used))
+            left -= used
+        }
+        return chosen.sorted { $0.start < $1.start }
+    }
+
+    private static func nextStep(after date: Date) -> Date {
+        Date(timeIntervalSince1970: (date.timeIntervalSince1970 / splitStep).rounded(.down) * splitStep + splitStep)
+    }
+
+    /// Set only when the strict cap keeps the whole charge from finishing by the ready-by time.
+    static func capShortfall(
+        now: Date, energyKwh: Double, chargerPowerKw: Double, rules: ChargingPlanRules,
+        canSchedule: (DateInterval) -> Bool
+    ) -> CapShortfall? {
+        guard rules.capIsStrict, let deadline = rules.readyBy, deadline > now,
+              energyKwh.isFinite, energyKwh > 0, chargerPowerKw.isFinite, chargerPowerKw > 0 else { return nil }
+        let duration = energyKwh / chargerPowerKw * 3_600
+        let runs = cappedRuns(now: now, deadline: deadline, duration: duration,
+                              splits: rules.splitsWindows, canSchedule: canSchedule)
+        let missing = duration - runs.reduce(0) { $0 + $1.duration }
+        guard missing > 1 else { return nil }
+        let later = cappedRuns(now: now, deadline: now.addingTimeInterval(72 * 3_600), duration: duration,
+                               splits: rules.splitsWindows, canSchedule: canSchedule)
+        var finish: Date?
+        if rules.splitsWindows {
+            if later.reduce(0, { $0 + $1.duration }) >= duration - 1 { finish = later.last?.end }
+        } else {
+            finish = earliestFinish(after: now, duration: duration, canSchedule: canSchedule)
+        }
+        return CapShortfall(shortfallKwh: missing / 3_600 * chargerPowerKw, earliestFinish: finish)
+    }
+
+    private static func earliestFinish(after now: Date, duration: TimeInterval,
+                                       canSchedule: (DateInterval) -> Bool) -> Date? {
+        var start = now
+        while start < now.addingTimeInterval(72 * 3_600) {
+            let window = DateInterval(start: start, duration: duration)
+            if canSchedule(window) { return window.end }
+            start = nextStep(after: start)
+        }
+        return nil
     }
 
     /// A window chosen for its time. Its average covers the priced part, or the current price when none

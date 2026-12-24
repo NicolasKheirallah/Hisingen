@@ -9,6 +9,28 @@ struct OutdoorAirQuality: Equatable, Sendable {
     let europeanAQI: Int?
     /// Fine particles, µg/m³.
     let particulateMatter25: Double?
+    /// The hour the model's values are for.
+    var observedAt: Date? = nil
+    /// Pollen in grains per cubic metre. CAMS covers Europe in season only, so an absent type is
+    /// unknown and not zero.
+    var pollen: [Pollen: Double] = [:]
+
+    /// The raw values are Open-Meteo's variable names.
+    enum Pollen: String, CaseIterable, Sendable {
+        case alder = "alder_pollen", birch = "birch_pollen", grass = "grass_pollen"
+        case mugwort = "mugwort_pollen", olive = "olive_pollen", ragweed = "ragweed_pollen"
+
+        var displayName: String {
+            switch self {
+            case .alder: return L10n.text("Alder pollen")
+            case .birch: return L10n.text("Birch pollen")
+            case .grass: return L10n.text("Grass pollen")
+            case .mugwort: return L10n.text("Mugwort pollen")
+            case .olive: return L10n.text("Olive pollen")
+            case .ragweed: return L10n.text("Ragweed pollen")
+            }
+        }
+    }
 
     /// The index's own six bands, named by the scale and never reworded. An index of 20 is the top
     /// of "good", 40 of "fair" and so on, and anything above 100 is "extremely poor".

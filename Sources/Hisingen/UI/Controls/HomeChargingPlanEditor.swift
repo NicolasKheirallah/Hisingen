@@ -187,7 +187,7 @@ struct HomeChargingPlanEditor: View {
                 }
                 ForEach(Array(preview.windows.enumerated()), id: \.offset) { _, window in
                     KVRow(L10n.text("Window"), HomeChargingTime.window(window.start, window.end, in: zone, now: model.clock),
-                          info: window.averagePricePerKwh.map { L10n.format("Average price %@ per kWh from Tibber.", Format.currency($0, symbol: preview.currency ?? preferences.currencySymbol)) })
+                          info: window.averagePricePerKwh.map { L10n.format("Average price %@ per kWh.", Format.currency($0, symbol: preview.currency ?? preferences.currencySymbol)) })
                 }
                 if let cost = preview.estimatedCost {
                     KVRow(L10n.text("Estimated electricity cost"), Format.currency(cost, symbol: preview.currency ?? preferences.currencySymbol),
@@ -318,7 +318,8 @@ struct HomeChargingPlanEditor: View {
             vehicleName: state.identity.modelName ?? state.model.brand.displayName,
             usableCapacityKwh: capacityKwh, chargingLossFactor: ChargingPlannerSupport.chargingLossFactor,
             tibberHome: pairing.tibberHome, networkFeeOrePerKwh: pairing.networkFeeOrePerKwh,
-            rateHintKw: model.recentChargingRateKw() ?? preferences.electricityChargerPowerKw)
+            rateHintKw: model.recentChargingRateKw() ?? preferences.electricityChargerPowerKw,
+            priceSchedule: pairing.priceSchedule)
     }
 
     private func refreshPreview() async {

@@ -19,6 +19,7 @@ extension HistoryDashboardView {
                         curveStat(L10n.text("Most Used"), RemoteCommand.title(forIdentifier: mostUsed))
                     }
                 }
+                CommandTimingRows(history: history, commands: commands)
                 PaginatedSection(items: LogCommandRun.build(commands), pageSize: preferences.historyPageSize(for: .historyAutomations),
                                  resetKeys: [periodScopeKey],
                                  emptyMessage: L10n.text("No automations ran in this period.")) { runs, footer in

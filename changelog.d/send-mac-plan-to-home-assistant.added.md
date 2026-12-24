@@ -1,0 +1,1 @@
+- **Send the Charging Planner's times to Home Assistant.** Home Assistant runs the same split windows, deadline and minimum while the Mac sleeps, and the Mac sends no start or stop of its own for that car. It needs Hisingen component 1.3.

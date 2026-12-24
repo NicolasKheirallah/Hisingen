@@ -34,7 +34,6 @@ public sealed partial class AsyncFaultHandlingSourceTests
         ["Hisingen.App/App.EnergyProviders.cs"] = 2,
         ["Hisingen.App/App.Refresh.cs"] = 1,
         ["Hisingen.App/App.RemoteCommands.cs"] = 1,
-        ["Hisingen.App/App.SettingsData.cs"] = 2,
         ["Hisingen.App/App.Updates.cs"] = 1,
         ["Hisingen.App/MainWindow.Presentation.cs"] = 2,
         ["Hisingen.App/MainWindow.SignIn.cs"] = 1,

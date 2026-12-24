@@ -77,6 +77,8 @@ enum SettingsCatalog {
 
         // Tabs and cards
         item(PreferencesStore.tabCompositionKey, "Tabs & Cards", .tabLayout),
+        item("simple_mode_v1", "Mode", .tabLayout, false),
+        item(PreferencesStore.hiddenCardSectionsKey, "Show in card", .tabLayout),
         item("wide_card_layout", "Card Layout", .tabLayout, WideCardLayout.fullWidth.rawValue),
         item(PreferencesStore.historyPageSizesKey, "Rows per page", .tabLayout),
         item(PreferencesStore.layoutsKey, "Saved layouts", .tabLayout),
@@ -135,6 +137,11 @@ enum SettingsCatalog {
         item("solar_array_tilt_degrees", "Panel tilt", .plannerSettings, 35.0, travel: .no),
         item("solar_array_azimuth_degrees", "Panel direction", .plannerSettings, 0.0, travel: .no),
         item("planner_ready_by_minute", "Ready By", .plannerSettings),
+        item("planner_ready_by_weekdays", "Ready By", .plannerSettings),
+        item("planner_cap_is_strict", "When the Cap and Ready By Conflict", .plannerSettings, false),
+        item("planner_negative_price_target", "Below-zero Prices", .plannerSettings, 0),
+        item("planner_finish_late_when_cold", "Cold Mornings", .plannerSettings, false),
+        item("notify_planner_last_start", "Last Start Warning", .plannerSettings, true),
         item("planner_minimum_percentage", "Minimum charge", .plannerSettings, 0),
         item("planner_splits_windows", "Split Charging", .plannerSettings, false),
 
@@ -143,6 +150,7 @@ enum SettingsCatalog {
         item(PreferencesStore.locationTriggersKey, "Arrival & Departure", .automation),
         item(PreferencesStore.conditionTriggersKey, "Battery, Cable & Price", .automation),
         item(PreferencesStore.commandRoutinesKey, "Routines", .automation),
+        item(PreferencesStore.ruleEffectsKey, "Action", .automation, travel: .no),
         item("calendar_preconditioning_enabled_v1", "Start climate before calendar events", .automation, false, travel: .no),
         item("calendar_preconditioning_lead_minutes_v1", "Lead Time", .automation),
         item("calendar_preconditioning_target_vin_v1", "Vehicle", .automation, travel: .no),
@@ -150,6 +158,7 @@ enum SettingsCatalog {
         item("planner_auto_start_enabled", "Auto-Start Charging in the Window", .automation, false, travel: .no),
         item("planner_keep_awake_enabled", "Keep the Mac Awake for the Window", .automation, false, travel: .no),
         item("recurring_report_enabled", "Show a banner when the period ends", .automation, false),
+        item("recurring_report_folder", "Also save each report as a file.", .automation, travel: .no),
         item(PreferencesStore.recurringReportCadenceKey, "Report period", .automation, ReportCadence.monthly.rawValue),
         item("mileage_rate_per_km", "Mileage rate", .automation),
 

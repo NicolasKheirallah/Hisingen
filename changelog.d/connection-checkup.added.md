@@ -1,0 +1,1 @@
+- **Check every connection at once.** Check Connections in Settings reads from your car accounts, charger, house meter and price source, and offers the one fix that fits each problem.

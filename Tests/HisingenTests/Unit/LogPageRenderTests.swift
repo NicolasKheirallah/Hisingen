@@ -36,22 +36,20 @@ extension FeatureRenderTests {
         _ = database.history.recordCommandAudit(vin: vin, command: "lock", status: "confirmed", timestamp: now.addingTimeInterval(-90_000))
         _ = database.history.recordSoftwareVersion(vin: vin, version: "3.4", timestamp: now.addingTimeInterval(-25 * 86_400))
         _ = database.history.recordSoftwareVersion(vin: vin, version: "3.5", timestamp: now.addingTimeInterval(-10 * 86_400))
-        var settings = LogSettings()
-        settings.monthlyBudget = 600
-        settings.petrolPricePerLitre = 18.5
-        settings.petrolLitresPer100Km = 7
-        settings.lease = LeaseTerms(startDate: now.addingTimeInterval(-300 * 86_400), endDate: now.addingTimeInterval(800 * 86_400),
-                                    allowedKm: 45_000, startOdometerKm: 10, excessPricePerKm: 1.5)
-        settings.chargingPlans = [PublicChargingPlan(network: "Highway", pricePerKwh: 4, regularPricePerKwh: 6.2, monthlyFee: 120)]
-        settings.places = [NamedPlace(name: "Home", latitude: 57.70, longitude: 11.97)]
-        scoped.store.setLogSettings(settings, for: vin)
+        scoped.store.monthlyChargingBudget = 600
+        scoped.store.petrolReferencePricePerLitre = 18.5
+        scoped.store.petrolReferenceLitresPer100Km = 7
+        database.saveOwnershipRecord(
+            LeaseTerms(start: now.addingTimeInterval(-300 * 86_400), end: now.addingTimeInterval(800 * 86_400), startOdometerKm: 10,
+                       allowanceKm: 45_000, excessRatePerKm: 1.5, currencyCode: "SEK"), kind: .lease, id: "lease", vin: vin)
+        _ = database.history.savePlace(NamedPlace(id: "home", name: "Home", latitude: 57.70, longitude: 11.97))
 
         func page(_ page: LogPage?, _ name: String, width: CGFloat = 573, dark: Bool, database: VehicleDatabase,
                   powertrain: PowertrainType = .bev, session: String? = nil, scrolls: Bool = false) async throws {
             // The Log restores the last opened session, which belongs only on the pages that ask for one.
             scoped.store.setSelectedHistorySession(session, for: vin)
             let log = HistoryDashboardView(
-                state: vehicle(vin: vin, battery: 72, powertrain: powertrain), history: HistoryWorkspace(database: database, preferences: scoped.store),
+                state: vehicle(vin: vin, battery: 72, odometerKm: 14_000, powertrain: powertrain), history: HistoryWorkspace(database: database, preferences: scoped.store),
                 initialSection: nil, initialChargingSessionID: session, startPage: page)
                 .frame(width: width)
             // Sections load lazily, so the page with an opened session is drawn the way the panel shows it.
@@ -75,7 +73,8 @@ extension FeatureRenderTests {
             try await page(each, "empty-\(name)", dark: false, database: .inMemory())
         }
         let sheet = HStack(alignment: .top, spacing: 24) {
-            LogSetupSheet(settings: settings, places: settings.places, preferences: scoped.store, odometerKm: 14_000, showsElectric: true) { _ in }
+            LogSetupSheet(settings: LogSettings(), places: database.history.namedPlaces(),
+                          history: HistoryWorkspace(database: database, preferences: scoped.store), onPlacesChange: {}) { _ in }
             LogExportSheet(periodTitle: "30 days", unavailable: { _, _ in nil }, items: LogExportItem.allCases) { _, _, _ in }
         }
         .environment(\.preferencesStore, scoped.store).environment(\.colorScheme, .light)

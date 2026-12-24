@@ -37,7 +37,7 @@ final class StatusItemController: NSObject {
     /// The detached window's own model. It lives exactly as long as that window, whatever the
     /// popover does.
     private var detachedPanelModel: PanelModel?
-    private let database: VehicleDatabase
+    let database: VehicleDatabase
     private let history: HistoryWorkspace
     let accountConnection: AccountConnectionModel
     private let reverseGeocoder: ReverseGeocoder

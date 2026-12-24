@@ -28,7 +28,9 @@ struct EuropeanSpotPlannerCard<SolarSection: View>: View {
                 CardHeader(symbol: "chart.bar", title: L10n.text("Charging Planner"), color: HisingenTheme.semanticWarning)
                 if let consentMessage {
                     Text(consentMessage).hisCaptionLeading()
-                } else if let prices, loadedZone == zone {
+                } else if let market = prices, loadedZone == zone {
+                    let charges = preferences.marketCharges(for: zone)
+                    let prices = allIn(market)
                     let now = Date()
                     let recommendation = plan(using: prices, now: now)
                     if let plan = recommendation {
@@ -44,10 +46,16 @@ struct EuropeanSpotPlannerCard<SolarSection: View>: View {
                         KVRow(L10n.text("Current price"), L10n.format("%@/kWh",
                               Format.currency(current, symbol: prices.currency, decimals: 3)))
                     }
+                    if !charges.isEmpty, let point = market.points.first(where: { $0.startDate <= now && now < $0.endDate }) {
+                        ForEach(charges.breakdown(market: point.sekPerKwh).lines, id: \.part.title) { line in
+                            KVRow(line.part.title, Format.currency(line.amount, symbol: market.currency, decimals: 3))
+                        }
+                    }
                     if let first = prices.points.first {
                         let step = first.endDate.timeIntervalSince(first.startDate)
                         PriceCurveView(points: prices.points, plan: recommendation, currencySymbol: prices.currency,
-                                       granularity: step, caption: step == 900 ? L10n.text("15-minute price") : L10n.text("Hourly price"),
+                                       granularity: step, caption: step == 900 ? L10n.text("15-minute price")
+                                           : step == 1800 ? L10n.text("Half-hour price") : L10n.text("Hourly price"),
                                        now: now, calendar: zone.calendar)
                     }
                 } else if loaded {
@@ -55,15 +63,22 @@ struct EuropeanSpotPlannerCard<SolarSection: View>: View {
                 } else {
                     ProgressView().controlSize(.small)
                 }
-                solarSection(loadedZone == zone ? prices.flatMap { plan(using: $0, now: Date()) } : nil)
+                solarSection(loadedZone == zone ? prices.flatMap { plan(using: allIn($0), now: Date()) } : nil)
                 if let scenarioDeparture {
                     DepartureScenarioView(state: state, departure: scenarioDeparture,
-                                          prices: loadedZone == zone ? prices?.points ?? [] : [],
+                                          prices: loadedZone == zone ? prices.map { allIn($0).points } ?? [] : [],
                                           currency: prices?.currency ?? preferences.currencySymbol, solar: solar)
                 }
-                Text(L10n.text("Spot prices exclude taxes and grid fees")).hisCaptionLeading()
-                Link(L10n.format("ENTSO-E Transparency Platform · %@", zone.rawValue), destination: EuropeanSpotAccess.platform)
-                    .hisType(.caption)
+                if zone.isOctopusAgile {
+                    Text(L10n.text("Unit rates include VAT. The standing charge is not included.")).hisCaptionLeading()
+                    Link(zone.title, destination: EuropeanSpotAccess.octopus).hisType(.caption)
+                } else {
+                    Text(preferences.marketCharges(for: zone).isEmpty
+                         ? L10n.text("Spot prices exclude taxes and grid fees")
+                         : L10n.text("Spot prices with the taxes and fees you entered")).hisCaptionLeading()
+                    Link(L10n.format("ENTSO-E Transparency Platform · %@", zone.rawValue), destination: EuropeanSpotAccess.platform)
+                        .hisType(.caption)
+                }
             }
         }
         .task(id: refreshKey) {
@@ -74,7 +89,7 @@ struct EuropeanSpotPlannerCard<SolarSection: View>: View {
             let keychain = preferences.keychain
             let token: String?
             do {
-                token = try await EuropeanSpotAccess.readToken(keychain)
+                token = zone.isOctopusAgile ? "" : try await EuropeanSpotAccess.readToken(keychain)
             } catch {
                 guard !Task.isCancelled else { return }
                 loaded = true
@@ -87,7 +102,7 @@ struct EuropeanSpotPlannerCard<SolarSection: View>: View {
             }
             guard !Task.isCancelled else { return }
             var result: EuropeanSpotPrices?
-            if let token, !token.isEmpty {
+            if let token, zone.isOctopusAgile || !token.isEmpty {
                 result = await ENTSOEDayAheadClient.shared.prices(zone: zone, token: token)
             }
             guard !Task.isCancelled else { return }
@@ -95,6 +110,10 @@ struct EuropeanSpotPlannerCard<SolarSection: View>: View {
             loadedZone = zone
             loaded = true
         }
+    }
+
+    private func allIn(_ market: EuropeanSpotPrices) -> EuropeanSpotPrices {
+        EuropeanSpotPrices(points: preferences.marketCharges(for: zone).apply(to: market.points), currency: market.currency)
     }
 
     private func plan(using prices: EuropeanSpotPrices, now: Date) -> ChargingPlan? {
@@ -122,6 +141,7 @@ struct EuropeanSpotPlannerCard<SolarSection: View>: View {
 
 private enum EuropeanSpotAccess {
     static let platform = URL(string: "https://transparency.entsoe.eu/")!
+    static let octopus = URL(string: "https://octopus.energy/smart/agile/")!
 
     /// Keychain reads are synchronous and can block while macOS shows an Access Control prompt.
     /// A nonisolated `async` function runs on the concurrent executor, so the prompt waits on a

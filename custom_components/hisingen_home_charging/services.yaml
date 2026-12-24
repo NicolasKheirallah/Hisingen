@@ -53,8 +53,22 @@ submit_plan:
         object:
     price:
       required: false
+      description: >-
+        Where prices come from. Tibber when left out. {source: sensor, entity_id: sensor.price} reads a
+        timestamped price sensor. {source: bands, currency: SEK, bands: [{start: "22:00", end: "06:00",
+        price: 0.6}]} uses fixed time bands in the home's local time.
       selector:
         object:
+    windows:
+      description: Charging times to follow instead of planning from prices, as start and end pairs.
+      selector:
+        object:
+    minimum_percent:
+      description: The minimum charge level the times were chosen for. Reported back, not enforced.
+      selector:
+        number:
+          min: 0
+          max: 100
     rate_hint_kw:
       required: false
       selector:
@@ -234,6 +248,15 @@ start_solar_charging:
 stop_solar_charging:
   name: Stop solar charging
   description: Give the charger its maximum current back and stop following solar power.
+  fields:
+    charger_id:
+      required: true
+      selector:
+        text:
+
+rehearse_solar_failure:
+  name: Rehearse a solar charging failure
+  description: Report what a silent meter, a Home Assistant restart or an unavailable charger would leave behind. Nothing is sent to the charger.
   fields:
     charger_id:
       required: true

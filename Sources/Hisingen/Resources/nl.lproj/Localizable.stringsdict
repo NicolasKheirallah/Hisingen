@@ -50,38 +50,6 @@
 			<string>%d ritten</string>
 		</dict>
 	</dict>
-	<key>%d trips · %@ total</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@count@ · %@ totaal</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>d</string>
-			<key>one</key>
-			<string>%d rit</string>
-			<key>other</key>
-			<string>%d ritten</string>
-		</dict>
-	</dict>
-	<key>%d trips from %@ to %@, %@ in total.</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@count@ van %@ tot %@, in totaal %@.</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>d</string>
-			<key>one</key>
-			<string>%d rit</string>
-			<key>other</key>
-			<string>%d ritten</string>
-		</dict>
-	</dict>
 	<key>Imported %d trips.</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -484,22 +452,6 @@
 			<string>%d verzoek met gevoelige gegevens verwijderd, wordt</string>
 			<key>other</key>
 			<string>%d verzoeken met gevoelige gegevens verwijderd, worden</string>
-		</dict>
-	</dict>
-	<key>%d charger sessions could not be tied to a vehicle and are kept unassigned.</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@count@ zonder toewijzing.</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>d</string>
-			<key>one</key>
-			<string>%d laadsessie kon niet aan een voertuig worden gekoppeld en blijft</string>
-			<key>other</key>
-			<string>%d laadsessies konden niet aan een voertuig worden gekoppeld en blijven</string>
 		</dict>
 	</dict>
 </dict>

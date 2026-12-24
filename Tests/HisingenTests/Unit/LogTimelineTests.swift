@@ -85,12 +85,12 @@ struct LogTimelineTests {
 
     @Test
     func aRuleNeedsEveryConditionAndLeavesClearedTripsAlone() {
-        let office = NamedPlace(name: "Office", latitude: 57.70, longitude: 11.97)
+        let office = NamedPlace(id: "office", name: "Office", latitude: 57.70, longitude: 11.97)
         let weekday = trip("work", date(4, 8), to: (57.7001, 11.9701))
         let evening = trip("evening", date(4, 21), to: (57.7001, 11.9701))
         let elsewhere = trip("shop", date(4, 9), to: (57.80, 11.97))
         var settings = LogSettings()
-        settings.rules = [TripRule(purpose: .business, weekdays: Set(2...6), fromHour: 7, toHour: 18, place: "Office")]
+        settings.rules = [TripRule(purpose: .business, weekdays: Set(2...6), fromHour: 7, toHour: 18, place: "office")]
         func purposes(_ settings: LogSettings, classified: [String: TripPurpose] = [:]) -> [String: TripPurpose] {
             settings.rulePurposes(for: [weekday, evening, elsewhere], classified: classified, details: [:],
                                   places: [office], calendar: calendar)
@@ -99,20 +99,23 @@ struct LogTimelineTests {
         #expect(purposes(settings, classified: ["work": .privateTrip]).isEmpty)
         settings.ruleExemptTripIDs = ["work"]
         #expect(purposes(settings).isEmpty)
-        #expect(!TripRule(purpose: .business).matches(weekday, startPlace: nil, endPlace: nil), "a rule without conditions fits nothing")
+        #expect(!TripRule(purpose: .business).matches(weekday, ends: TripEnds(weekday, details: nil, places: [])), "a rule without conditions fits nothing")
     }
 
     @Test
     func anHourRangeCanRunOverMidnight() {
         let night = TripRule(purpose: .privateTrip, fromHour: 22, toHour: 5)
-        #expect(night.matches(trip("late", date(4, 23)), startPlace: nil, endPlace: nil, calendar: calendar))
-        #expect(night.matches(trip("early", date(4, 4)), startPlace: nil, endPlace: nil, calendar: calendar))
-        #expect(!night.matches(trip("noon", date(4, 12)), startPlace: nil, endPlace: nil, calendar: calendar))
+        func fits(_ trip: TripHistoryEntry) -> Bool {
+            night.matches(trip, ends: TripEnds(trip, details: nil, places: []), calendar: calendar)
+        }
+        #expect(fits(trip("late", date(4, 23))))
+        #expect(fits(trip("early", date(4, 4))))
+        #expect(!fits(trip("noon", date(4, 12))))
     }
 
     @Test
     func aTypedPlaceBeatsTheKnownOneAndAFarOneHasNoName() {
-        let home = NamedPlace(name: "Home", latitude: 57.70, longitude: 11.97)
+        let home = NamedPlace(id: "home", name: "Home", latitude: 57.70, longitude: 11.97)
         let drive = trip("a", date(4, 8), from: (57.7001, 11.9701), to: (57.9, 12.2))
         #expect(TripEnds(drive, details: nil, places: [home]) == TripEnds(drive, details: TripDetails(), places: [home]))
         #expect(TripEnds(drive, details: nil, places: [home]).start == "Home")
@@ -122,10 +125,10 @@ struct LogTimelineTests {
 
     @Test
     func settingsStoredBeforeAFieldExistedStillLoad() throws {
-        let old = Data(#"{"monthlyBudget": 400}"#.utf8)
+        let old = Data(#"{"pinnedSections": ["distance"]}"#.utf8)
         let settings = try JSONDecoder().decode(LogSettings.self, from: old)
-        #expect(settings.monthlyBudget == 400)
-        #expect(settings.rules.isEmpty && settings.lease == nil)
+        #expect(settings.pinnedSections == ["distance"])
+        #expect(settings.rules.isEmpty && settings.ruleMadePurposes.isEmpty)
     }
 
     @Test

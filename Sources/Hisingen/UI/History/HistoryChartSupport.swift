@@ -83,6 +83,7 @@ struct TimeSeriesAXDescriptor: AXChartDescriptorRepresentable {
     }
 
     func makeChartDescriptor() -> AXChartDescriptor {
+        let series = self.series.map { Series(name: $0.name, points: $0.points.sorted { $0.date < $1.date }) }
         let dates = series.flatMap { $0.points.map { $0.date.timeIntervalSince1970 } }
         let values = series.flatMap { $0.points.map(\.value) }
         let xLow = dates.min() ?? 0
@@ -112,8 +113,19 @@ struct TimeSeriesAXDescriptor: AXChartDescriptorRepresentable {
             )
         }
 
-        return AXChartDescriptor(title: title, summary: nil, xAxis: xAxis, yAxis: yAxis,
-                                 additionalAxes: [], series: descriptors)
+        return AXChartDescriptor(title: title, summary: Self.summary(yLabel: yLabel, dates: series.first?.points.map(\.date) ?? []),
+                                 xAxis: xAxis, yAxis: yAxis, additionalAxes: [], series: descriptors)
+    }
+
+    /// The unit, and how much of the time axis has no readings.
+    static func summary(yLabel: String, dates: [Date]) -> String {
+        var parts = [L10n.format("Values in %@", yLabel)]
+        let gaps = ChartNavigator.gapIndices(dates, spacing: .irregular)
+        if !gaps.isEmpty {
+            let longest = gaps.map { dates[$0].timeIntervalSince(dates[$0 - 1]) }.max() ?? 0
+            parts.append(L10n.format("Missing intervals: %d, the longest %@", gaps.count, ChartNavigator.span(longest)))
+        }
+        return parts.joined(separator: ". ") + "."
     }
 
     func updateChartDescriptor(_ descriptor: AXChartDescriptor) {}
@@ -477,6 +489,11 @@ struct HistoryScrubChart<Item: Identifiable, Marks: ChartContent>: View {
     let date: (Item) -> Date
     var ruleUnit: Calendar.Component? = nil
     let callout: (Item) -> String
+    /// The plotted figure, which is what a peak is judged by.
+    let value: (Item) -> Double?
+    /// Where the readings come from, said after each one the keyboard lands on.
+    let source: String
+    var spacing: ChartSpacing = .irregular
     @ChartContentBuilder let marks: () -> Marks
 
     @State private var scrub: Date?
@@ -493,6 +510,9 @@ struct HistoryScrubChart<Item: Identifiable, Marks: ChartContent>: View {
             }
         }
         .chartXSelection(value: $scrub)
+        .chartKeyboardNavigation(selection: $scrub, source: source, spacing: spacing) {
+            items.map { ChartReading(date: date($0), value: value($0), text: callout($0)) }
+        }
     }
 
     @ChartContentBuilder

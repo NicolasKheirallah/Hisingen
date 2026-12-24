@@ -53,6 +53,9 @@ extension StatusItemController {
             menu.addItem(.separator())
         }
 
+        menu.addItem(exceptionsMenuItem())
+        menu.addItem(.separator())
+
         let refreshItem = menu.addItem(
             withTitle: L10n.text("Refresh Telemetry"),
             action: #selector(contextRefresh),

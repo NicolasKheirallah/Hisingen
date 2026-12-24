@@ -1,0 +1,1 @@
+- **Track what timed charging saved.** History compares each priced home charger session with a simulated charge of the same energy starting when the cable went in, by month, year and in total, and says how many sessions could be compared.

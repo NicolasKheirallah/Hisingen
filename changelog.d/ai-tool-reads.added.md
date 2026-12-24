@@ -1,0 +1,1 @@
+- **AI tools can be given read-only access.** `hisingen cli mcp` serves your charging plans, command outcomes, trips, totals and prices to a Model Context Protocol client, without names, VINs, places or private trips and with no way to send a command; it stays closed until you allow it under Privacy.

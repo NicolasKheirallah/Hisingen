@@ -1,0 +1,1 @@
+- **Pollen at the car.** The weather popover adds pollen in season and the hour the outdoor air values are for.

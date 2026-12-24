@@ -1,0 +1,1 @@
+- **The planned window can be kept by the car.** Save window in the car writes it to the car's charging timer, confirms it from the car's next reading, and puts your previous timer back afterwards unless you changed it. Split plans are not offered.

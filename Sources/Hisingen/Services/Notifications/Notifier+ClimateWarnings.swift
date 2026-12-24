@@ -40,6 +40,8 @@ extension Notifier {
                    title: L10n.text("Climate warning"),
                    body: privateBody(names.joined(separator: " · ")),
                    subtitle: displayName(for: current), vin: vin,
-                   urgency: .attention)
+                   urgency: .attention,
+                   // A named session was deduplicated above; a later session is a new notice.
+                   incident: climate.sessionStartedAt == nil ? ["climate-warning"] : [])
     }
 }

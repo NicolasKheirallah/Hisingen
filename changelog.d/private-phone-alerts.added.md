@@ -1,0 +1,1 @@
+- **Phone alerts can be generic for each destination.** A preview shows the lock screen message, and a private destination receives no car name, place or identifier. Private notification details now covers phone alerts completely.

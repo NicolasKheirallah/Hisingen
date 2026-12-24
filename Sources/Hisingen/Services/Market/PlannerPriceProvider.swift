@@ -213,16 +213,15 @@ actor PlannerPriceProvider: ChargingPlannerPriceSource {
         let usable = Self.reachesAhead(tibberCache, from: current)
         if usable {
             let tariff = source.tariff
-            let points = tariff.hasFee
-                ? tibberCache.map {
-                    ElectricityPricePoint(startDate: $0.startDate, endDate: $0.endDate,
-                                          sekPerKwh: $0.sekPerKwh + tariff.averageFeePerKwh(from: $0.startDate, to: $0.endDate),
-                                          level: $0.level)
-                }
-                : tibberCache
+            let points = tibberCache.map { slot -> ElectricityPricePoint in
+                guard slot.gridSekPerKwh != nil || tariff.hasFee else { return slot }
+                var priced = slot
+                priced.sekPerKwh += slot.gridSekPerKwh ?? tariff.averageFeePerKwh(from: slot.startDate, to: slot.endDate)
+                return priced
+            }
             return remember(PlannerPrices(points: points, origin: .tibber, fetchedAt: tibberFetchedAt,
                                           tibberConnected: true, tibberProblem: nil,
-                                          includesNetworkFee: tariff.hasFee,
+                                          includesNetworkFee: tariff.hasFee || points.contains { $0.gridSekPerKwh != nil },
                                           gridTariff: tariff,
                                           rawMarketPoints: nil,
                                           currency: source.currency,
@@ -293,7 +292,8 @@ actor PlannerPriceProvider: ChargingPlannerPriceSource {
             guard generation == tibberGeneration else { return }
             let points = fetched
                 .filter { $0.pricePerKwh.isFinite && $0.end > $0.start }
-                .map { ElectricityPricePoint(startDate: $0.start, endDate: $0.end, sekPerKwh: $0.pricePerKwh, level: $0.level) }
+                .map { ElectricityPricePoint(startDate: $0.start, endDate: $0.end, sekPerKwh: $0.pricePerKwh, level: $0.level,
+                                             gridSekPerKwh: $0.gridPerKwh) }
                 .sorted { $0.startDate < $1.startDate }
             guard !points.isEmpty else {
                 logger.notice("Tibber returned no prices; the market series stands in")
@@ -326,7 +326,17 @@ actor PlannerPriceProvider: ChargingPlannerPriceSource {
     // MARK: - Market fallback
 
     private func marketSeries(zone: ElspotZone, tibberConnected: Bool, problem: String? = nil) async -> PlannerPrices {
-        let raw = await spot.prices(for: zone)
+        await marketSeries(await spot.prices(for: zone), zone: zone, tibberConnected: tibberConnected, problem: problem)
+    }
+
+    /// The reader's prices already on this Mac. Never asks a price service.
+    func storedPrices(zone: ElspotZone) async -> PlannerPrices {
+        if let lastResolved, lastResolved.origin != .elpriser { return lastResolved }
+        return await marketSeries(await spot.storedPoints(for: zone), zone: zone, tibberConnected: false)
+    }
+
+    private func marketSeries(_ raw: [ElectricityPricePoint], zone: ElspotZone, tibberConnected: Bool,
+                              problem: String? = nil) async -> PlannerPrices {
         let pricing = await marketPricingSource.withLock { $0 }()
         let tariff = pricing?.tariff ?? .none
         let points: [ElectricityPricePoint]

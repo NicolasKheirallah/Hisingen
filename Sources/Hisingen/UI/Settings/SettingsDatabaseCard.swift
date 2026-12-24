@@ -29,6 +29,7 @@ struct SettingsDatabaseCard: View {
     @State private var showWipeConfirmation = false
     @State private var showFleetLocationClearConfirmation = false
     @State private var showFleetWipeConfirmation = false
+    @State private var erasePreview = ""
     @State private var showAPIDiagnosticInspector = false
     @State private var revision = 0
     @State private var feedback: (message: String, isError: Bool)?
@@ -153,7 +154,7 @@ struct SettingsDatabaseCard: View {
             SettingsActionRow(
                 title: L10n.text("Diagnostic logs"),
                 detail: L10n.text("Bundles recent app log entries, refresh diagnostics, and redacted API request metadata into one file you can attach to a bug report."),
-                button: L10n.text("Export…"), action: exportDiagnostics)
+                button: L10n.text("Export…")) { onExportDiagnosticLogs?() }
             SettingsActionRow(
                 title: L10n.text("Live API log"),
                 detail: L10n.text("Shows the in-memory redacted request log with live filters. No raw credentials, VINs, or locations are retained."),
@@ -225,25 +226,6 @@ struct SettingsDatabaseCard: View {
         }
     }
 
-    private func exportDiagnostics() {
-        if let onExportDiagnosticLogs {
-            onExportDiagnosticLogs()
-            return
-        }
-        let db = database
-        Task { @MainActor in
-            let data = await Task.detached(priority: .userInitiated) {
-                try? await DiagnosticLogExporter.buildReport(database: db)
-            }.value
-            guard let data else {
-                setFeedback((L10n.text("The diagnostic report could not be created."), true))
-                return
-            }
-            saveDataWithPanel(suggestedFilename: "hisingen_diagnostics_\(Int(Date().timeIntervalSince1970)).json",
-                              contentType: .json, data: data)
-        }
-    }
-
     // MARK: - Erasing
 
     /// Every button names its own scope: the per-vehicle one must not be able to mean "every
@@ -256,11 +238,18 @@ struct SettingsDatabaseCard: View {
             .disabled(isMaintaining)
             SettingsActionRow(title: L10n.text("Everything saved about this vehicle"),
                               detail: selectedVIN == nil ? L10n.text("No vehicle selected") : nil,
-                              button: L10n.text("Erase…"), isDestructive: true) { showWipeConfirmation = true }
+                              button: L10n.text("Erase…"), isDestructive: true) {
+                guard let vin = selectedVIN else { return }
+                erasePreview = previewText(.vehicle(vin))
+                showWipeConfirmation = true
+            }
                 .disabled(selectedVIN == nil || isMaintaining)
             SettingsActionRow(title: L10n.text("Everything saved about every vehicle"),
                               detail: L10n.text("Also removes saved vehicle and home charging sign-ins."),
-                              button: L10n.text("Erase…"), isDestructive: true) { showFleetWipeConfirmation = true }
+                              button: L10n.text("Erase…"), isDestructive: true) {
+                erasePreview = previewText(.all)
+                showFleetWipeConfirmation = true
+            }
                 .disabled(isMaintaining)
         }
     }
@@ -329,7 +318,8 @@ struct SettingsDatabaseCard: View {
                 }
                 Button(L10n.text("Cancel"), role: .cancel) {}
             } message: {
-                Text(L10n.text("Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, command audits, and this vehicle’s name and theme will be permanently removed. Account credentials are kept."))
+                Text(L10n.text("Snapshots, cached images, charging and fuel history, telemetry, health logs, air quality, command audits, and this vehicle’s name and theme will be permanently removed. Account credentials are kept.")
+                     + "\n\n" + erasePreview)
             }
             .confirmationDialog(
                 L10n.text("Erase all local vehicle data?"),
@@ -341,11 +331,22 @@ struct SettingsDatabaseCard: View {
                 }
                 Button(L10n.text("Cancel"), role: .cancel) {}
             } message: {
-                Text(L10n.text("This permanently deletes all vehicle history, cached images, settings for each vehicle, and saved vehicle and home charging credentials from this Mac."))
+                Text(L10n.text("This permanently deletes all vehicle history, cached images, settings for each vehicle, and saved vehicle and home charging credentials from this Mac.")
+                     + "\n\n" + erasePreview)
             }
     }
 
     // MARK: - Maintenance
+
+    private func previewText(_ scope: VehicleScope) -> String {
+        let preview = ErasePreview(scope: scope, knownVINs: fleet.vehicles, database: database,
+                                   defaults: preferences.d)
+        let names = preview.vins.map {
+            StatusItemController.exceptionName(vin: $0, state: fleet.snapshot(for: $0), cars: fleet.cars,
+                                               preferences: preferences)
+        }
+        return preview.text(carNames: names, wholeFleet: scope == .all)
+    }
 
     private enum MaintenanceOperation: Equatable {
         case vacuum
@@ -376,7 +377,7 @@ struct SettingsDatabaseCard: View {
         setFeedback(nil)
         let eraser = LocalDataEraser(
             database: database, preferences: preferences, imageCache: imageCache,
-            revokeGrants: StoredGrantRevoker.revoke, receipts: .standard)
+            revokeGrants: StoredGrantRevoker.revoke)
         let scope: LocalDataEraser.Scope = switch operation {
         case .vacuum: .compact
         case .prune(let days): .samples(olderThanDays: days)

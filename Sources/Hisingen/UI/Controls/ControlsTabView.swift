@@ -329,6 +329,10 @@ struct ControlsTabView: View {
         }
     }
 
+    private var plannerTargetsShownCar: Bool {
+        preferences.plannerTargetVIN.map { $0 == state.identity.vin.normalizedVIN } ?? true
+    }
+
     @ViewBuilder
     private func plannerLinks(navigate: @escaping (SettingsDestination) -> Void) -> some View {
         Button(L10n.text("Planner Settings")) { navigate(.plannerSettings) }
@@ -355,7 +359,10 @@ struct ControlsTabView: View {
                 }
                 if canSetPlannerAutoStart {
                     Card {
-                        PlannerAutoStartControl(binder: preferenceBinder)
+                        PlannerAutoStartControl(
+                            binder: preferenceBinder,
+                            carAcceptsStart: plannerTargetsShownCar
+                                ? commandGate.capabilityAvailability([.startChargingOverride]).isAvailable : nil)
                     }
                 }
             }

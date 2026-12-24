@@ -13,17 +13,11 @@ extension HistoryDashboardView {
     }
 
     /// The Log's newer dialogs, apart from the body so it stays quick to type-check.
-    var exportAndReceiptDialogs: some View {
+    var logSheets: some View {
         Color.clear
             .sheet(isPresented: $showExportSheet) { exportSheet }
-            .confirmationDialog(L10n.text("Remove this receipt?"), isPresented: Binding(
-                get: { receiptPendingRemoval != nil }, set: { if !$0 { receiptPendingRemoval = nil } }
-            ), presenting: receiptPendingRemoval) { session in
-                Button(L10n.text("Remove Receipt"), role: .destructive) { removeReceipt(of: session) }
-                Button(L10n.text("Cancel"), role: .cancel) {}
-            } message: { _ in
-                Text(L10n.text("The copy on this Mac is deleted. The file you chose it from is not touched."))
-            }
+            .sheet(isPresented: $showLease) { leaseSheet }
+            .sheet(isPresented: $showContracts) { contractsSheet }
     }
 
     private func exportProblem(_ item: LogExportItem, scope: HistoryWorkspace.ExportScope) -> String? {

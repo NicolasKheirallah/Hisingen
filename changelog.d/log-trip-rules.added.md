@@ -1,2 +1,2 @@
-- **Trip rules and named places.** Classify trips by day, hour or place, name a place once for every trip that uses it,
-  classify the unclassified ones together, and add tolls and parking to a trip.
+- **Trip rules.** Classify trips by day, hour or named place, and classify the remaining ones together. A trip you
+  cleared yourself is left alone.

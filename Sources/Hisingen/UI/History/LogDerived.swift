@@ -15,12 +15,12 @@ struct LogMapPlace: Identifiable, Equatable, Sendable {
         var anchors: [(place: NamedPlace, count: Int)] = []
         for trip in trips where !trip.isReconciledGap {
             guard let latitude = trip.endLatitude, let longitude = trip.endLongitude else { continue }
-            if let near = NamedPlace.nearest(latitude: latitude, longitude: longitude, in: anchors.map(\.place)),
+            if let near = NamedPlace.at(latitude: latitude, longitude: longitude, in: anchors.map(\.place)),
                let index = anchors.firstIndex(where: { $0.place == near }) {
                 anchors[index].count += 1
             } else {
-                let known = NamedPlace.nearest(latitude: latitude, longitude: longitude, in: places)
-                anchors.append((known ?? NamedPlace(name: "", latitude: latitude, longitude: longitude), 1))
+                let known = NamedPlace.at(latitude: latitude, longitude: longitude, in: places)
+                anchors.append((known ?? NamedPlace(id: "\(latitude),\(longitude)", name: "", latitude: latitude, longitude: longitude), 1))
             }
         }
         return anchors.sorted { $0.count > $1.count }.prefix(limit).map {
@@ -37,14 +37,13 @@ struct LogDerived: Sendable {
     var previous: LogPeriodTotals?
     var current = LogPeriodTotals(trips: [], sessions: [], in: Date.distantPast..<Date.distantFuture)
     var findings: [LogFinding] = []
-    var routes: [RepeatedRoute] = []
+    var routes: [RepeatedRoutes.Route] = []
     var mapPlaces: [LogMapPlace] = []
     var parkedLoss: [ParkedLossByTemperature] = []
     /// This year and the one before it, newest first.
     var years: [YearReview] = []
-    /// What charging cost in each month, for pricing trips, and on average this year.
+    /// What charging cost in each month, for pricing trips.
     var paidPrices = PaidEnergyPrices()
-    var paidPriceThisYear: Double?
 
     struct Input: Sendable {
         var snapshot: VehicleHistoryLedger.DashboardSnapshot
@@ -77,7 +76,7 @@ struct LogDerived: Sendable {
         result.findings = LogFinding.find(
             trips: trips, slowCharges: sessions.filter { source.anomalousSessionIDs.contains($0.id) }.count,
             parkedLossPerDay: drain.percentPerDay, tyres: source.tyrePressureRecords)
-        result.routes = RepeatedRoute.build(from: trips, details: input.details, places: input.places)
+        result.routes = RepeatedRoutes.routes(from: trips, details: input.details, places: input.places)
         result.mapPlaces = LogMapPlace.build(from: trips, places: input.places)
         result.parkedLoss = ParkedLossByTemperature.build(
             days: drain.days,
@@ -91,8 +90,6 @@ struct LogDerived: Sendable {
             PeriodReportCharge.recorded($0, policy: input.rates, currency: input.currency, market: input.market)
         }
         result.paidPrices = PaidEnergyPrices(charges, calendar: calendar)
-        result.paidPriceThisYear = PaidEnergyPrices.average(
-            charges.filter { calendar.component(.year, from: $0.startedAt) == year })
         return result
     }
 }

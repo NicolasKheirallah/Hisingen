@@ -1,0 +1,1 @@
+- **House Energy is now a card you can add to any tab.** It shows live house power from your meter and Tibber's energy use, prices and cost. Settings, Electricity still holds the connections.

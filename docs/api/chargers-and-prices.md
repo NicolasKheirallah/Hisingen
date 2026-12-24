@@ -66,7 +66,12 @@ or a request header.
 
 Outside Sweden, households without Tibber can configure a personal ENTSO-E token under
 Settings → Electricity → Other country. The optional planner source covers NO1–NO5,
-DK1–DK2, FI, DE-LU, FR, NL, BE and AT. [Request a Transparency Platform token.](https://transparencyplatform.zendesk.com/hc/en-us/articles/12845911031188-How-to-get-security-token)
+DK1–DK2, FI, DE-LU, FR, NL, BE, AT, EE, LV, LT, PL, CZ, SK, HU, SI, HR, RO, BG,
+GR, CH, ES and PT. The area codes come from ENTSO-E's
+[Market Areas v2.1](https://eepublicdownloads.entsoe.eu/clean-documents/EDI/Library/Market_Areas_v2.1.pdf)
+(20 October 2020, read 2026-12-23). The currency is read from each answer. Day-ahead coverage for
+the zones added after AT has not been checked against the live service, which needs a token.
+[Request a Transparency Platform token.](https://transparencyplatform.zendesk.com/hc/en-us/articles/12845911031188-How-to-get-security-token)
 
 The app requests A44 day-ahead prices directly, using local delivery-day boundaries
 and the selected bidding zone. It converts the quoted currency per MWh to the same
@@ -75,6 +80,26 @@ prices before taxes and grid fees. To use these prices for automatic charging, e
 the planner and confirm auto-start in Plan Automations. Changing the bidding zone
 requires confirmation again. If prices are unavailable, the planner skips new windows.
 Stored electricity rates stay separate. The Keychain holds the token.
+
+## Octopus Agile
+
+`GET https://api.octopus.energy/v1/products/AGILE-24-10-01/electricity-tariffs/E-1R-AGILE-24-10-01-{A..P}/standard-unit-rates/`
+with `period_from`, `period_to` and `page_size`. No authentication. Each result carries
+`value_inc_vat` in pence per kWh and `valid_from` and `valid_to` as UTC instants, so the London day
+on which the clocks change holds 46 or 50 half hours. The shape and the region letters were read
+from the public endpoint on 2026-12-23. Octopus Energy's developer pages could not be loaded that
+day and its [policy page](https://octopus.energy/policies/) listed no separate API terms, so the
+licence for these rates is unconfirmed. Hisingen asks only for the reader's own region, after the
+reader turns it on, and republishes nothing. A new Agile product code needs an app change.
+
+## evcc
+
+`GET /api/state` on the local address the reader enters. Only the first entry of `loadpoints` is
+read: `title`, `connected`, `charging`, `chargePower` (W), `chargedEnergy` (Wh), `vehicleSoc` and
+`mode`, as described in the [state reference](https://docs.evcc.io/en/reference/state/) (read
+2026-12-23). That page wraps the state in `result`, while the public demo on 0.321.1 did not, so
+both are accepted. evcc states that it gives no compatibility promise. Hisingen sends no commands,
+so evcc stays the only controller. An evcc that requires a sign-in for reads is not supported.
 
 ## Home Assistant's NexBlue integration
 

@@ -36,41 +36,17 @@ struct LogFeaturesTests {
         #expect(LogPeriodTotals.change(0, from: 100) == -100)
     }
 
-    @Test func aBudgetForecastWaitsThreeDaysAndThenFollowsThePace() throws {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .gmt
-        let second = try #require(calendar.date(from: DateComponents(year: 2026, month: 11, day: 2, hour: 12)))
-        let eleventh = try #require(calendar.date(from: DateComponents(year: 2026, month: 11, day: 11)))
-        #expect(BudgetStatus(budget: 300, spent: 40, now: second, calendar: calendar)?.forecast == nil)
-        let status = try #require(BudgetStatus(budget: 300, spent: 200, now: eleventh, calendar: calendar))
-        #expect(abs((status.forecast ?? 0) - 600) < 0.01)
-        #expect(!status.isOver && status.headsOver)
-        #expect(BudgetStatus(budget: nil, spent: 200) == nil)
-    }
-
     @Test func aLeaseIsHeldAgainstAnEvenPace() throws {
-        let terms = LeaseTerms(startDate: start, endDate: start.addingTimeInterval(1_000 * Self.day), allowedKm: 40_000,
-                               startOdometerKm: 10, excessPricePerKm: 1.5)
+        var terms = LeaseTerms(start: start, end: start.addingTimeInterval(1_000 * Self.day), startOdometerKm: 10,
+                               allowanceKm: 40_000, excessRatePerKm: 1.5, currencyCode: "SEK")
         let progress = try #require(LeaseProgress(terms, odometerKm: 12_010, now: start.addingTimeInterval(250 * Self.day)))
         #expect(progress.expectedKm == 10_000 && progress.aheadKm == 2_000)
         #expect(progress.projectedKm == 48_000 && progress.excessCost == 12_000)
         #expect(abs((progress.kmPerDayLeft ?? 0) - 28_000 / 750) < 0.001)
         #expect(LeaseProgress(terms, odometerKm: 5, now: start.addingTimeInterval(Self.day)) == nil, "an odometer below the start is a mistake")
-    }
-
-    @Test func aChargingPlanCountsItsFee() throws {
-        let plan = PublicChargingPlan(network: "Ionity", pricePerKwh: 4, regularPricePerKwh: 7, monthlyFee: 120)
-        let sessions = [session("a", day: 1, kwh: 50, place: "IONITY Varberg"), session("b", day: 2, kwh: 30, place: "Home")]
-        let result = try #require(PublicChargingPlanResult.build([plan], sessions: sessions, days: 30.44).first)
-        #expect(result.energyKwh == 50 && result.sessionCount == 1)
-        #expect(abs((result.saved ?? 0) - 30) < 0.001)
-        #expect(result.breakEvenKwhPerMonth == 40)
-    }
-
-    @Test func petrolIsComparedOnlyWithBothOfItsFigures() {
-        #expect(PetrolComparison(distanceKm: 1_000, electricCost: 400, pricePerLitre: 18, litresPer100Km: 7)?.saved == 860)
-        #expect(PetrolComparison(distanceKm: 1_000, electricCost: 400, pricePerLitre: 18, litresPer100Km: nil) == nil)
-        #expect(PetrolComparison(distanceKm: 1_000, electricCost: nil, pricePerLitre: 18, litresPer100Km: 7) == nil)
+        terms.extensions = [.init(newEnd: start.addingTimeInterval(1_250 * Self.day), extraKm: 10_000)]
+        let extended = LeaseProgress(terms, odometerKm: 12_010, now: start.addingTimeInterval(250 * Self.day))
+        #expect(extended?.allowedKm == 50_000 && extended?.expectedKm == 10_000)
     }
 
     @Test func aThirstyDriveIsHeldAgainstDrivesOfItsLength() {
@@ -86,13 +62,68 @@ struct LogFeaturesTests {
 
     @Test func aRouteNeedsThreeDrivesTheSameWay() throws {
         let home = (57.70, 11.97), office = (57.75, 12.05)
-        let places = [NamedPlace(name: "Home", latitude: home.0, longitude: home.1)]
-        let there = (0..<3).map { trip("t\($0)", day: Double($0), km: 10 + Double($0), from: home, to: office) }
+        let places = [NamedPlace(id: "home", name: "Home", latitude: home.0, longitude: home.1)]
+        let there = (0..<3).map { trip("t\($0)", day: Double($0), from: home, to: office) }
         let back = (0..<2).map { trip("b\($0)", day: Double($0) + 0.4, from: office, to: home) }
-        let routes = RepeatedRoute.build(from: there + back, details: [:], places: places)
+        let routes = RepeatedRoutes.routes(from: there + back, places: places)
         let route = try #require(routes.first)
-        #expect(routes.count == 1 && route.count == 3 && route.averageKm == 11)
-        #expect(route.start == "Home" && route.end == nil)
+        #expect(routes.count == 1 && route.trips.count == 3)
+        let ends = TripEnds(route.latest, details: nil, places: places)
+        #expect(ends.start == "Home" && ends.end == nil)
+    }
+
+    @Test func typedNamesMakeARouteWithoutPositions() {
+        let trips = (0..<3).map { trip("t\($0)", day: Double($0)) }
+        let details = Dictionary(uniqueKeysWithValues: trips.map { ($0.id, TripDetails(startPlace: "Home", endPlace: "Gym")) })
+        #expect(RepeatedRoutes.routes(from: trips, details: details).count == 1)
+        #expect(RepeatedRoutes.routes(from: trips).isEmpty)
+    }
+
+    @Test func aTripThatFitsARuleAndASuggestionBelongsToTheRule() throws {
+        let home = (57.70, 11.97), office = (57.75, 12.05)
+        let places = [NamedPlace(id: "home", name: "Home", latitude: home.0, longitude: home.1),
+                      NamedPlace(id: "office", name: "Office", latitude: office.0, longitude: office.1)]
+        let trips = (0..<4).map { trip("t\($0)", day: Double($0), from: home, to: office) }
+        func suggested(_ purposes: [String: TripPurpose], _ settings: LogSettings) -> [String] {
+            PurposeRule.rules(trips: trips, purposes: purposes, places: places, excludedPlaceIDs: [],
+                              ruleMadeTripIDs: settings.ruleMadeTripIDs(among: purposes),
+                              exemptTripIDs: settings.ruleExemptTripIDs).flatMap(\.matches).map(\.id)
+        }
+        let byHand: [String: TripPurpose] = ["t0": .business, "t1": .business]
+        #expect(Set(suggested(byHand, LogSettings())) == ["t2", "t3"], "two choices of the reader make a suggestion")
+
+        var settings = LogSettings()
+        settings.rules = [TripRule(purpose: .privateTrip, place: "office")]
+        let ruled = settings.rulePurposes(for: trips, classified: byHand, details: [:], places: places)
+        #expect(ruled == ["t2": .privateTrip, "t3": .privateTrip])
+        settings.ruleMadePurposes = ruled
+        let after = byHand.merging(ruled) { own, _ in own }
+        #expect(suggested(after, settings).isEmpty, "the rule already decided")
+
+        // What a rule filled in is not a habit of the reader's.
+        var business = LogSettings()
+        business.ruleMadePurposes = byHand
+        #expect(suggested(byHand, business).isEmpty)
+        // Changed by hand since, it is theirs again.
+        business.ruleMadePurposes = ["t0": .privateTrip, "t1": .privateTrip]
+        #expect(suggested(byHand, business).count == 2)
+
+        // A trip the reader took out of the rules is left alone by both.
+        var exempt = LogSettings()
+        exempt.rules = settings.rules
+        exempt.ruleExemptTripIDs = ["t2", "t3"]
+        #expect(exempt.rulePurposes(for: trips, classified: byHand, details: [:], places: places).isEmpty)
+        #expect(suggested(byHand, exempt).isEmpty)
+    }
+
+    @Test func aRuleFindsItsPlaceByPositionOrByTheNameTyped() {
+        let office = NamedPlace(id: "office", name: "Office", latitude: 57.75, longitude: 12.05)
+        let rule = TripRule(purpose: .business, place: "office")
+        let there = trip("a", day: 1, to: (57.75, 12.05)), unknown = trip("b", day: 2)
+        #expect(rule.matches(there, ends: TripEnds(there, details: nil, places: [office])))
+        #expect(rule.matches(unknown, ends: TripEnds(unknown, details: TripDetails(startPlace: "office"), places: [office])))
+        #expect(!rule.matches(unknown, ends: TripEnds(unknown, details: nil, places: [office])))
+        #expect(!rule.matches(there, ends: TripEnds(there, details: nil, places: [])), "a removed place matches nothing")
     }
 
     @Test func aChargeIsComparedWithEarlierOnesOfItsKind() throws {

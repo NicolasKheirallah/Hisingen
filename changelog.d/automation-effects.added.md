@@ -1,0 +1,1 @@
+- **A rule can notify you, run a Shortcut or send a webhook instead of a command.** The webhook carries only the rule, the kind of start and the time, and each runs at most once in five minutes.

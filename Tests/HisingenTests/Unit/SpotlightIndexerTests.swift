@@ -22,13 +22,13 @@ struct SpotlightIndexerTests {
         let vin = "YV1ABCDEFGH123456"
         let ended = Date(timeIntervalSince1970: 1_800_000_000)
         let trip = LoggedTrip(id: "logged-1", vin: vin, startedAt: ended.addingTimeInterval(-900), endedAt: ended, distanceKm: 12).entry
-        let entry = try #require(TripSpotlight.entries(for: [trip], vin: vin, unit: .kilometers) { _ in "Home → Work" }.first)
-        #expect(!entry.identifier.contains(vin) && !entry.title.contains(vin))
-        #expect(entry.detail.hasSuffix("Home → Work"))
-        #expect(TripSpotlight.target(of: entry.identifier, among: ["OTHER", vin]) == .init(vin: vin, date: ended))
-        #expect(TripSpotlight.target(of: entry.identifier, among: ["OTHER"]) == nil)
-        #expect(SpotlightIndexer.vin(forActivityIdentifier: entry.identifier, among: [vin]) == nil)
-        #expect(TripSpotlight.target(of: SpotlightIndexer.activityIdentifier(for: vin), among: [vin]) == nil)
+        let entry = try #require(SpotlightHistoryIndexer.entries(
+            vin: vin, carName: "Blue", trips: [trip], purposes: [:], sessions: [], includesPrivateTrips: false, unit: .kilometers).first)
+        #expect(!entry.id.contains(vin) && !entry.title.contains(vin))
+        #expect(SpotlightHistoryIndexer.target(of: entry.id, among: ["OTHER", vin]) == .init(vin: vin, date: ended))
+        #expect(SpotlightHistoryIndexer.target(of: entry.id, among: ["OTHER"]) == nil)
+        #expect(SpotlightIndexer.vin(forActivityIdentifier: entry.id, among: [vin]) == nil)
+        #expect(SpotlightHistoryIndexer.target(of: SpotlightIndexer.activityIdentifier(for: vin), among: [vin]) == nil)
     }
 
     @Test

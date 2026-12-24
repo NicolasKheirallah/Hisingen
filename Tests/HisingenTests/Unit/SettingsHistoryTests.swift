@@ -91,6 +91,55 @@ struct SettingsHistoryTests {
         #expect(store.notifyDailySummary)
     }
 
+    @Test func aRuleActionCanBeUndoneWithoutTouchingItsRule() throws {
+        let trigger = ConditionTrigger(event: .chargingStopped, command: .lock)
+        store.conditionTriggers = [trigger]
+        store.ruleEffects = [trigger.id.uuidString: .notify]
+        let history = store.settingsHistory
+        history.synchronize()
+
+        store.ruleEffects = [:]
+        history.record(on: .automation, now: start)
+        let change = try #require(history.changes.first)
+        #expect(change.names == [L10n.text("Action")])
+        #expect(history.undo(change.id, preferences: store))
+        #expect(store.ruleEffects[trigger.id.uuidString] == .notify)
+        #expect(store.conditionTriggers == [trigger])
+    }
+
+    @Test func resettingAutomationDropsRuleActionsAndUndoBringsThemBack() throws {
+        let trigger = ConditionTrigger(event: .chargingStopped, command: .lock)
+        store.conditionTriggers = [trigger]
+        store.ruleEffects = [trigger.id.uuidString: .notify]
+        let history = store.settingsHistory
+        history.synchronize()
+
+        history.replace(on: .automation) { SettingsCatalog.reset(.automations, preferences: store) }
+        #expect(store.conditionTriggers.isEmpty)
+        #expect(store.ruleEffects.isEmpty)
+        let change = try #require(history.changes.first)
+        #expect(history.undo(change.id, preferences: store))
+        #expect(store.conditionTriggers == [trigger])
+        #expect(store.ruleEffects[trigger.id.uuidString] == .notify)
+    }
+
+    @Test func removingARuleAlsoRemovesItsActionAsOneChange() throws {
+        let trigger = ConditionTrigger(event: .chargingStopped, command: .lock)
+        store.conditionTriggers = [trigger]
+        store.ruleEffects = [trigger.id.uuidString: .notify]
+        let history = store.settingsHistory
+        history.synchronize()
+
+        store.conditionTriggers = []
+        store.pruneRuleEffects()
+        history.record(on: .automation, now: start)
+        #expect(history.changes.count == 1)
+        let change = try #require(history.changes.first)
+        #expect(history.undo(change.id, preferences: store))
+        #expect(store.conditionTriggers == [trigger])
+        #expect(store.ruleEffects[trigger.id.uuidString] == .notify)
+    }
+
     @Test func theCatalogHasOneRowPerKeyAndEveryPageIsReal() {
         #expect(Set(SettingsCatalog.items.map(\.key)).count == SettingsCatalog.items.count)
         // The Touch ID check is a safeguard, so no reset, import or undo may touch it.

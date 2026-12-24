@@ -24,6 +24,8 @@ SOURCES = ROOT / "Sources"
 
 # Hosts that appear in the sources but are not outside services Hisingen sends data to.
 ALLOWED_HOSTS = {
+    # Not a server: the shortcuts://run-shortcut URL scheme that opens a Shortcut on this Mac.
+    "run-shortcut",
     "www.w3.org",                  # XML namespace URIs
     "schemas.openxmlformats.org",  # spreadsheet XML namespace URIs, identifiers rather than calls
     "www.topografix.com",          # GPX 1.1 XML namespace URI, an identifier rather than a call

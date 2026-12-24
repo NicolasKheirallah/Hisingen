@@ -21,7 +21,8 @@ struct PhoneAlertRows: View {
     private var preferences: PreferencesStore { binder.preferences }
     private var sender: PhoneAlertSender {
         PhoneAlertSender(keychain: preferences.keychain,
-                         homeAssistantAddress: HomeChargingStore(defaults: preferences.d, keychain: preferences.keychain).address)
+                         homeAssistantAddress: HomeChargingStore(defaults: preferences.d, keychain: preferences.keychain).address,
+                         genericDestinations: preferences.genericPhoneDestinations)
     }
 
     var body: some View {
@@ -48,6 +49,7 @@ struct PhoneAlertRows: View {
                         field(L10n.text("Action"), detail: L10n.text("Uses the Home Assistant connection from Home Charging and the companion app on your phone."),
                               prompt: "notify.mobile_app_my_phone", text: $action)
                     }
+                    privacyRows
                     HStack(spacing: 8) {
                         Button(L10n.text("Save and Test")) { submit() }
                             .buttonStyle(.hisSecondary)
@@ -73,6 +75,38 @@ struct PhoneAlertRows: View {
     }
 
     private static let fieldWidth: CGFloat = 230
+
+    private var destination: PhoneDestination { service == .ntfy ? .ntfy : .homeAssistant }
+
+    /// The choice for the selected service, and the lock-screen message it will produce.
+    @ViewBuilder
+    private var privacyRows: some View {
+        let forced = preferences.privateNotificationDetails
+        let generic = preferences.genericPhoneDestinations.contains(destination)
+        let sample = PhoneAlert(title: L10n.text("Vehicle left open"), body: L10n.text("Driver door"))
+        let shown = generic ? sample.generic : sample
+        SettingsToggleRow(
+            L10n.text("Send only a generic message"),
+            detail: forced ? L10n.text("On because private notification details is on.") : nil,
+            isDependent: true,
+            isOn: Binding(get: { generic }, set: { on in
+                preferences.setGenericPhoneAlerts(on, for: destination)
+                binder.bump()
+            }))
+            .disabled(forced)
+        SettingsRow(L10n.text("Lock screen preview"),
+                    detail: generic ? nil : L10n.text("Example. Real alerts carry the car's name and details."),
+                    isDependent: true) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(shown.title).hisType(.label, weight: .semibold)
+                Text(shown.body).hisType(.label)
+            }
+            .padding(8)
+            .frame(width: Self.fieldWidth, alignment: .leading)
+            .background(HisingenTheme.palette.studioFill)
+            .accessibilityElement(children: .combine)
+        }
+    }
 
     private func field(_ title: String, detail: String? = nil, prompt: String, text: Binding<String>) -> some View {
         SettingsRow(title, detail: detail, isDependent: true) {

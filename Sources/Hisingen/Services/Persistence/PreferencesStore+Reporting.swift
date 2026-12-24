@@ -50,4 +50,27 @@ extension PreferencesStore {
         if let periodKey { all[key] = periodKey } else { all.removeValue(forKey: key) }
         d.set(all, forKey: Self.recurringReportLastPeriodKey)
     }
+
+    /// Where each finished report is also written as a file. Empty when the reader chose none.
+    /// The path is this Mac's, so it stays out of settings exports.
+    var recurringReportFolder: String {
+        get { d.string(forKey: "recurring_report_folder") ?? "" }
+        set { d.set(newValue, forKey: "recurring_report_folder") }
+    }
+
+    /// The window last written to the folder, and the window whose failure was last announced.
+    func recurringReportSavedPeriod(for vin: String) -> String? {
+        (map("recurring_report_saved_period") as [String: String]?)?[vin.normalizedVIN]
+    }
+
+    func setRecurringReportSavedPeriod(_ periodKey: String?, for vin: String) {
+        var all: [String: String] = map("recurring_report_saved_period") ?? [:]
+        all[vin.normalizedVIN] = periodKey
+        d.set(all, forKey: "recurring_report_saved_period")
+    }
+
+    var recurringReportFolderWarning: String {
+        get { d.string(forKey: "recurring_report_folder_warning") ?? "" }
+        set { d.set(newValue, forKey: "recurring_report_folder_warning") }
+    }
 }

@@ -50,38 +50,6 @@
 			<string>%d ture</string>
 		</dict>
 	</dict>
-	<key>%d trips · %@ total</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@count@ · %@ i alt</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>d</string>
-			<key>one</key>
-			<string>%d tur</string>
-			<key>other</key>
-			<string>%d ture</string>
-		</dict>
-	</dict>
-	<key>%d trips from %@ to %@, %@ in total.</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@count@ fra %@ til %@, i alt %@.</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>d</string>
-			<key>one</key>
-			<string>%d tur</string>
-			<key>other</key>
-			<string>%d ture</string>
-		</dict>
-	</dict>
 	<key>Imported %d trips.</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -484,22 +452,6 @@
 			<string>%d anonymiseret anmodning</string>
 			<key>other</key>
 			<string>%d anonymiserede anmodninger</string>
-		</dict>
-	</dict>
-	<key>%d charger sessions could not be tied to a vehicle and are kept unassigned.</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@count@ kunne ikke knyttes til et køretøj og gemmes uden køretøjstilknytning.</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>d</string>
-			<key>one</key>
-			<string>%d opladersession</string>
-			<key>other</key>
-			<string>%d opladersessioner</string>
 		</dict>
 	</dict>
 </dict>

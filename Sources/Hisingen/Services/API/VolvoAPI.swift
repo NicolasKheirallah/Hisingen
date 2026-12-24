@@ -675,7 +675,12 @@ actor VolvoAPI {
             // gate: for `/location/` it means `location:read` was not granted, and the fix is the
             // approved-permissions switch in Settings. Reporting it as a regional restriction told
             // the reader to give up on something they could turn on.
+            // The exception is an answer that names the market itself.
+            if Self.namesMarket(data) { throw VolvoError.regionRestricted(service: path) }
             throw VolvoError.permissionDenied(operation: path)
+        }
+        if response.statusCode == 451 || (response.statusCode == 404 && Self.namesMarket(data)) {
+            throw VolvoError.regionRestricted(service: path)
         }
         if path.hasPrefix("/location/"), response.statusCode == 404 {
             // Volvo documents this 404 as "No location found for vin": the car has no stored
@@ -698,6 +703,13 @@ actor VolvoAPI {
                 """)
             throw VolvoError.decoding(operation: path)
         }
+    }
+
+    /// Whether Volvo's error text gives the market as the reason. A bare status never does.
+    static func namesMarket(_ data: Data) -> Bool {
+        guard let error = (try? JSONDecoder.volvo.decode(VolvoCommandErrorDTO.self, from: data))?.error else { return false }
+        let text = [error.message, error.description].compactMap { $0 }.joined(separator: " ").lowercased()
+        return ["region", "market", "country"].contains { text.contains($0) }
     }
 
     func getList<T: Decodable & Sendable>(_ path: String, scope: VehicleLogScope) async throws -> [T] {
@@ -767,7 +779,8 @@ actor VolvoAPI {
             }
             if error is CancellationError { throw error }
             guard let standDown = Self.optionalStandDown(for: error) else { throw error }
-            backoffs.block(subject, until: Date().addingTimeInterval(standDown.duration), reason: nil)
+            backoffs.block(subject, until: Date().addingTimeInterval(standDown.duration),
+                           reason: Self.failureCause(of: error).rawValue)
             switch standDown {
             case .permanent:
                 logger.info("Optional Volvo endpoint restricted: \(key, privacy: .public)")
@@ -775,6 +788,44 @@ actor VolvoAPI {
                 logger.warning("Optional Volvo endpoint unavailable: \(key, privacy: .public) – \(DiagnosticRedaction.describe(error), privacy: .public)")
             }
             return nil
+        }
+    }
+
+    static func failureCause(of error: Error) -> ServiceFailureCause {
+        switch error as? VolvoError {
+        case .regionRestricted: return .region
+        case .permissionDenied: return .missingPermission
+        case .client(let status) where status == 404 || status == 410: return .notFound
+        case .server, .network, .temporarilyUnavailable: return .temporary
+        default: return .unknown
+        }
+    }
+
+    /// The telemetry services standing down for this car, with the reason each one gave.
+    func serviceFailures(vin: String, locationNotGranted: Bool) -> [ProviderServiceFailure] {
+        let services: [(key: String, label: String, feature: AppFeature)] = [
+            ("energy-state", L10n.text("Energy readings"), .chargingDetails),
+            ("doors", L10n.text("Doors"), .exteriorStatus),
+            ("windows", L10n.text("Windows"), .exteriorStatus),
+            ("tyres", L10n.text("Tyre Pressure"), .tyreAndWarnings),
+            ("warnings", L10n.text("Warnings"), .tyreAndWarnings),
+            ("odometer", L10n.text("Odometer"), .vehicleHealth),
+            ("diagnostics", L10n.text("Vehicle Health"), .vehicleHealth),
+            ("engine-diagnostics", L10n.text("Engine"), .vehicleHealth),
+            ("brakes", L10n.text("Brakes"), .vehicleHealth),
+            ("fuel", L10n.text("Fuel"), .vehicleHealth),
+            ("statistics", L10n.text("Trip meters"), .tripMeters),
+            ("location", L10n.text("Location"), .vehicleLocation),
+            ("command-accessibility", L10n.text("Availability"), .vehicleAvailability)
+        ]
+        return services.compactMap { service in
+            if service.key == "location", locationNotGranted {
+                return ProviderServiceFailure(feature: service.feature, service: service.key, label: service.label, cause: .missingPermission)
+            }
+            let subject = Self.endpointBackoffSubject(service.key, vin: vin)
+            guard backoffs.blockedUntil(subject) != nil else { return nil }
+            let cause = ServiceFailureCause(rawValue: backoffs.reason(for: subject, fallback: "")) ?? .unknown
+            return ProviderServiceFailure(feature: service.feature, service: service.key, label: service.label, cause: cause)
         }
     }
 

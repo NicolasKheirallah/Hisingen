@@ -1,0 +1,1 @@
+- **Check that the charger still holds your hours.** For Easee night schedules and NexBlue timers saved from Hisingen, the charger's timer is read back and compared after timezone or clock changes. Differences are only repaired after you confirm, and a timer that cannot be read is marked unverified.

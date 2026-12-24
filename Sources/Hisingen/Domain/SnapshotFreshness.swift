@@ -63,6 +63,10 @@ struct SnapshotFreshness: Codable, Equatable, Sendable {
     var servedByFallback: Bool? = nil
     var readingObservations: [VehicleReading: VehicleReadingObservation]? = nil
     var commandObservations: [CommandDisplayField: VehicleReadingObservation]? = nil
+    /// When each service last answered. Optional so earlier snapshots decode.
+    var serviceLog: ServiceRefreshLog? = nil
+    /// What the car said it can do, and what changed. Optional so earlier snapshots decode.
+    var capabilityLog: CapabilityChangeLog? = nil
 
     init(
         isCached: Bool = false,

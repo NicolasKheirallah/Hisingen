@@ -69,7 +69,7 @@ struct ComposableCard: View {
         let dismissedSoftwareEventIdentifier = presentation.dismissedSoftwareEventIdentifier
         // A card whose data the reader switched off must not draw, and must not start work:
         // the planner's `.task` fetches spot prices. One declared rule, consulted in one place.
-        let composition = preferences.tabComposition
+        let composition = preferences.displayedTabComposition
         let planItems = Set(composition.visibleItems(for: .controls))
         let carItems = Set(composition.visibleItems(for: .info))
         let availability = TabItemAvailability.of(
@@ -124,6 +124,9 @@ struct ComposableCard: View {
                     onOpenCar: (viewType == .summary && carItems.contains(.infoDoors) ? onOpenCar : nil)
                         .map { navigate in { navigate(.infoDoors) } }
                 )
+
+            case .vehicleHouseEnergy:
+                HouseEnergyCard(preferences: preferences)
 
             case .vehicleTyres:
                 VehicleTyresCard(state: state)
@@ -247,7 +250,7 @@ struct TabCardStack: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var composition: TabComposition { preferences.tabComposition }
+    private var composition: TabComposition { preferences.displayedTabComposition }
 
     private var placed: [TabItemID] {
         _ = reorderPulse
@@ -279,15 +282,17 @@ struct TabCardStack: View {
                     if inside { hoveredCard = item } else if hoveredCard == item { hoveredCard = nil }
                 }
                 .overlay(alignment: .topTrailing) {
-                    CardDragHandle(
-                        item: item,
-                        isActive: reorder?.item == item,
-                        isCardHovered: hoveredCard == item && reorder == nil,
-                        dragStarted: { startReorder(item, at: $0) },
-                        dragChanged: { moveReorder(to: $0) },
-                        dragEnded: { endReorder() }
-                    )
-                    .padding(4)
+                    if !preferences.simpleMode {
+                        CardDragHandle(
+                            item: item,
+                            isActive: reorder?.item == item,
+                            isCardHovered: hoveredCard == item && reorder == nil,
+                            dragStarted: { startReorder(item, at: $0) },
+                            dragChanged: { moveReorder(to: $0) },
+                            dragEnded: { endReorder() }
+                        )
+                        .padding(4)
+                    }
                 }
                 .background {
                     // A lifted card passes over its neighbours, and cards have no surface of
@@ -349,7 +354,7 @@ struct TabCardStack: View {
     /// performs. The drag handle stays pointer-only; this is its keyboard/VoiceOver twin.
     private func moveItem(_ item: TabItemID, slots: Int) {
         let order = placed
-        guard let index = order.firstIndex(of: item) else { return }
+        guard !preferences.simpleMode, let index = order.firstIndex(of: item) else { return }
         let neighbor = index + slots
         guard order.indices.contains(neighbor) else { return }
         var updated = composition

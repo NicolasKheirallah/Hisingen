@@ -652,7 +652,7 @@ final class AccountStore {
     // MARK: - Persistence
 
     private func activeKey(for brand: VehicleBrand) -> String {
-        "active_account_v1_\(brand.rawValue)"
+        PreferencesStore.activeAccountKey(for: brand)
     }
 
     private func save() {

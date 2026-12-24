@@ -13,13 +13,18 @@ struct AutomationSettingsCards: View {
     let binder: PreferenceBinder
     let fleet: FleetSnapshot
     var state: VehicleState? = nil
+    var database: VehicleDatabase = .shared
 
     var body: some View {
+        let places = database.history.namedPlaces()
         VStack(spacing: HisingenTheme.sectionSpacing) {
+            AutomationPauseCard(binder: binder, fleet: fleet)
+            RuleTemplatesCard(binder: binder, fleet: fleet)
             ScheduledActionsCard(binder: binder, fleet: fleet)
-            LocationTriggersCard(binder: binder, locations: savedLocations)
-            ConditionTriggersCard(binder: binder, fleet: fleet)
-            FleetBroadcastCard(binder: binder, fleet: fleet)
+            LocationTriggersCard(binder: binder, locations: savedLocations, places: places)
+            ConditionTriggersCard(binder: binder, fleet: fleet, locations: savedLocations, places: places)
+            AutomationCheckCard(binder: binder, fleet: fleet, database: database)
+            FleetActionCard(binder: binder, fleet: fleet, database: database)
             RecurringReportCard(binder: binder)
         }
     }
@@ -117,17 +122,15 @@ private struct ScheduledActionsCard: View {
 
     private func row(_ schedule: ScheduledCommand) -> some View {
         AutomationRuleRow(
-            title: automationActionTitle(command: schedule.command, routineID: schedule.routineID, routines: preferences.commandRoutines),
+            title: automationRuleTitle(schedule.id, command: schedule.command, routineID: schedule.routineID, preferences: preferences),
             detail: L10n.format("%@, %@", WeekdayPicker.summary(schedule.weekdays),
                                 Format.clockTime(hour: schedule.hour, minute: schedule.minute)),
             isEnabled: Binding(get: { schedule.isEnabled }, set: { enabled in mutate(schedule.id) { $0.isEnabled = enabled } }),
             onDelete: { write(schedules.filter { $0.id != schedule.id }) }
         ) {
-            SettingsRow(L10n.text("Action"), isDependent: true) {
-                automationActionMenu(command: schedule.command, routineID: schedule.routineID,
-                                     routines: preferences.commandRoutines) { command, routineID in
-                    mutate(schedule.id) { $0.command = command; $0.routineID = routineID }
-                }
+            RuleActionPicker(ruleID: schedule.id, command: schedule.command, routineID: schedule.routineID,
+                             binder: binder, kind: schedule.timeText()) { command, routineID in
+                mutate(schedule.id) { $0.command = command; $0.routineID = routineID }
             }
             SettingsRow(L10n.text("Time"), isDependent: true) {
                 ClockTimePicker(label: L10n.text("Time"), minuteOfDay: Binding(
@@ -159,6 +162,7 @@ private struct ScheduledActionsCard: View {
 
     private func write(_ updated: [ScheduledCommand]) {
         preferences.scheduledCommands = updated
+        preferences.pruneRuleEffects()
         binder.bump()
         binder.notify(.automation)
     }
@@ -170,6 +174,7 @@ private struct ScheduledActionsCard: View {
 private struct LocationTriggersCard: View {
     let binder: PreferenceBinder
     let locations: [ChargeLocationSnapshot]
+    let places: [NamedPlace]
 
     private var preferences: PreferencesStore { binder.preferences }
     private var triggers: [LocationTrigger] { preferences.locationTriggers }
@@ -190,16 +195,14 @@ private struct LocationTriggersCard: View {
 
     private func row(index: Int, trigger: LocationTrigger) -> some View {
         AutomationRuleRow(
-            title: automationActionTitle(command: trigger.command, routineID: trigger.routineID, routines: preferences.commandRoutines),
+            title: automationRuleTitle(trigger.id, command: trigger.command, routineID: trigger.routineID, preferences: preferences),
             detail: L10n.format("%@ · %@", eventTitle(trigger.event), locationTitle(trigger.locationID)),
             isEnabled: Binding(get: { trigger.isEnabled }, set: { enabled in mutate(index) { $0.isEnabled = enabled } }),
             onDelete: { write(triggers.filter { $0.id != trigger.id }) }
         ) {
-            SettingsRow(L10n.text("Action"), isDependent: true) {
-                automationActionMenu(command: trigger.command, routineID: trigger.routineID,
-                                     routines: preferences.commandRoutines) { command, routineID in
-                    mutate(index) { $0.command = command; $0.routineID = routineID }
-                }
+            RuleActionPicker(ruleID: trigger.id, command: trigger.command, routineID: trigger.routineID,
+                             binder: binder, kind: eventTitle(trigger.event)) { command, routineID in
+                mutate(index) { $0.command = command; $0.routineID = routineID }
             }
             SettingsPickerRow(L10n.text("Arrive or leave"), isDependent: true,
                               selection: Binding(get: { trigger.event }, set: { event in mutate(index) { $0.event = event } }),
@@ -216,7 +219,10 @@ private struct LocationTriggersCard: View {
 
     private func locationTitle(_ id: String?) -> String {
         guard let id else { return L10n.text("Any saved charge location") }
-        guard let alias = locations.first(where: { $0.id == id })?.alias else { return L10n.text("Unavailable") }
+        if let place = places.first(where: { $0.locationID == id }) { return place.name }
+        guard let alias = locations.first(where: { $0.id == id })?.alias else {
+            return id.hasPrefix(NamedPlace.locationIDPrefix) ? L10n.text("Removed place") : L10n.text("Unavailable")
+        }
         return alias.isEmpty ? L10n.text("Saved charge location") : alias
     }
 
@@ -226,6 +232,13 @@ private struct LocationTriggersCard: View {
             Button(L10n.text("Any saved charge location")) { select(nil) }
             ForEach(locations) { location in
                 Button(locationTitle(location.id)) { select(location.id) }
+            }
+            if !places.isEmpty {
+                Section(L10n.text("Named Places")) {
+                    ForEach(places) { place in
+                        Button(place.name) { select(place.locationID) }
+                    }
+                }
             }
         }
     }
@@ -239,42 +252,9 @@ private struct LocationTriggersCard: View {
 
     private func write(_ updated: [LocationTrigger]) {
         preferences.locationTriggers = updated
+        preferences.pruneRuleEffects()
         binder.bump()
         binder.notify(.automation)
-    }
-}
-
-// MARK: - Fleet broadcast
-
-@MainActor
-private struct FleetBroadcastCard: View {
-    let binder: PreferenceBinder
-    let fleet: FleetSnapshot
-
-    @State private var command: RemoteCommand = .lock
-    @State private var confirms = false
-
-    private var vehicles: [String] { fleet.vehicles(orderedBy: binder.preferences.garageVehicleOrder) }
-
-    var body: some View {
-        SettingsCard(L10n.text("Send to Every Vehicle"), note: L10n.text("Sends one action to all your cars at once.")) {
-            SettingsRow(L10n.text("Action")) {
-                HStack(spacing: 8) {
-                    automationActionMenu(command: command) { chosen, _ in command = chosen }
-                    Button(L10n.text("Send…")) { confirms = true }
-                        .buttonStyle(.hisSecondary)
-                        .controlSize(.small)
-                        .disabled(vehicles.isEmpty)
-                }
-            }
-        }
-        .confirmationDialog(L10n.format("Send “%@” to %d vehicles?", command.title, vehicles.count),
-                            isPresented: $confirms, titleVisibility: .visible) {
-            Button(L10n.text("Send now")) { binder.notify(.broadcastCommand(command)) }
-            Button(L10n.text("Cancel"), role: .cancel) {}
-        } message: {
-            Text(vehicles.map { automationVehicleTitle($0, fleet: fleet, preferences: binder.preferences) }.joined(separator: "\n"))
-        }
     }
 }
 
@@ -295,6 +275,7 @@ private struct RecurringReportCard: View {
             if binder.preferences.recurringReportEnabled {
                 SettingsPickerRow(L10n.text("Report period"), isDependent: true, selection: binder(\.recurringReportCadence, .reporting),
                                   options: ReportCadence.allCases) { $0.title }
+                RecurringReportFolderRow(binder: binder)
             }
         }
     }
@@ -385,13 +366,26 @@ struct AutomationRuleRow<Content: View>: View {
 /// that would be refused silently at its firing moment.
 @MainActor
 func automationActionMenu(command: RemoteCommand, routineID: UUID? = nil, routines: [CommandRoutine] = [],
+                          chargeValues: Bool = false, allowChargeValues: (() -> Void)? = nil,
                           select: @escaping (RemoteCommand, UUID?) -> Void) -> some View {
     let title = automationActionTitle(command: command, routineID: routineID, routines: routines)
     return SettingsMenu(title, name: L10n.text("Action"), value: title) {
         ForEach(Array(AutomationCommandPolicy.choices().enumerated()), id: \.offset) { _, choice in
             Button(choice.title) { select(choice, nil) }
         }
-        let runnable = routines.filter(\.runsUnattended)
+        if chargeValues {
+            Section(L10n.text("Charging values")) {
+                ForEach(AutomationCommandPolicy.chargeTargets, id: \.self) { target in
+                    Button(RemoteCommand.setChargeTarget(target).title) { select(.setChargeTarget(target), nil) }
+                }
+                ForEach(AutomationCommandPolicy.chargeCurrents, id: \.self) { amps in
+                    Button(RemoteCommand.setAmpLimit(amps).title) { select(.setAmpLimit(amps), nil) }
+                }
+            }
+        } else if let allowChargeValues {
+            Button(L10n.text("Allow Rules to Change Charging Values")) { allowChargeValues() }
+        }
+        let runnable = routines.filter { $0.runsUnattended && (chargeValues || !$0.changesChargeValues) }
         if !runnable.isEmpty {
             Section(L10n.text("Routines")) {
                 ForEach(runnable) { routine in

@@ -13,14 +13,25 @@ extension SettingsDestination {
     /// Rows that hold no stored setting.
     private var extraLabels: [String] {
         switch self {
-        case .overview: [L10n.text("Recent Changes"), L10n.text("Connected Services")]
+        case .overview: [L10n.text("Recent Changes"), L10n.text("Connected Services"), L10n.text("Check Connections")]
         case .account: [L10n.text("Add Account"), L10n.text("Sign-in details"), L10n.text("Demo mode")]
-        case .privacy: [L10n.text("System permissions")]
+        case .vehicleCapabilities: [L10n.text("Copy owner report")]
+        case .privacy:
+            [L10n.text("System permissions"), L10n.text("Allow AI tools to read history"),
+             L10n.text("Find trips and charges in Spotlight"), L10n.text("Include private trips")]
         case .tabLayout: [L10n.text("Saved layouts")]
-        case .homeCharging: [L10n.text("Find on this network"), L10n.text("Home Assistant address")]
+        case .homeCharging: [L10n.text("Find on this network"), L10n.text("Home Assistant address"), L10n.text("evcc address")]
+        case .electricitySupplier: [L10n.text("Grid Prices From Tibber")]
+        case .electricity: [L10n.text("Taxes and fees"), L10n.text("Dated electricity contracts")]
+        case .plannerSettings: [L10n.text("Planner Controls")]
+        case .automation:
+            [L10n.text("Pause Automations"), L10n.text("Ready-Made Rules"), L10n.text("Check Your Rules"),
+             L10n.text("Send to Several Vehicles")]
+        case .notifications: [L10n.text("Send only a generic message")]
         case .backup:
             [L10n.text("Save settings to a file"), L10n.text("Use settings from a file"),
-             L10n.text("Share settings between Macs"), L10n.text("Reset Preferences")]
+             L10n.text("Share settings between Macs"), L10n.text("Reset Preferences"), L10n.text("Automatic Backup"),
+             L10n.text("Check a Backup…"), L10n.text("Combine from Another Mac…")]
         default: []
         }
     }

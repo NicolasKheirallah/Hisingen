@@ -50,38 +50,6 @@
 			<string>%d matkaa</string>
 		</dict>
 	</dict>
-	<key>%d trips · %@ total</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@count@ · yhteensä %@</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>d</string>
-			<key>one</key>
-			<string>%d matka</string>
-			<key>other</key>
-			<string>%d matkaa</string>
-		</dict>
-	</dict>
-	<key>%d trips from %@ to %@, %@ in total.</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@count@, %@–%@, yhteensä %@.</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>d</string>
-			<key>one</key>
-			<string>%d matka</string>
-			<key>other</key>
-			<string>%d matkaa</string>
-		</dict>
-	</dict>
 	<key>Imported %d trips.</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -476,22 +444,6 @@
 			<string>%d poistettu pyyntö</string>
 			<key>other</key>
 			<string>%d poistettua pyyntöä</string>
-		</dict>
-	</dict>
-	<key>%d charger sessions could not be tied to a vehicle and are kept unassigned.</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@count@.</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>d</string>
-			<key>one</key>
-			<string>%d laturi-istunto ei ole yhdistettävissä ajoneuvoon, ja se säilytetään yhdistämättömänä</string>
-			<key>other</key>
-			<string>%d laturi-istuntoa ei voitu yhdistää ajoneuvoon, ja ne säilytetään yhdistämättöminä</string>
 		</dict>
 	</dict>
 </dict>

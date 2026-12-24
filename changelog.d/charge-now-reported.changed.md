@@ -1,0 +1,1 @@
+- **Charge Now status.** Where the service cannot read the override back, the charging card now says what the car has reported about charging since you pressed, or that it is unknown.

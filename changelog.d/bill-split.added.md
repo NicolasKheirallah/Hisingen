@@ -1,0 +1,1 @@
+- **Split a reconciled bill by car and guest.** Each car and the guests get the energy and cost their sessions account for, taxes and fees can follow the energy, the rest stays listed as unassigned, and the rounded shares add up to the bill.

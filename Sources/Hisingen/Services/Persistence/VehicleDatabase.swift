@@ -117,7 +117,7 @@ final class VehicleDatabase: @unchecked Sendable {
 
     /// The highest `PRAGMA user_version` this build knows how to migrate to. Bump it in
     /// lockstep with a new block in `runMigrations(from:)`.
-    static let latestSchemaVersion = 13
+    static let latestSchemaVersion = 14
 
     /// A store on disk whose `PRAGMA user_version` is past this build's ceiling. It was written
     /// by a newer Hisingen, so its tables and columns are not what this build's SQL assumes.
@@ -145,6 +145,10 @@ final class VehicleDatabase: @unchecked Sendable {
     /// `charging_sessions` and `charging_samples` tables; this repository keeps only their
     /// schema, migrations, and cross-table operations (wipe, prune, backup, counts).
     let charging: ChargingSessionLedger
+    /// The planner's own plans and what became of them.
+    let chargingPlans: ChargingPlanLedger
+    /// Dated electricity terms, imported receipts and imported bill lines.
+    let costs: CostAccountingLedger
 
     /// The Vehicle History ledger owns all domain reads, writes, and CSV exports over the
     /// remaining history tables (battery health, air quality, telemetry, trips, audits,
@@ -196,6 +200,8 @@ final class VehicleDatabase: @unchecked Sendable {
         self.schemaIncompatibility = incompatibility
         let chargingLedger = ChargingSessionLedger(sql: handle)
         self.charging = chargingLedger
+        self.chargingPlans = ChargingPlanLedger(sql: handle)
+        self.costs = CostAccountingLedger(sql: handle)
         self.history = VehicleHistoryLedger(sql: handle, charging: chargingLedger)
         self.electricityPrices = ElectricityPriceStore(sql: handle)
         self.snapshots = VehicleSnapshotLedger(sql: handle)
@@ -429,7 +435,10 @@ final class VehicleDatabase: @unchecked Sendable {
         pending_stop_count INTEGER NOT NULL DEFAULT 0,
         estimated_cost REAL,
         cost_manually_edited INTEGER NOT NULL DEFAULT 0,
-        currency_code TEXT
+        currency_code TEXT,
+        contract_cost REAL,
+        contract_currency TEXT,
+        immediate_spot_cost REAL
     );
     CREATE INDEX IF NOT EXISTS idx_charging_sessions_vin ON charging_sessions(vin, started_at DESC);
 
@@ -512,6 +521,42 @@ final class VehicleDatabase: @unchecked Sendable {
         PRIMARY KEY (trip_id, vin)
     );
 
+    -- The reader's splits and joins of inferred trips, the mileage findings they accepted, and
+    -- which imported file each trip came from. Additive tables, like the two above.
+    CREATE TABLE IF NOT EXISTS named_places (
+        id TEXT PRIMARY KEY NOT NULL,
+        name TEXT NOT NULL,
+        latitude REAL NOT NULL,
+        longitude REAL NOT NULL,
+        radius_m REAL NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS trip_corrections (
+        id TEXT NOT NULL,
+        vin TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        from_at REAL NOT NULL,
+        to_at REAL NOT NULL,
+        created_at REAL NOT NULL,
+        PRIMARY KEY (id, vin)
+    );
+
+    CREATE TABLE IF NOT EXISTS trip_log_exceptions (
+        issue_id TEXT NOT NULL,
+        vin TEXT NOT NULL,
+        created_at REAL NOT NULL,
+        PRIMARY KEY (issue_id, vin)
+    );
+
+    CREATE TABLE IF NOT EXISTS trip_import_batches (
+        trip_id TEXT NOT NULL,
+        vin TEXT NOT NULL,
+        batch_id TEXT NOT NULL,
+        file_name TEXT NOT NULL,
+        imported_at REAL NOT NULL,
+        PRIMARY KEY (trip_id, vin)
+    );
+
     CREATE TABLE IF NOT EXISTS remote_commands_log (
         id TEXT PRIMARY KEY NOT NULL,
         vin TEXT NOT NULL,
@@ -591,6 +636,32 @@ final class VehicleDatabase: @unchecked Sendable {
         currency_code TEXT
     );
 
+    CREATE TABLE IF NOT EXISTS vehicle_due_dates (
+        vin TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        due_date REAL NOT NULL,
+        PRIMARY KEY (vin, kind)
+    );
+
+    CREATE TABLE IF NOT EXISTS ownership_records (
+        vin TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        id TEXT NOT NULL,
+        payload BLOB NOT NULL,
+        updated_at REAL NOT NULL,
+        PRIMARY KEY (vin, kind, id)
+    );
+
+    CREATE TABLE IF NOT EXISTS trip_extras (
+        vin TEXT NOT NULL,
+        trip_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        trip_date REAL NOT NULL,
+        amount REAL NOT NULL,
+        currency_code TEXT NOT NULL,
+        PRIMARY KEY (vin, trip_id, kind)
+    );
+
     CREATE TABLE IF NOT EXISTS monthly_vehicle_rollups (
         vin TEXT NOT NULL,
         month TEXT NOT NULL,
@@ -602,6 +673,63 @@ final class VehicleDatabase: @unchecked Sendable {
         archived_before REAL NOT NULL,
         odometer_km REAL NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS charging_plan_records (
+        id TEXT PRIMARY KEY NOT NULL,
+        vin TEXT NOT NULL,
+        created_at REAL NOT NULL,
+        state TEXT NOT NULL,
+        payload BLOB NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_charging_plan_records_vin ON charging_plan_records(vin, created_at DESC);
+
+    -- Money the reader adds to the recorded sessions: dated electricity terms, imported public
+    -- receipts and imported bill lines. None of it rewrites a recorded figure.
+    CREATE TABLE IF NOT EXISTS electricity_contracts (
+        id TEXT PRIMARY KEY NOT NULL,
+        effective_from REAL NOT NULL,
+        payload BLOB NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS cost_import_batches (
+        id TEXT PRIMARY KEY NOT NULL,
+        kind TEXT NOT NULL,
+        file_name TEXT NOT NULL,
+        imported_at REAL NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS charging_receipts (
+        id TEXT PRIMARY KEY NOT NULL,
+        batch_id TEXT NOT NULL,
+        vin TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        created_session INTEGER NOT NULL DEFAULT 0,
+        fingerprint TEXT NOT NULL,
+        amount REAL NOT NULL,
+        currency TEXT NOT NULL,
+        energy_kwh REAL
+    );
+    CREATE INDEX IF NOT EXISTS idx_charging_receipts_session ON charging_receipts(session_id);
+    CREATE TABLE IF NOT EXISTS session_attachments (
+        id TEXT PRIMARY KEY NOT NULL,
+        vin TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        file_name TEXT NOT NULL,
+        added_at REAL NOT NULL,
+        data BLOB NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_session_attachments_session ON session_attachments(session_id);
+    CREATE TABLE IF NOT EXISTS bill_lines (
+        id TEXT PRIMARY KEY NOT NULL,
+        batch_id TEXT NOT NULL,
+        fingerprint TEXT NOT NULL,
+        started_at REAL NOT NULL,
+        ended_at REAL,
+        energy_kwh REAL,
+        amount REAL NOT NULL,
+        currency TEXT NOT NULL,
+        category TEXT NOT NULL,
+        description TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_bill_lines_batch ON bill_lines(batch_id);
 
     CREATE TABLE IF NOT EXISTS air_quality_history (
         id INTEGER PRIMARY KEY AUTOINCREMENT,

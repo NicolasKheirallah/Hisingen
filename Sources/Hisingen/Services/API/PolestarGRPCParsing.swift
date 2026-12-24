@@ -313,7 +313,7 @@ extension PolestarGRPC {
     /// `36: Locks{1: lockType, 2: unlockType, 5: supportsWindowControl, 6: supportsSunroofControl,
     ///  7: supportsTrunkControl, 10: supportsTrunkUnlock}`, `35: Charging{1: supportsChargingFunctions,
     ///  9: amperageLimitSettings, 8: targetChargeLevelSettings, 10: chargeTimerType,
-    ///  13/16/17/18: per-location limits, 15: supportsChargeNow, 20: plugAndChargePcid,
+    ///  13/16/17/18: per-location limits, 15: supportsChargeNow, 20: plugAndChargePcid (presence only),
     ///  29: supportsPlugAndCharge}`, `34: AirPurification{1: supportsRemoteStart}`,
     /// `37: ParkingClimatization{1: type, 3: maxRuntime}`, `16: honkFlashType (enum)`.
     static func myCarsRequest(vin: String) -> Data {
@@ -413,7 +413,7 @@ extension PolestarGRPC {
                 || chargingData?.first(where: { $0.number == 8 && $0.wire == 0 })?.varint == 1
             let supportsChargeNowTimerOverride = chargingData?.first(where: { $0.number == 15 })?.varint == 1
             let supportsPlugAndCharge = chargingData?.first(where: { $0.number == 29 })?.varint == 1
-            let plugAndChargePcid = string(chargingData ?? [], 20).nilIfEmpty
+            let hasPlugAndChargeCertificate = !string(chargingData ?? [], 20).isEmpty
 
             // Polestar 5.11.1 generated settings schemas: field 1 is the support flag.
             // Field numbers are repo-internal; docs/research/POLESTAR_FIELDS.md records what the
@@ -458,7 +458,7 @@ extension PolestarGRPC {
                 supportsWindowsControl: supportsWindowsControl,
                 supportsAirPurificationRemoteStart: supportsAirPurificationRemoteStart,
                 supportsPlugAndCharge: supportsPlugAndCharge,
-                plugAndChargeIdentifier: plugAndChargePcid,
+                hasPlugAndChargeCertificate: hasPlugAndChargeCertificate,
                 supportsSunroofControl: supportsSunroofControl,
                 climatizationType: intValue(climate, 1).flatMap(VehicleClimatizationType.init(rawValue:)),
                 climatizationHeatingType: intValue(climate, 2).flatMap(VehicleClimatizationHeatingType.init(rawValue:)),

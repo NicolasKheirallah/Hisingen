@@ -1,0 +1,1 @@
+- **Accounts is now Connections.** Vehicle accounts, chargers, Tibber and the house meter are signed in on one page, with a status list that puts broken connections first.

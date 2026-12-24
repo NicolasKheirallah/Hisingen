@@ -27,6 +27,8 @@ struct MonthlyDemandPeaks: Sendable {
     }
 
     let topThree: [Hour]
+    /// The current month's completed hours, unweighted, for tariffs that weigh them their own way.
+    let monthHours: [Hour]
     let hourlyBaselineKw: [Int: Double]
     let calendar: Calendar
 
@@ -39,6 +41,7 @@ struct MonthlyDemandPeaks: Sendable {
         let monthHours = valid.filter { reading in
             month?.contains(reading.start) == true
         }
+        self.monthHours = monthHours.sorted { $0.start < $1.start }
         let weighted: [Hour] = monthHours.map { reading in
             let hour = calendar.component(.hour, from: reading.start)
             return Hour(start: reading.start, kw: reading.kw * rule.weight(hour: hour))

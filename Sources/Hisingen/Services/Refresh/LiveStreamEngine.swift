@@ -135,6 +135,7 @@ final class LiveStreamEngine {
                             metrics.activeTransportStreams = activeTransportStreams
                             metrics.connectedAt = connectedAt
                             metrics.circuitOpenUntil = nil
+                            metrics.drop = nil
                             context.onConnected()
                             continue
                         }
@@ -178,6 +179,7 @@ final class LiveStreamEngine {
                         authorizationCircuits: authorizationCircuits,
                         now: failedAt, jitterUnit: jitter()
                     )
+                    metrics.drop = Self.drop(for: mapped, action: action)
                     let delay: TimeInterval
                     switch action {
                     case .retry(let retryDelay):
@@ -223,6 +225,16 @@ final class LiveStreamEngine {
                     }
                 }
             }
+        }
+    }
+
+    private static func drop(for error: VehicleServiceError, action: LiveStreamFailureAction) -> LiveConnectionDrop {
+        if error.requiresAuthentication { return .signIn }
+        if case .rateLimited = error { return .rateLimited }
+        guard case .openCircuit = action else { return .brief }
+        switch error {
+        case .unsupported, .permissionDenied, .incompatibleAPI: return .unsupported
+        default: return .repeatedFailures
         }
     }
 

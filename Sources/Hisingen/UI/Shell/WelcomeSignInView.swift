@@ -24,6 +24,15 @@ struct WelcomeSignInView: View {
                                         onTestConnection: onTestConnection,
                                         model: accountConnection, signInError: error)
                     .padding(.horizontal, HisingenTheme.cardPadding)
+                VStack(alignment: .leading, spacing: 4) {
+                    Button(L10n.text("Try with sample data")) { onSettingsChanged(.demoMode(true)) }
+                        .buttonStyle(.hisSecondary)
+                    Text(L10n.text("No sign-in needed. Hisingen restarts and shows an invented car."))
+                        .hisType(.caption)
+                        .foregroundStyle(HisingenTheme.inkMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, HisingenTheme.cardPadding)
             }
             .padding(HisingenTheme.sectionSpacing)
             .overlaysScrollBar()

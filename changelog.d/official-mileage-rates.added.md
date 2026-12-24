@@ -1,0 +1,1 @@
+- **Official mileage rates.** The mileage log can fill its rate from a dated tax-free rate for Sweden, Norway, Denmark, Finland or the United Kingdom, matched to the month you export. Your own rate stays until you choose one.

@@ -1,0 +1,1 @@
+- **Göteborg Energi grid tariffs.** Presets for houses and apartments carry the 2026 and 2027 price lists, with the house tariff's three-peak power fee.

@@ -1,0 +1,1 @@
+- **A slow tyre leak now comes with a time estimate.** When the rate is steady, Hisingen says about how many days until that tyre is 20% below the others; an erratic trend gets no estimate.

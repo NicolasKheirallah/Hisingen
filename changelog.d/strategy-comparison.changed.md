@@ -1,0 +1,1 @@
+- **Compare charging times lists missing prices and the capped plan.** Immediate and cheapest windows are shown with cost and finish time, beside the cheapest window your household cap allows.

@@ -9,6 +9,8 @@ struct HomePricePoint: Equatable, Sendable {
     var pricePerKwh: Double
     /// Tibber's own reading of this slot against its recent average, when the source gave one.
     var level: TibberPriceLevel? = nil
+    /// Grid fee and energy tax for this slot from Tibber's own figures. It replaces the grid tariff.
+    var gridPerKwh: Double? = nil
 }
 
 /// How Tibber rates a price slot against the prices around it.
@@ -111,6 +113,9 @@ enum HomeSessionPricer {
         } else {
             assumptions.append("No variable network fee is set, so none is added")
         }
+        if tibber.contains(where: { $0.gridPerKwh != nil && $0.end > session.startedAt && $0.start < session.endedAt }) {
+            assumptions.append("Grid fee and energy tax are Tibber's own figures where it has them; the grid tariff covers the rest")
+        }
 
         let slots = normalizedDisjointSlots(tibber)
 
@@ -135,11 +140,18 @@ enum HomeSessionPricer {
 
         // Only a session total (or intervals too coarse to price by the clock): an estimate, with
         // the method recorded.
-        if let average = coveredAverage(slots, from: session.startedAt, to: session.endedAt) {
+        // Slots that carry Tibber's own grid figure are averaged with it, the others with the tariff.
+        let hasGrid = slots.contains { $0.gridPerKwh != nil }
+        let priced = hasGrid ? slots.map { slot in
+            var priced = slot
+            priced.pricePerKwh += slot.gridPerKwh ?? gridTariff.averageFeePerKwh(from: slot.start, to: slot.end)
+            return priced
+        } : slots
+        if let average = coveredAverage(priced, from: session.startedAt, to: session.endedAt) {
             assumptions.append("Session total priced at the time-weighted average price over the session")
             return HomeSessionCost(
                 method: isDayAhead ? .dayAheadSpotEstimate : .totalTibberAverage,
-                amount: session.energyKwh * (average + gridTariff.averageFeePerKwh(from: session.startedAt, to: session.endedAt)),
+                amount: session.energyKwh * (average + (hasGrid ? 0 : gridTariff.averageFeePerKwh(from: session.startedAt, to: session.endedAt))),
                 partialAmount: nil,
                 pricedKwh: session.energyKwh, missingKwh: 0, priceSource: tibberSource,
                 assumptions: assumptions, currency: fallback.currency
@@ -233,7 +245,7 @@ enum HomeSessionPricer {
                 guard overlap > 0 else { continue }
                 let share = interval.kwh * overlap / duration
                 let from = max(slot.start, interval.start)
-                let fee = gridTariff.averageFeePerKwh(from: from, to: from.addingTimeInterval(overlap))
+                let fee = slot.gridPerKwh ?? gridTariff.averageFeePerKwh(from: from, to: from.addingTimeInterval(overlap))
                 cost += share * (energyRate(slot) + fee)
                 priced += share
                 coveredSeconds += overlap

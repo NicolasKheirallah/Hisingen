@@ -9,6 +9,8 @@ struct DepartureScenarioView: View {
     let prices: [ElectricityPricePoint]
     let currency: String
     var solar: DepartureScenario.SolarInput?
+    /// A household cap applies to this car now, so the cap-constrained plan is listed too.
+    var hasCap = false
     var fits: (DateInterval, Double) -> Bool = { _, _ in true }
     @Environment(\.preferencesStore) private var preferences
     @State private var target: Int?
@@ -65,11 +67,17 @@ struct DepartureScenarioView: View {
                 KVRow(L10n.text("Estimated Range"), Format.distance(km: km, unit: preferences.distanceUnit))
             }
             if result.requiredKwh > 0 {
+                if result.unpricedSeconds > 60 {
+                    Text(L10n.format("Prices are missing for %@ of the time before departure.",
+                                     duration(result.unpricedSeconds)))
+                        .hisCaptionLeading()
+                }
                 if result.immediate == nil && result.latest == nil && result.cheapest == nil && result.mostSolar == nil {
                     Text(L10n.text("No charging window found before the deadline."))
                 } else {
                     option(L10n.text("Start now"), result.immediate, energy: result.requiredKwh)
                     option(L10n.text("Lowest cost"), result.cheapest, energy: result.requiredKwh)
+                    if hasCap { option(L10n.text("Cheapest within household cap"), result.capped, energy: result.requiredKwh) }
                     option(L10n.text("Finish at departure"), result.latest, energy: result.requiredKwh)
                     if let mostSolar = result.mostSolar {
                         option(L10n.text("Most solar"), mostSolar, energy: result.requiredKwh)
@@ -87,6 +95,11 @@ struct DepartureScenarioView: View {
         } else {
             Text(L10n.text("Data unavailable"))
         }
+    }
+
+    private func duration(_ seconds: TimeInterval) -> String {
+        let total = Int((seconds / 60).rounded())
+        return total < 60 ? L10n.format("%d min", total) : L10n.format("%d h %d min", total / 60, total % 60)
     }
 
     private func fresh(_ reading: VehicleReading, _ now: Date) -> Bool {
@@ -110,6 +123,13 @@ struct DepartureScenarioView: View {
                     .hisType(.label)
                     .foregroundStyle(HisingenTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            if let option, option.unpricedSeconds > 60 {
+                Text(L10n.format("No price for %@ of this window.", duration(option.unpricedSeconds)))
+                    .hisCaptionLeading()
+            }
+            if hasCap, option?.exceedsCap == true {
+                Text(L10n.text("Above your household cap")).hisCaptionLeading()
             }
         }
         .accessibilityElement(children: .combine)

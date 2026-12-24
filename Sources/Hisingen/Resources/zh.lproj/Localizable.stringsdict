@@ -44,34 +44,6 @@
 			<string>%d</string>
 		</dict>
 	</dict>
-	<key>%d trips · %@ total</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@count@ 次行程 · 共 %@</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>d</string>
-			<key>other</key>
-			<string>%d</string>
-		</dict>
-	</dict>
-	<key>%d trips from %@ to %@, %@ in total.</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@count@ 次行程，从 %@ 到 %@，共 %@。</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>d</string>
-			<key>other</key>
-			<string>%d</string>
-		</dict>
-	</dict>
 	<key>Imported %d trips.</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -426,20 +398,6 @@
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
 		<string>保留 %#@count@ 条已脱敏请求，最长 24 小时</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>d</string>
-			<key>other</key>
-			<string>%d</string>
-		</dict>
-	</dict>
-	<key>%d charger sessions could not be tied to a vehicle and are kept unassigned.</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@count@ 个充电器会话无法关联到车辆，将保持未分配状态。</string>
 		<key>count</key>
 		<dict>
 			<key>NSStringFormatSpecTypeKey</key>

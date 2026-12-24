@@ -11,6 +11,9 @@ struct StartClimateIntent: AppIntent {
                description: "Vehicle nickname or VIN (optional)")
     var vehicle: String?
 
+    @Parameter(title: "Car")
+    var car: CarEntity?
+
     @MainActor
     func perform() async throws -> some ProvidesDialog {
         // Seat levels mirror the in-app and calendar-automation climate paths, which all
@@ -24,7 +27,7 @@ struct StartClimateIntent: AppIntent {
                 rearLeftSeat: preferences.remoteRearLeftSeatHeating,
                 rearRightSeat: preferences.remoteRearRightSeatHeating,
                 steeringWheel: preferences.remoteSteeringWheelHeating),
-            vehicle: vehicle)
+            vehicle: car?.id ?? vehicle)
         return .result(dialog: IntentDialog(stringLiteral: result))
     }
 }
@@ -38,9 +41,12 @@ struct StopClimateIntent: AppIntent {
                description: "Vehicle nickname or VIN (optional)")
     var vehicle: String?
 
+    @Parameter(title: "Car")
+    var car: CarEntity?
+
     @MainActor
     func perform() async throws -> some ProvidesDialog {
-        let result = await AutomationHandoff.send(.stopClimate, vehicle: vehicle)
+        let result = await AutomationHandoff.send(.stopClimate, vehicle: car?.id ?? vehicle)
         return .result(dialog: IntentDialog(stringLiteral: result))
     }
 }
@@ -57,9 +63,12 @@ struct StartPreCleaningIntent: AppIntent {
                description: "Vehicle nickname or VIN (optional)")
     var vehicle: String?
 
+    @Parameter(title: "Car")
+    var car: CarEntity?
+
     @MainActor
     func perform() async throws -> some ProvidesDialog {
-        let result = await AutomationHandoff.send(.startPreCleaning, vehicle: vehicle)
+        let result = await AutomationHandoff.send(.startPreCleaning, vehicle: car?.id ?? vehicle)
         return .result(dialog: IntentDialog(stringLiteral: result))
     }
 }
@@ -73,9 +82,12 @@ struct StopPreCleaningIntent: AppIntent {
                description: "Vehicle nickname or VIN (optional)")
     var vehicle: String?
 
+    @Parameter(title: "Car")
+    var car: CarEntity?
+
     @MainActor
     func perform() async throws -> some ProvidesDialog {
-        let result = await AutomationHandoff.send(.stopPreCleaning, vehicle: vehicle)
+        let result = await AutomationHandoff.send(.stopPreCleaning, vehicle: car?.id ?? vehicle)
         return .result(dialog: IntentDialog(stringLiteral: result))
     }
 }
@@ -96,9 +108,12 @@ struct StartEngineIntent: AppIntent {
                description: "Vehicle nickname or VIN (optional)")
     var vehicle: String?
 
+    @Parameter(title: "Car")
+    var car: CarEntity?
+
     @MainActor
     func perform() async throws -> some ProvidesDialog {
-        let result = await AutomationHandoff.send(.startEngine(runtimeMinutes: minutes), vehicle: vehicle)
+        let result = await AutomationHandoff.send(.startEngine(runtimeMinutes: minutes), vehicle: car?.id ?? vehicle)
         return .result(dialog: IntentDialog(stringLiteral: result))
     }
 }
@@ -112,9 +127,12 @@ struct StopEngineIntent: AppIntent {
                description: "Vehicle nickname or VIN (optional)")
     var vehicle: String?
 
+    @Parameter(title: "Car")
+    var car: CarEntity?
+
     @MainActor
     func perform() async throws -> some ProvidesDialog {
-        let result = await AutomationHandoff.send(.stopEngine, vehicle: vehicle)
+        let result = await AutomationHandoff.send(.stopEngine, vehicle: car?.id ?? vehicle)
         return .result(dialog: IntentDialog(stringLiteral: result))
     }
 }

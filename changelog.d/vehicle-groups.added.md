@@ -1,0 +1,1 @@
+- **You can save groups of cars.** Settings → Automations reviews which cars in a group can take a command, names why others are left out, and sends only to the cars you reviewed. A car added to the group afterwards is not included.

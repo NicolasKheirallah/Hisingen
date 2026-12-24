@@ -16,9 +16,12 @@ struct SettingsGridTariffCard: View {
     @State private var peakText = ""
     @State private var offPeakText = ""
     @State private var fixedText = ""
+    @State private var peakRateText = ""
     @State private var comparison: TariffComparison?
 
     private var tariff: GridTariff { model.gridTariff }
+    @State private var peakFeeFrom = Date()
+    @State private var tariffFileMessage: String?
 
     var body: some View {
         if model.tibberHome != nil {
@@ -38,6 +41,7 @@ struct SettingsGridTariffCard: View {
                 if tariff.hasFee { nowRow }
                 if tariff.isStale() { staleNotice }
                 if Self.comparesTariffs(tariff.kind) { comparisonRows }
+                tariffFileRows
             }
             .onAppear(perform: loadFields)
             .task(id: comparisonKey) { await loadComparison() }
@@ -136,6 +140,8 @@ struct SettingsGridTariffCard: View {
                     Text(L10n.text("Vattenfall single tariff (E4)")).tag(GridTariff.Kind.vattenfallSingle)
                     Text(L10n.text("Vattenfall time tariff (T4)")).tag(GridTariff.Kind.vattenfallTime)
                     Text(L10n.text("Ellevio fuse tariff")).tag(GridTariff.Kind.ellevioSweden)
+                    Text(L10n.text("Göteborg Energi, house")).tag(GridTariff.Kind.goteborgHouse)
+                    Text(L10n.text("Göteborg Energi, apartment")).tag(GridTariff.Kind.goteborgApartment)
                 case .norway:
                     Text(L10n.text("Elvia day and night tariff")).tag(GridTariff.Kind.elviaNorway)
                 case .denmark:
@@ -171,6 +177,8 @@ struct SettingsGridTariffCard: View {
             next = .vattenfall(kind, fuseAmps: current.fuseAmps ?? defaultFuseAmps)
         case .ellevioSweden:
             next = .ellevio(fuseAmps: current.fuseAmps ?? defaultFuseAmps)
+        case .goteborgHouse, .goteborgApartment:
+            next = .goteborg(kind)
         case .elviaNorway:
             // Market-owned presets carry their own region, so return directly.
             next = .elvia()
@@ -228,7 +236,7 @@ struct SettingsGridTariffCard: View {
             if tariff.isTimeVarying {
                 KVRow(L10n.text("Other time"), perKwh(tariff.offPeakOrePerKwh))
             }
-            if tariff.region == .sweden {
+            if tariff.region == .sweden, tariff.kind != .goteborgHouse, tariff.kind != .goteborgApartment {
                 SettingsPickerRow(L10n.text("Main fuse"), selection: fuseBinding, options: GridTariff.vattenfallFuseSizes) { Format.amps($0) }
             }
         }
@@ -282,10 +290,47 @@ struct SettingsGridTariffCard: View {
                 monthChips
             }
             .padding(.vertical, SettingsMetrics.rowPadding)
+            peakFeeRows
+            TariffPeriodsSection(periods: tariff.extraPeriods ?? []) { periods in
+                update { $0.extraPeriods = periods.isEmpty ? nil : periods }
+            }
             SettingsToggleRow(
                 L10n.text("Weekdays only"),
                 detail: isSwedishMarket ? L10n.text("The public holidays Swedish grid companies name, such as Christmas Eve and Good Friday, are not high-load.") : nil,
                 isOn: Binding(get: { tariff.peakWeekdaysOnly }, set: { value in update { $0.peakWeekdaysOnly = value } }))
+        }
+    }
+
+    @ViewBuilder
+    private var peakFeeRows: some View {
+        if tariff.capacityPeak != nil || tariff.capacityPeakHistory != nil {
+            SettingsRow(L10n.text("Peak fee changes apply from")) {
+                DatePicker("", selection: $peakFeeFrom, displayedComponents: .date)
+                    .labelsHidden()
+                    .controlSize(.small)
+                    .accessibilityLabel(L10n.text("Peak fee changes apply from"))
+            }
+        }
+        ForEach(tariff.capacityPeakHistory ?? [], id: \.until) { earlier in
+            let fee = earlier.tariff.map {
+                L10n.format("%@ %@/kW · top %d", Format.number($0.ratePerKw, decimals: 2),
+                            tariff.region.currencySymbol, $0.topPeaksCount)
+            } ?? L10n.text("No peak fee")
+            KVRow(L10n.format("Before %@", Format.dateFormatter.string(from: earlier.until)), fee)
+        }
+        fieldRow(L10n.format("Power-peak fee, %@ per kW a month", tariff.region.currencySymbol), text: $peakRateText) { value in
+            update { next in
+                guard value > 0 else { next.capacityPeak = nil; return }
+                var peak = next.capacityPeak ?? CapacityPeakTariff(
+                    ratePerKw: value, topPeaksCount: 3, nightDiscountFactor: 1, nightStartHour: 22, nightEndHour: 6)
+                peak.ratePerKw = value
+                next.capacityPeak = peak
+            }
+        }
+        if let peak = tariff.capacityPeak {
+            SettingsPickerRow(L10n.text("Highest days averaged"), selection: Binding(
+                get: { peak.topPeaksCount }, set: { count in update { $0.capacityPeak?.topPeaksCount = count } }),
+                              options: Array(1...31)) { Format.count($0) }
         }
     }
 
@@ -449,10 +494,46 @@ struct SettingsGridTariffCard: View {
             : L10n.format("Other time fee, %@ per kWh", feeUnitWord)
     }
 
+    @ViewBuilder
+    private var tariffFileRows: some View {
+        ForEach(tariff.earlierRates ?? [], id: \.until) { earlier in
+            KVRow(L10n.format("Before %@", Format.dateFormatter.string(from: earlier.until)),
+                  L10n.format("%@ öre/kWh", Format.number(earlier.peakOrePerKwh, decimals: 1)))
+        }
+        HStack {
+            Spacer(minLength: 0)
+            Button(L10n.text("Import tariff file…"), action: importTariffFile)
+                .buttonStyle(.hisSecondary)
+                .controlSize(.small)
+        }
+        .padding(.vertical, SettingsMetrics.rowPadding)
+        if let tariffFileMessage { SettingsNote(tariffFileMessage) }
+    }
+
+    private func importTariffFile() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
+            tariffFileMessage = TariffUpdate.Rejection.unreadable.message
+            return
+        }
+        switch TariffUpdate.apply(data, to: tariff) {
+        case .success(let (next, start)):
+            model.updateGridTariff(next, peakFeeFrom: start)
+            loadFields()
+            tariffFileMessage = L10n.format("New rates from %@. Earlier days keep the old ones.",
+                                            Format.dateFormatter.string(from: start))
+        case .failure(let rejection):
+            tariffFileMessage = rejection.message + " " + L10n.text("The tariff in use is unchanged.")
+        }
+    }
+
     private func update(_ change: (inout GridTariff) -> Void) {
         var next = tariff
         change(&next)
-        model.updateGridTariff(next)
+        model.updateGridTariff(next, peakFeeFrom: peakFeeFrom)
     }
 
     /// A Vattenfall preset belongs to Sweden. A stored tariff that says otherwise — a restore from an
@@ -471,5 +552,6 @@ struct SettingsGridTariffCard: View {
         peakText = text(tariff.peakOrePerKwh)
         offPeakText = text(tariff.offPeakOrePerKwh)
         fixedText = text(tariff.fixedKrPerYear ?? 0)
+        peakRateText = text(tariff.capacityPeak?.ratePerKw ?? 0)
     }
 }

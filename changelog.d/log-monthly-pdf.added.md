@@ -1,1 +1,0 @@
-- **A PDF of every month.** Choose a folder in the period report and Hisingen saves each month there when it ends.

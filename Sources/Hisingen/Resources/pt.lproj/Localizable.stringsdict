@@ -56,42 +56,6 @@
 			<string>%d viagens</string>
 		</dict>
 	</dict>
-	<key>%d trips · %@ total</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@count@ · %@ no total</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>d</string>
-			<key>one</key>
-			<string>%d viagem</string>
-			<key>many</key>
-			<string>%d viagens</string>
-			<key>other</key>
-			<string>%d viagens</string>
-		</dict>
-	</dict>
-	<key>%d trips from %@ to %@, %@ in total.</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@count@ de %@ a %@, %@ no total.</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>d</string>
-			<key>one</key>
-			<string>%d viagem</string>
-			<key>many</key>
-			<string>%d viagens</string>
-			<key>other</key>
-			<string>%d viagens</string>
-		</dict>
-	</dict>
 	<key>Imported %d trips.</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -546,24 +510,6 @@
 			<string>%d pedidos com dados removidos, guardados</string>
 			<key>other</key>
 			<string>%d pedidos com dados removidos, guardados</string>
-		</dict>
-	</dict>
-	<key>%d charger sessions could not be tied to a vehicle and are kept unassigned.</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@count@ sem atribuição.</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>d</string>
-			<key>one</key>
-			<string>%d sessão do carregador não pôde ser ligada a um veículo e fica</string>
-			<key>many</key>
-			<string>%d sessões do carregador não puderam ser ligadas a um veículo e ficam</string>
-			<key>other</key>
-			<string>%d sessões do carregador não puderam ser ligadas a um veículo e ficam</string>
 		</dict>
 	</dict>
 </dict>

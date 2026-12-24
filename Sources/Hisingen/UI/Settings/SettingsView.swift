@@ -428,7 +428,13 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: HisingenTheme.sectionSpacing) {
                 SettingsOverviewCard(attention: waiting, fleet: fleet, preferences: preferences, open: open, onUndo: undo)
                 if let homeCharging {
-                    SettingsServiceOverview(model: homeCharging, meter: homeCharging.houseMeter, open: open)
+                    SettingsServiceOverview(
+                        model: homeCharging, meter: homeCharging.houseMeter,
+                        brands: VehicleBrand.allCases.filter(preferences.hasResumableSession),
+                        activeBrand: preferences.activeBrand, failures: state?.providerReport?.serviceFailures ?? [],
+                        zone: preferences.electricityPriceZone, testAccount: onTestConnection,
+                        signIn: { onSettingsChanged(.reauthenticate($0)) }, open: open,
+                        phoneAlerts: preferences.phoneAlertsEnabled)
                 }
             }
         case .account:
@@ -471,6 +477,10 @@ struct SettingsView: View {
                     SettingsElectricityCard(binder: binder, state: state)
                 }
                 SettingsChargingFeesCard(binder: binder, pairings: homeCharging?.pairings ?? [])
+                if homeCharging != nil, !isSearching {
+                    NavigationRow(title: L10n.text("Manage Connections")) { open(.account) }
+                        .settingsNavigationRow()
+                }
             }
         case .plannerSettings:
             let action: (() -> Void)? = onNavigateToPlan.map { navigate in { navigate(.controlsRoutines) } }
@@ -480,7 +490,9 @@ struct SettingsView: View {
                 SettingsHomeChargingCard(model: homeCharging, state: state, fleet: fleet, binder: binder)
             }
         case .electricitySupplier:
-            if let homeCharging { SettingsTibberCard(model: homeCharging, preferences: binder.preferences) }
+            if let homeCharging {
+                SettingsTibberCard(model: homeCharging, preferences: binder.preferences)
+            }
         case .gridTariff:
             if let homeCharging {
                 VStack(alignment: .leading, spacing: HisingenTheme.sectionSpacing) {
@@ -491,7 +503,10 @@ struct SettingsView: View {
                 }
             }
         case .houseMeter:
-            if let homeCharging { SettingsHouseMeterCard(meter: homeCharging.houseMeter) }
+            VStack(alignment: .leading, spacing: HisingenTheme.sectionSpacing) {
+                if let homeCharging { SettingsHouseMeterCard(meter: homeCharging.houseMeter) }
+                SettingsEvccCard(preferences: binder.preferences)
+            }
         case .tabLayout:
             SettingsTabsAndCardsCard(
                 binder: binder, state: state, refreshError: refreshError,
@@ -526,7 +541,7 @@ struct SettingsView: View {
                 }
                 // Scheduled actions, location triggers and the fleet broadcast have no Plan-tab
                 // home; they are configured here whichever surface the reader is in.
-                AutomationSettingsCards(binder: binder, fleet: fleet, state: state)
+                AutomationSettingsCards(binder: binder, fleet: fleet, state: state, database: database)
             }
         case .notifications:
             SettingsNotificationsCard(notificationPermission: notificationPermission, state: state, binder: binder, onOpen: open)
@@ -553,8 +568,8 @@ struct SettingsView: View {
         case .backup:
             VStack(spacing: HisingenTheme.sectionSpacing) {
                 SettingsActionsCard(binder: binder, offer: syncOffer) { Task { await lookForOffer() } }
-                AutomaticBackupCard(database: database, defaults: preferences.d)
-                SettingsSQLiteBackupCard(database: database, onRestore: { onSettingsChanged(.presentation) })
+                AutomaticBackupCard(database: database, defaults: preferences.d, keychain: preferences.keychain)
+                SettingsSQLiteBackupCard(database: database, defaults: preferences.d, keychain: preferences.keychain, onRestore: { onSettingsChanged(.presentation) })
             }
         case .updates:
             VStack(spacing: HisingenTheme.sectionSpacing) {

@@ -122,7 +122,7 @@ struct VehicleDatabaseOpenGuardTests {
 
         #expect(database.storageAvailable)
         #expect(database.schemaIncompatibility == nil)
-        #expect(database.schemaVersion() == 13)
+        #expect(database.schemaVersion() == VehicleDatabase.latestSchemaVersion)
         let hasCurrency = try raw.query(sql: """
             SELECT COUNT(*) FROM pragma_table_info('charging_sessions') WHERE name = 'currency_code';
             """) { _ in } process: { statement -> Bool in

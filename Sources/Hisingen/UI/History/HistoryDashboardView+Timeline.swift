@@ -54,20 +54,6 @@ extension HistoryDashboardView {
         requestHistoryJump("timeline")
     }
 
-    var spotlightKey: String {
-        "\(state.identity.vin)_\(snapshotRevision)_\(logSettings.tripsInSpotlight)_\(preferences.privacyRedactionEnabled)"
-            + "_\(preferences.hiddenTripIDs(for: state.identity.vin).count)_\(knownPlaces.hashValue)"
-    }
-
-    func publishTripsToSpotlight() {
-        guard didInitialLoad, logSettings.tripsInSpotlight else { return }
-        let hidden = preferences.hiddenTripIDs(for: state.identity.vin)
-        let redacted = preferences.privacyRedactionEnabled
-        TripSpotlight.replace(TripSpotlight.entries(
-            for: snapshot.reportTrips.filter { !hidden.contains($0.id) }, vin: state.identity.vin,
-            unit: preferences.distanceUnit) { redacted ? nil : tripEnds($0).route }, vin: state.identity.vin)
-    }
-
     var derivedKey: String {
         let hidden = preferences.hiddenTripIDs(for: state.identity.vin).subtracting(restoredTripIDs)
         return "\(snapshotRevision)_\(hidden.sorted().joined(separator: ","))_\(sessionPendingDeletion?.id ?? "")_\(knownPlaces.hashValue)"

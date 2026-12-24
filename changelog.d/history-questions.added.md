@@ -1,0 +1,1 @@
+- **You can ask your history a question.** Ask your history under History turns a question such as "how far did I drive last month" into a figure and a period, computes it on this Mac and lists the records behind it; the two pickers work without a question.

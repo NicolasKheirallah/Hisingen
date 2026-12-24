@@ -110,7 +110,8 @@ extension Notifier {
         postNotice(identifier: "hisingen.\(current.identity.vin).software", thread: "hisingen.software.\(current.identity.vin)",
                    title: title, body: privateBody(body), subtitle: displayName(for: current),
                    vin: current.identity.vin, urgency: .background,
-                   category: Self.vehicleAlertCategoryID)
+                   category: Self.vehicleAlertCategoryID,
+                   incident: software.state == .failed ? ["software-failed"] : [])
     }
 
     func checkVehicleWarnings(previous: VehicleState?, current: VehicleState) {
@@ -124,7 +125,8 @@ extension Notifier {
                        title: L10n.text("Vehicle warning"),
                        body: privateBody(added.joined(separator: " · ")),
                        subtitle: displayName(for: current), vin: current.identity.vin,
-                       urgency: .urgent, category: Self.vehicleAlertCategoryID)
+                       urgency: .urgent, category: Self.vehicleAlertCategoryID,
+                       incident: added.map { "warning:\($0)" })
         }
         if current.hasFreshReading(.openings), current.exteriorStatus?.alarmTriggered == true,
            previous.exteriorStatus?.alarmTriggered != true {
@@ -133,7 +135,7 @@ extension Notifier {
                        title: L10n.text("Vehicle alarm triggered"),
                        body: privateBody(L10n.text("Open Hisingen for details.")),
                        subtitle: displayName(for: current), vin: current.identity.vin,
-                       urgency: .urgent, category: Self.vehicleAlertCategoryID)
+                       urgency: .urgent, category: Self.vehicleAlertCategoryID, incident: ["alarm"])
         }
     }
 
@@ -185,7 +187,8 @@ extension Notifier {
                        "Rain is expected within %d min near your vehicle, and a window is open.",
                        rain.minutes(from: now))),
                    subtitle: displayName(for: current), vin: current.identity.vin,
-                   urgency: .urgent, category: Self.vehicleAlertCategoryID)
+                   urgency: .urgent, category: Self.vehicleAlertCategoryID,
+                   incident: ["rain-ahead-windows"])
     }
 
     func checkRainWithWindows(previous: VehicleState?, current: VehicleState) {
@@ -201,7 +204,8 @@ extension Notifier {
                    title: L10n.text("Rain Alert"),
                    body: privateBody(L10n.text("Rain detected near your vehicle with windows left open!")),
                    subtitle: displayName(for: current), vin: current.identity.vin,
-                   urgency: .urgent, category: Self.vehicleAlertCategoryID)
+                   urgency: .urgent, category: Self.vehicleAlertCategoryID,
+                   incident: ["rain-windows"])
     }
 
     nonisolated static func eveningUnlockedCondition(_ state: VehicleState?, startHour: Int = 21) -> Bool {
@@ -228,7 +232,8 @@ extension Notifier {
                    body: privateBody(body),
                    subtitle: displayName(for: current), vin: current.identity.vin,
                    urgency: .urgent,
-                   category: Self.unlockedCategoryID)
+                   category: Self.unlockedCategoryID,
+                   incident: ["evening-unlocked"])
     }
 }
 

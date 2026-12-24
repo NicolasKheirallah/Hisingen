@@ -27,6 +27,10 @@ struct ChargingSession: Codable, Equatable, Sendable {
     var wallbox: WallboxMeasurement? = nil
     var place: ChargingSessionPlace = .home
     var costManuallyEdited: Bool = false
+    var contractCost: Double? = nil
+    var contractCurrency: String? = nil
+    var receiptCost: Double? = nil
+    var receiptCurrency: String? = nil
 
     init(
         id: UUID, vin: String, startDate: Date, endDate: Date,
@@ -41,7 +45,9 @@ struct ChargingSession: Codable, Equatable, Sendable {
         summaryVersion: Int = 1, spotCost: Double? = nil,
         wallbox: WallboxMeasurement? = nil,
         place: ChargingSessionPlace = .home,
-        costManuallyEdited: Bool = false
+        costManuallyEdited: Bool = false,
+        contractCost: Double? = nil, contractCurrency: String? = nil,
+        receiptCost: Double? = nil, receiptCurrency: String? = nil
     ) {
         self.id = id
         self.vin = vin
@@ -65,6 +71,10 @@ struct ChargingSession: Codable, Equatable, Sendable {
         self.wallbox = wallbox
         self.place = place
         self.costManuallyEdited = costManuallyEdited
+        self.contractCost = contractCost
+        self.contractCurrency = contractCurrency
+        self.receiptCost = receiptCost
+        self.receiptCurrency = receiptCurrency
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -72,6 +82,7 @@ struct ChargingSession: Codable, Equatable, Sendable {
         case kwhDelivered, peakPowerWatts, cost, targetPercentage, samples
         case energySource, confidence, sampleCoverage, tariffPricePerKwh, currencySymbol
         case completionReason, summaryVersion, spotCost, wallbox, place, costManuallyEdited
+        case contractCost, contractCurrency, receiptCost, receiptCurrency
     }
 
 
@@ -99,7 +110,11 @@ struct ChargingSession: Codable, Equatable, Sendable {
             spotCost: try c.decodeIfPresent(Double.self, forKey: .spotCost),
             wallbox: try c.decodeIfPresent(WallboxMeasurement.self, forKey: .wallbox),
             place: try c.decodeIfPresent(ChargingSessionPlace.self, forKey: .place) ?? .home,
-            costManuallyEdited: try c.decodeIfPresent(Bool.self, forKey: .costManuallyEdited) ?? false
+            costManuallyEdited: try c.decodeIfPresent(Bool.self, forKey: .costManuallyEdited) ?? false,
+            contractCost: try c.decodeIfPresent(Double.self, forKey: .contractCost),
+            contractCurrency: try c.decodeIfPresent(String.self, forKey: .contractCurrency),
+            receiptCost: try c.decodeIfPresent(Double.self, forKey: .receiptCost),
+            receiptCurrency: try c.decodeIfPresent(String.self, forKey: .receiptCurrency)
         )
     }
 

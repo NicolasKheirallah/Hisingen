@@ -1,0 +1,1 @@
+- **Departure times can be suggested from your trips.** Each weekday shows the morning departures behind its time, and nothing changes until you accept it.

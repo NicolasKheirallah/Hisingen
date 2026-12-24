@@ -197,4 +197,137 @@ struct CommandRetryUndoRoutineTests {
         #expect(recorder.calls.isEmpty)
         #expect(report.sentSteps.isEmpty)
     }
+
+    // MARK: - Whole-routine check, waits and step results
+
+    @Test func aKnownBlockedLastStepSendsNothing() async {
+        let recorder = DispatchRecorder()
+        var executor = CommandRoutineExecutor { recorder.dispatch($0) }
+        executor.blockReason = { $0 == .lock ? "Not supported" : nil }
+        let report = await executor.run(leaveWork, confirm: { _ in true })
+        #expect(report.outcome == .blocked(stepIndex: 2, reason: "Not supported"))
+        #expect(recorder.calls.isEmpty)
+        #expect(report.steps.allSatisfy { $0.result == .skipped })
+    }
+
+    @Test func aStepBlockedWhileTheAlertWasOpenSendsNothing() async {
+        let recorder = DispatchRecorder()
+        var blocked = false
+        var executor = CommandRoutineExecutor { recorder.dispatch($0) }
+        executor.blockReason = { $0 == .lock && blocked ? "Signed out" : nil }
+        let report = await executor.run(CommandRoutine(name: "Air", steps: [.unlock, .lock]), confirm: { _ in
+            blocked = true
+            return true
+        })
+        #expect(report.outcome == .blocked(stepIndex: 1, reason: "Signed out"))
+        #expect(recorder.calls.isEmpty)
+    }
+
+    private let lockThenTarget = CommandRoutine(name: "Night", steps: [.lock, .setChargeTarget(80)], confirmedSteps: [0])
+
+    private func waiting(_ recorder: DispatchRecorder, _ statuses: [CommandConfirmationStatus?]) -> CommandRoutineExecutor {
+        var remaining = statuses
+        var executor = CommandRoutineExecutor { recorder.dispatch($0) }
+        let receipt = UUID()
+        executor.newestReceipt = { _ in receipt }
+        executor.receiptStatus = { id in
+            #expect(id == receipt)
+            #expect(recorder.calls.count == 1, "the next step must not be sent during the wait")
+            return remaining.count > 1 ? remaining.removeFirst() : remaining[0]
+        }
+        executor.pause = {}
+        return executor
+    }
+
+    @Test func aWaitHoldsTheNextStepUntilTheCarConfirms() async {
+        let recorder = DispatchRecorder()
+        let report = await waiting(recorder, [.awaiting, .awaiting, .confirmed(at: Date())])
+            .run(lockThenTarget, confirm: { _ in true })
+        #expect(report.outcome == .completed)
+        #expect(report.steps.map(\.result) == [.observed, .sent])
+        #expect(recorder.calls == lockThenTarget.steps)
+    }
+
+    @Test(arguments: [CommandConfirmationStatus.timedOut(at: Date()), .awaiting, .acknowledged(at: Date()), nil])
+    func aWaitThatIsNeverProvenStopsTheRun(status: CommandConfirmationStatus?) async {
+        let recorder = DispatchRecorder()
+        let report = await waiting(recorder, [status]).run(lockThenTarget, confirm: { _ in true })
+        guard case .unconfirmed(stepIndex: 0, _) = report.outcome else { Issue.record("\(report.outcome)"); return }
+        #expect(report.steps.map(\.result) == [.sent, .skipped])
+        #expect(recorder.calls == [.lock])
+    }
+
+    @Test func anAccountSwitchDuringAWaitStopsTheRun() async {
+        let recorder = DispatchRecorder()
+        var executor = waiting(recorder, [.awaiting])
+        executor.interruption = { recorder.calls.isEmpty ? nil : "Account changed" }
+        let report = await executor.run(lockThenTarget, confirm: { _ in true })
+        #expect(report.outcome == .unconfirmed(stepIndex: 0, reason: "Account changed"))
+        #expect(recorder.calls == [.lock])
+    }
+
+    @Test func stoppingDuringAWaitSendsNothingMore() async {
+        let recorder = DispatchRecorder()
+        var executor = waiting(recorder, [.awaiting])
+        executor.pause = { withUnsafeCurrentTask { $0?.cancel() } }
+        let report = await Task { [executor, lockThenTarget] in
+            await executor.run(lockThenTarget, confirm: { _ in true })
+        }.value
+        #expect(report.outcome == .cancelled(stepIndex: 1))
+        #expect(recorder.calls == [.lock])
+    }
+
+    @Test func aWaitOnAnEffectTheCarNeverReportsIsRejected() async {
+        let routine = CommandRoutine(name: "Warm", steps: [.stopClimate, .lock], confirmedSteps: [0])
+        #expect(!RemoteCommand.stopClimate.isObservable(on: .volvo))
+        #expect(RemoteCommand.stopClimate.isObservable(on: .polestar))
+        let recorder = DispatchRecorder()
+        var executor = CommandRoutineExecutor { recorder.dispatch($0) }
+        executor.canObserve = { $0.isObservable(on: .volvo) }
+        let report = await executor.run(routine, confirm: { _ in true })
+        guard case .blocked(stepIndex: 0, _) = report.outcome else { Issue.record("\(report.outcome)"); return }
+        #expect(recorder.calls.isEmpty)
+    }
+
+    @Test func onlyStepsThatNeverReachedTheCarCanRunAgain() async {
+        let recorder = DispatchRecorder(outcomes: [.sent(.accepted), .uncertain(reason: "Timed out")])
+        let executor = CommandRoutineExecutor { recorder.dispatch($0) }
+        let report = await executor.run(leaveWork, confirm: { _ in true })
+        #expect(report.steps.map(\.result) == [.sent, .uncertain(reason: "Timed out"), .skipped])
+        #expect(report.steps.map(\.result.canRunAgain) == [false, false, true])
+        #expect(report.mayHaveActed)
+        #expect(report.routine.keeping([2]).steps == [.lock])
+    }
+
+    @Test func waitsFollowTheirStepsAndOldRoutinesStillLoad() throws {
+        let routine = CommandRoutine(name: "A", steps: [.lock, .closeWindows, .stopClimate], confirmedSteps: [1, 2])
+        #expect(routine.keeping([1, 2]).confirmedSteps == [0, 1])
+        #expect(!routine.waits(after: 2))
+        let data = try JSONEncoder().encode(routine)
+        #expect(try JSONDecoder().decode(CommandRoutine.self, from: data) == routine)
+        var object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        object["confirmedSteps"] = nil
+        let old = try JSONDecoder().decode(CommandRoutine.self, from: JSONSerialization.data(withJSONObject: object))
+        #expect(old.confirmedSteps.isEmpty)
+        #expect(old.steps == routine.steps)
+    }
+
+    @Test func oneRunAtATimeAndLateConfirmationsReachTheReport() async {
+        let runner = CommandRoutineRunner()
+        let recorder = DispatchRecorder()
+        var confirmed = false
+        var executor = CommandRoutineExecutor { recorder.dispatch($0) }
+        let receipt = UUID()
+        executor.newestReceipt = { _ in receipt }
+        executor.receiptStatus = { _ in confirmed ? .confirmed(at: Date()) : .awaiting }
+        executor.pause = { confirmed = true }
+        let routine = CommandRoutine(name: "Lock", steps: [.lock])
+        async let first = runner.run(routine, with: executor, confirm: { _ in true })
+        async let second = runner.run(routine, with: executor, confirm: { _ in true })
+        let reports = await [first, second]
+        #expect(reports.compactMap { $0 }.count == 1)
+        for _ in 0..<200 where runner.lastReport?.steps.first?.result != .observed { await Task.yield() }
+        #expect(runner.lastReport?.steps.first?.result == .observed)
+        #expect(recorder.calls == [.lock])
+    }
 }

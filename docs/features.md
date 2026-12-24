@@ -84,6 +84,10 @@ Keep Polestar and Volvo cars in one garage, each with its own history, nickname 
 
 <img src="../assets/screenshots/tour/settings-garage.png" width="560" loading="lazy" alt="Garage and Fleet settings with sample cars">
 
+**Settings → Automations** sends one command to all cars or a saved group. **Review** lists who gets it and why others are left out, and only the reviewed cars are sent to. Each car's result stays listed after you switch cars.
+
+With the Polestar Developer Portal, **Settings → Accounts** shows today's calls by car and cause and previews what another refresh cadence would ask for.
+
 [All readings by brand](vehicle-features.md)
 
 ## Remote commands
@@ -98,13 +102,15 @@ Lock or unlock, start or stop cabin climate, and honk or flash the lights. Compa
 
 ### Command status, Retry and Undo
 
+History reports the service's answer time and the time until a reading showed the effect separately. Commands the car cannot prove are left out of the confirmation rate.
+
 Hisingen says when a command is pending and when the car confirms it. **Retry** appears only when the command is known not to have run. **Undo** is offered for 30 seconds on commands that can be reversed.
 
 <img src="../assets/screenshots/tour/plan-command-status.png" width="560" loading="lazy" alt="Status of a sent vehicle command">
 
 ### Routines
 
-A routine runs several commands in order and stops at the first failure. Create one under **Plan → Routines**.
+A routine runs several commands in order. It checks every step before it sends the first, and a step can wait for the car to confirm the one before it. Create one under **Plan → Routines**.
 
 <img src="../assets/screenshots/tour/plan-routine-editor.png" width="380" loading="lazy" alt="Routine editor with an ordered list of commands">
 
@@ -148,7 +154,7 @@ Start cabin climate a set number of minutes before events in the calendars you c
 
 ### Charging Planner
 
-The planner finds the cheapest window that reaches your target and shows it on the price curve. **Compare charging times** weighs lowest cost, most solar and charging now. With **Auto-Start Charging in the Window** on, Hisingen starts and stops the charge while the Mac is awake.
+The planner finds the cheapest window that reaches your target and shows it on the price curve. **Compare charging times** weighs lowest cost, most solar, charging now and the plan your household cap allows, with finish times and any missing prices. With **Auto-Start Charging in the Window** on, Hisingen starts and stops the charge while the Mac is awake.
 
 <img src="../assets/screenshots/tour/plan-price-planner.png" width="560" loading="lazy" alt="Charging Planner with an hourly price curve and the cheapest window">
 
@@ -159,6 +165,7 @@ These rules are under **Settings → Electricity → Charging Planner**:
 - **Ready By** finishes charging before a set time each day. If no cheap window ends in time, charging starts as late as it can.
 - **Minimum Charge** charges at once, at any price, while the battery is below a level you set.
 - **Split Charging** uses up to three separate cheap windows when that costs less than one long one.
+- A household cap can come before Ready By, power-peak fees can be counted, and a warning can tell you the last start that still makes it. See [Prices, tariffs and planner in detail](home-charging.md#the-charging-planner).
 
 <img src="../assets/screenshots/guide/planner-rules.png" width="560" loading="lazy" alt="Planner rules: Ready By at 07:00, a 30% minimum charge and split charging">
 
@@ -177,11 +184,27 @@ These rules are under **Settings → Electricity → Charging Planner**:
 
 <img src="../assets/screenshots/tour/tibber-pricing.png" width="560" loading="lazy" alt="Tibber home connected as the price source">
 
+For ENTSO-E zones, **Taxes and fees** under the saved key adds markup, energy tax, grid fee and VAT per kWh to the European planner card. Each part is listed, and a grid fee marked as including VAT gets none added. Price alerts and recorded session costs still use the bare market price.
+
 ### Grid tariffs and demand peaks
 
 **Grid Tariff** adds your grid company's transfer fee to prices and session costs. Presets exist for some companies in Sweden, Norway, Denmark and the Netherlands, and you can enter your own.
 
 **Monthly Demand Peaks** ranks the month's three busiest hours from a Tibber or Perific meter. The estimated household cap keeps planned charging out of hours that would push the house above it. It does not limit the charger itself.
+
+**Import tariff file…** takes new grid rates without an app update. The rates apply from the file's start date, earlier days keep the old ones, and a file that fails any check changes nothing. The file is JSON, at most 64 KB, with rates in hundredths of the currency per kWh:
+
+```json
+{"formatVersion": 1, "region": "sweden", "validFrom": "2027-01-01",
+ "peakOrePerKwh": 80, "offPeakOrePerKwh": 30, "peakMonths": [1, 2, 3, 11, 12],
+ "peakStartHour": 6, "peakEndHour": 22, "peakWeekdaysOnly": true, "fixedKrPerYear": 6000}
+```
+
+`capacityPeak` and `extraPeriods` are optional. Hisingen downloads no tariff files itself.
+
+A custom tariff can add rates for chosen months, hours, weekdays or weekends and holidays. They are read in the order listed and win over the high-load window.
+
+A changed or removed power-peak fee applies from the day you choose; the earlier rule stays listed for the days before it.
 
 <img src="../assets/screenshots/live/settings/grid-tariff.png" width="544" loading="lazy" alt="Grid tariff settings">
 
@@ -207,7 +230,7 @@ With Vehicle Weather on, the planner draws solar radiation for today and tomorro
 
 ### Pair a charger
 
-Sign in to NexBlue, Easee or Zaptec under **Settings → Electricity → Home Charging**, or connect through Home Assistant.
+Sign in to NexBlue, Easee or Zaptec under **Settings → Connections → Home Charging**, or connect through Home Assistant.
 
 <img src="../assets/screenshots/tour/easee-pairing.png" width="560" loading="lazy" alt="Pairing an Easee charger">
 
@@ -259,10 +282,14 @@ Connect a Perific meter to see what the whole house draws and how much of it is 
 | Type | Runs when |
 | --- | --- |
 | Scheduled actions | A time is reached on the days you choose |
-| Arrival and departure | The car reaches or leaves a saved charge location |
+| Arrival and departure | The car reaches or leaves a saved charge location or a named place |
 | Battery, cable and price triggers | The battery crosses a level, the cable goes in or out, or the price crosses a value |
 | Send to every vehicle | You send one command to every car on the account |
 | Recurring report | A week or month ends |
+
+A battery, cable or price trigger can also require a place, a plugged cable, a battery level or cold weather. When a reading is missing or too old the rule does nothing and says why.
+
+Triggers can also start when charging starts or stops, or when the car is unlocked. Instead of a command, a rule can notify you, run a Shortcut by name or send a webhook with only the rule, the kind of start and the time; each of these runs at most once in five minutes. Rules may set a charge target or charging current only after you allow it.
 
 Schedules, places and triggers can run a saved routine instead of one command. Commands that need your approval, such as unlock, cannot be automated.
 
@@ -321,6 +348,22 @@ Hisingen infers trips from the odometer and other readings. Mark each one **Busi
 
 <img src="../assets/screenshots/tour/log-trips.png" width="560" loading="lazy" alt="Detected trips marked as business or private">
 
+### Split or join trips
+
+**Split or Join…** on a detected trip cuts it at one of its recorded readings, or joins it with the trip before or after it. A joined trip shows any stretch with no trip recorded; odometer movement there is shown and not added to the distance. Notes and classifications follow, and the same sheet undoes the correction.
+
+### Undo a removal
+
+After you remove a logged trip, fill-up, maintenance entry, named place or import, the Log offers **Undo** until you dismiss it, remove something else or quit. Erasing history or locations discards it.
+
+### Repeated routes
+
+Under the trip list, **Repeated routes** compares journeys that start and end within 300 m of each other, run the same way and differ by at most 15 % in length. Three trips make a route. Each shows the trip count, the usual distance and time, and how many trips had a temperature or energy figure.
+
+### Named places
+
+**Name Start Place…** and **Name End Place…** in a trip's menu give that spot a name. Trips and the mileage log read it wherever they start or end inside its radius, unless you typed an address for that trip. **Named Places…** in the Log export menu renames, resizes and removes places.
+
 ### Add or complete a trip
 
 **Add Trip…** in the Log menu records a drive Hisingen missed. **Details** on a detected trip adds places, a reason, odometer readings, and tolls and parking. A trip can be split in two or joined with the one before.
@@ -331,11 +374,28 @@ Hisingen infers trips from the odometer and other readings. Mark each one **Busi
 
 **Mileage Log…** in the same menu exports one row per business trip with dates, places, reason, distance and the amount at your rate. Check what your tax authority requires before you file.
 
+**Use an official rate** fills the rate field with a published tax-free rate for the month you export. Nothing changes your stored rate until you choose one, and CSV files you already saved keep their figures. Where a rate drops after a yearly distance, the log applies the first rate to every trip.
+
+| Country | Period | Rate | Source, read 2026-12-23 |
+|---|---|---|---|
+| Sweden, own car | 2025 and 2026 | 2.50 SEK/km | [Skatteverket](https://www.skatteverket.se/privat/skatter/beloppochprocent/2026.4.1522bf3f19aea8075ba21.html) |
+| Sweden, electric company car | 2025 and 2026 | 0.95 SEK/km | [Skatteverket](https://www.skatteverket.se/privat/skatter/beloppochprocent/2025.4.262c54c219391f2e96342eb.html) |
+| Norway | 2026 | 3.50 NOK/km | [Skatteetaten](https://www.skatteetaten.no/en/rates/car-allowance-distance-based-allowance/) |
+| Denmark | 2026 and 2027 | 3.94 and 4.13 DKK/km to 20,000 km, then 2.28 and 2.44 | [Skattestyrelsen](https://skat.dk/en-us/businesses/employees-and-pay/transport-allowance/taxable-and-tax-free-transport-allowance) |
+| Finland | 2026 and 2027 | 0.55 and 0.58 EUR/km | [Vero 2026](https://www.vero.fi/en/About-us/newsroom/news/uutiset/2025/tax-exempt-allowances-in-2026-for-business-travel/), [Vero 2027](https://www.vero.fi/en/About-us/newsroom/news/uutiset/2026/tax-exempt-allowances-in-2027-for-business-travel/) |
+| United Kingdom | 6 April 2025 to 5 April 2027 | 45p then 55p a mile to 10,000 miles, then 25p | [GOV.UK](https://www.gov.uk/government/publications/rates-and-allowances-travel-mileage-and-fuel-allowances/travel-mileage-and-fuel-rates-and-allowances) |
+
+Before export it lists business trips without a reason, overlapping trips and places where the odometer does not carry on from the previous trip. **Open Trip** goes to the entry, **Accept as Is** records that the finding is expected, and exporting with findings left open asks first.
+
 <img src="../assets/screenshots/guide/mileage-log.png" width="460" loading="lazy" alt="Mileage log export with a rate per distance">
 
 ### Polestar Journey Log
 
-**Import Trips…** reads the CSV exported from the car, or one from another logbook app. It has not been tried on a real export from the car yet, so check the totals before you accept.
+**Import Trips…** reads the CSV exported from the car, or one from another logbook app, and sets each row against the inferred trips before anything is stored. Leave out the rows you do not want; a file whose dates read both ways asks which comes first. **Imported Files…** removes the trips of one import. It has not been tried on a real export from the car yet, so check the rows before you accept.
+
+## Combine history from two Macs
+
+Export a database backup on the other Mac, then choose **Combine from Another Mac…** under Database Backup. The preview counts what would be added and lists differences. This Mac's entry stays when both edited the same thing, a cost typed on either Mac replaces an estimate, and differing trip notes are joined. A charge recorded by both Macs stays once. Monthly totals of months already aged out are not added together. Settings and accounts are not combined.
 
 ## Reports
 
@@ -345,11 +405,17 @@ See distance, energy, trip costs, maintenance, insurance and depreciation for a 
 
 <img src="../assets/screenshots/guide/period-report.png" width="560" loading="lazy" alt="Monthly period report for a sample car">
 
-**Save Every Month as PDF…** writes each finished month to a folder you choose.
+To have every finished report saved as a PDF, turn on **Recurring Report** in Settings and choose a folder.
 
 ### Budget, lease and petrol
 
-Set a monthly charging budget, the distance your lease allows, a petrol car to compare with, or a public charging plan in **Log Setup…**. Reports shows where you stand and where the pace leads.
+**Budget and Lease** in Reports shows where you stand and where the pace leads. Its **Edit** menu sets a monthly charging budget, the distance your lease allows and public charging plans. The budget and the plans count all your cars. Open **Compare with a petrol car** on the same card to enter a petrol car's use and price.
+
+### Ownership records
+
+Under the period report you can keep a lease allowance, seasonal tyre sets with rotation reminders, warranty limits and dated mileage rates. A second claim for a month exports only corrections.
+
+The same place offers business suggestions from your saved places (off until you turn it on), a service visit PDF without location or VIN, energy per trip from the car's counter or an imported Journey Log, and how far saved range estimates were off. Trip rules from **Log Setup…** run first, so a suggestion only covers trips no rule has classified.
 
 ### Compare periods or cars
 
@@ -369,13 +435,13 @@ Press **⌥⌘C** in the report to put two date ranges or two cars side by side.
 
 ## Notifications
 
-Choose alerts for charging, low battery, tyres, warnings, an unlocked car, rain with open windows, service and electricity prices. Pick a ready-made set, or decide for each alert whether it shows on the Mac, plays a sound, goes to your phone and arrives during quiet hours. Set quiet hours to the minute and for the days you want, pause everything for an hour, and mute a car.
+Choose alerts for charging, low battery, tyres, warnings, an unlocked car, rain with open windows, service and electricity prices. Pick a ready-made set, or decide for each alert whether it shows on the Mac, plays a sound, goes to your phone and arrives during quiet hours. Set quiet hours to the minute and for the days you want, pause everything for an hour, and mute a car. A condition alerts once until it recovers; repeats are combined into an open incident.
 
 <img src="../assets/screenshots/tour/settings-notifications.png" width="560" loading="lazy" alt="Notification settings">
 
 ### Phone alerts
 
-Send the same alerts to your phone through ntfy or the Home Assistant app. This is off by default, and the text passes through the service you choose.
+Send the same alerts to your phone through ntfy or the Home Assistant app. This is off by default, and the text passes through the service you choose. Each service can be set to receive only a generic lock screen message.
 
 <img src="../assets/screenshots/guide/phone-alerts.png" width="560" loading="lazy" alt="Phone alerts set up with ntfy">
 
@@ -435,7 +501,7 @@ Pick one of nine themes or create your own with light and dark backgrounds. Text
 
 ### Tabs, cards and saved layouts
 
-Reorder or hide tabs and cards, or build your own tab. Hiding a card also stops Hisingen from asking for its data. Save an arrangement as a layout and switch back to it later.
+Reorder or hide tabs and cards, or build your own tab. If you hide the last card that shows a reading that a report or alert uses, Hisingen asks whether to keep reading it. Save an arrangement as a layout and switch back to it later.
 
 <img src="../assets/screenshots/tour/settings-tabs.png" width="560" loading="lazy" alt="Tabs and Cards settings">
 
@@ -464,6 +530,10 @@ History stays in a local database and credentials in the macOS Keychain. **Scree
 Pick a folder under **Settings → Privacy & Data** and Hisingen saves a copy of the database there every week. It keeps the last four and one a month for a year. The copies include vehicle identifiers and saved places.
 
 <img src="../assets/screenshots/guide/automatic-backup.png" width="560" loading="lazy" alt="Automatic weekly backup settings">
+
+Restoring a backup first shows what it holds and what it would replace.
+
+Right-click the menu bar icon and open **Exceptions** to see warnings, stalled charging plans and stale readings across your cars.
 
 [Privacy policy](../PRIVACY.md) · [Data retention](data-retention.md)
 

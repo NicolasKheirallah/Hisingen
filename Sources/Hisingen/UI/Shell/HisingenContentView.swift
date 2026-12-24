@@ -137,7 +137,7 @@ struct HisingenContentView: View {
         TabRouting.resolve(composition: tabComposition, selected: selectedTab)
     }
 
-    var tabComposition: TabComposition { preferences.tabComposition }
+    var tabComposition: TabComposition { preferences.displayedTabComposition }
 
     /// The Settings tab, spelled once. Settings used to be reachable two ways at once — a
     /// controller-owned `settingsMode` flag and a tab — and the two disagreed: with the Settings
@@ -273,6 +273,9 @@ struct HisingenContentView: View {
         let layout = panelLayout
         let tab = currentTab
         return VStack(spacing: 0) {
+            if preferences.isDemoMode {
+                DemoModeBanner { onSettingsChanged(.demoMode(false)) }
+            }
             if showsFirstLaunchWelcome {
                 firstLaunchWelcomeCard
             }
@@ -606,6 +609,7 @@ struct HisingenContentView: View {
                             remoteCommandInProgress: remoteCommandInProgress,
                             inFlightCommandID: inFlightRemoteCommandID,
                             onRefresh: onRefresh,
+                            diagnostics: diagnostics,
                             layout: TabLayout.resolve(tabComposition, for: tab),
                             initialSection: carJumpTarget,
                             onNavigateToSettings: navigateToSettings,

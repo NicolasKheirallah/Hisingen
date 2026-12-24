@@ -109,6 +109,42 @@ extension ChargingSessionLedger {
         return updated
     }
 
+    /// Priced sessions a home charger timed the cable for, still without the plug-in comparison.
+    func sessionsMissingImmediateCost(vin: String, limit: Int = 400) -> [HistoricalChargingSession] {
+        (try? sql.query(sql: """
+            SELECT \(Self.chargingSessionColumns) FROM charging_sessions
+            WHERE vin = ? AND ended_at IS NOT NULL AND immediate_spot_cost IS NULL
+              AND wallbox_started_at IS NOT NULL AND wallbox_ended_at IS NOT NULL
+              AND spot_estimated_cost IS NOT NULL AND \(Self.eligibleForSpotCost)
+            ORDER BY started_at DESC LIMIT ?;
+            """) { statement in
+            try statement.bindText(vin, at: 1)
+            try statement.bindInt64(Int64(limit), at: 2)
+        } process: { try Self.sessionRows($0) }) ?? []
+    }
+
+    private func backfillImmediateSpotCosts(vin: String, prices: [ElectricityPricePoint]) -> Int {
+        var updated = 0
+        for session in sessionsMissingImmediateCost(vin: vin) {
+            guard !Task.isCancelled else { break }
+            guard let wallbox = session.wallbox, let pluggedIn = wallbox.startedAt, let unplugged = wallbox.endedAt,
+                  pluggedIn <= session.startedAt,
+                  let power = ChargingSavings.drawingPowerKw(chargingSamples(for: session.id)),
+                  let cost = ChargingSavings.immediateSpotCost(
+                      pluggedIn: pluggedIn, unplugged: unplugged, energyKwh: session.energyDeliveredKwh,
+                      powerKw: power, prices: prices) else { continue }
+            logOnFailure("plug-in comparison update") {
+                try sql.query(sql: "UPDATE charging_sessions SET immediate_spot_cost = ? WHERE id = ?;") { statement in
+                    try statement.bindDouble(cost, at: 1)
+                    try statement.bindText(session.id, at: 2)
+                    try statement.executeUpdate()
+                } process: { _ in }
+                updated += 1
+            }
+        }
+        return updated
+    }
+
     /// Computes spot costs for every uncosted completed session the price series fully
     /// covers, writing each result once. Sessions outside the price coverage stay untouched
     /// so a later pass with a wider series can still price them. Returns the update count.
@@ -129,6 +165,6 @@ extension ChargingSessionLedger {
             guard !Task.isCancelled else { break }
             if updateSpotEstimatedCost(for: session, cost: cost) { updated += 1 }
         }
-        return updated
+        return updated + backfillImmediateSpotCosts(vin: vin, prices: prices)
     }
 }

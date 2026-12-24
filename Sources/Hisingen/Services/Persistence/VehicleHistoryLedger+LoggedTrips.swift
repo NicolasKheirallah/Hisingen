@@ -36,7 +36,9 @@ extension VehicleHistoryLedger {
             for query in [
                 "DELETE FROM logged_trips WHERE id = ? AND vin = ?;",
                 "DELETE FROM trip_details WHERE trip_id = ? AND vin = ?;",
-                "DELETE FROM trip_tags WHERE trip_id = ? AND vin = ?;"
+                "DELETE FROM trip_import_batches WHERE trip_id = ? AND vin = ?;",
+                "DELETE FROM trip_tags WHERE trip_id = ? AND vin = ?;",
+                "DELETE FROM trip_extras WHERE trip_id = ? AND vin = ?;"
             ] {
                 try self.sql.query(sql: query) { stmt in
                     try stmt.bindText(id, at: 1)
@@ -49,7 +51,10 @@ extension VehicleHistoryLedger {
 
     /// Adds the journeys that are not stored yet, all of them or none, and returns how many were
     /// new. A journey already here keeps whatever the reader has since written on it.
-    func importJourneys(_ journeys: [JourneyLogImport.Journey]) -> Int? {
+    /// `fileName` names the batch, so that one import can be reversed on its own.
+    func importJourneys(_ journeys: [JourneyLogImport.Journey], fileName: String = "") -> Int? {
+        let batchID = UUID().uuidString
+        let importedAt = Date()
         do {
             var known: [String: Set<String>] = [:]
             var added = 0
@@ -59,6 +64,7 @@ extension VehicleHistoryLedger {
                     if known[vin] == nil { known[vin] = Set(self.loggedTrips(for: vin).map(\.id)) }
                     guard known[vin]?.insert(journey.trip.id).inserted == true else { continue }
                     try insert(journey.trip, replacing: false)
+                    try recordImportedTrip(journey.trip.id, vin: vin, batchID: batchID, fileName: fileName, at: importedAt)
                     if !journey.details.isEmpty {
                         try write(journey.details, tripID: journey.trip.id, vin: vin)
                     }
@@ -111,11 +117,14 @@ extension VehicleHistoryLedger {
         for record in recentTelemetry(for: vin, limit: 12_000, since: first.addingTimeInterval(-1)) {
             odometer[record.timestamp] = record.odometerKm
         }
+        let places = namedPlaces()
         return trips.map { trip in
             MileageLogExport.Line(
                 trip: trip, details: details[trip.id] ?? TripDetails(), purpose: purposes[trip.id],
                 startOdometerKm: logged[trip.id].map(\.startOdometerKm) ?? odometer[trip.startedAt],
-                endOdometerKm: logged[trip.id].map(\.endOdometerKm) ?? odometer[trip.endedAt])
+                endOdometerKm: logged[trip.id].map(\.endOdometerKm) ?? odometer[trip.endedAt],
+                startPlaceName: NamedPlace.at(latitude: trip.startLatitude, longitude: trip.startLongitude, in: places)?.name,
+                endPlaceName: NamedPlace.at(latitude: trip.endLatitude, longitude: trip.endLongitude, in: places)?.name)
         }
     }
 

@@ -14,11 +14,14 @@ struct HomeChargingStore {
     static let pairingsKey = "home_charging_pairings_v1"
     static let planRecordKey = "home_charging_plan_record_v1"
     static let planRecordsKey = "home_charging_plan_records_v1"
+    static let faultLogKey = "home_charging_fault_log_v1"
+    static let timerIntentsKey = "home_charging_timer_intents_v1"
     static let capturePresenceKey = "home_charging_capture_seen_v1"
     static let tibberHomeKey = "home_charging_tibber_home_v1"
     static let tibberNetworkFeeKey = "home_charging_tibber_network_fee_v1"
     static let gridTariffKey = "home_charging_grid_tariff_v1"
     static let tibberVendor = "tibber"
+    static let tibberDataVendor = "tibber-data-api"
     private static let nexBlueImportKey = "home_charging_nexblue_import_v1"
     private static let nexBlueRepriceKey = "home_charging_nexblue_reprice_v1"
 
@@ -95,6 +98,13 @@ struct HomeChargingStore {
     nonmutating func removePairing(identity: String) {
         guard let existing = pairing(identity: identity) else { return }
         pairings = pairings.filter { $0.identity != identity }
+        // The same charger can be paired to another car; its faults stay until the last one goes.
+        if !pairings.contains(where: { $0.chargerID == existing.chargerID }) {
+            var log = faultLog
+            log.remove(chargerID: existing.chargerID)
+            faultLog = log
+            setTimerIntent(nil, chargerID: existing.chargerID)
+        }
         setPlanRecord(nil, for: existing)
         if let receipt = nexBlueImport, receipt.chargerID == existing.chargerID {
             // The import receipt belongs to the charger that produced it; forgetting that charger
@@ -172,6 +182,42 @@ struct HomeChargingStore {
         return try? JSONDecoder.iso.decode(HomeChargingPlanRecord.self, from: data)
     }
 
+    func timerIntent(chargerID: String) -> HomeTimerIntent? {
+        timerIntents[chargerID]
+    }
+
+    nonmutating func setTimerIntent(_ intent: HomeTimerIntent?, chargerID: String) {
+        var all = timerIntents
+        all[chargerID] = intent
+        guard !all.isEmpty, let data = try? JSONEncoder.sortedISO.encode(all) else {
+            defaults.removeObject(forKey: Self.timerIntentsKey)
+            return
+        }
+        defaults.set(data, forKey: Self.timerIntentsKey)
+    }
+
+    private var timerIntents: [String: HomeTimerIntent] {
+        defaults.data(forKey: Self.timerIntentsKey)
+            .flatMap { try? JSONDecoder.iso.decode([String: HomeTimerIntent].self, from: $0) } ?? [:]
+    }
+
+    var faultLog: ChargerFaultLog {
+        get {
+            guard let data = defaults.data(forKey: Self.faultLogKey),
+                  let log = try? JSONDecoder.iso.decode(ChargerFaultLog.self, from: data) else {
+                return ChargerFaultLog()
+            }
+            return log
+        }
+        nonmutating set {
+            guard !newValue.events.isEmpty, let data = try? JSONEncoder.sortedISO.encode(newValue) else {
+                defaults.removeObject(forKey: Self.faultLogKey)
+                return
+            }
+            defaults.set(data, forKey: Self.faultLogKey)
+        }
+    }
+
     /// Whether the durable capture component has answered before. The sync only asks for it once it has.
     var captureComponentSeen: Bool {
         get { defaults.bool(forKey: Self.capturePresenceKey) }
@@ -243,8 +289,21 @@ struct HomeChargingStore {
     func tibberToken() throws -> String? { try keychain.readChargerCredentials(vendor: Self.tibberVendor) }
     func saveTibberToken(_ token: String) throws { try keychain.saveChargerCredentials(token, vendor: Self.tibberVendor) }
 
+    func tibberDataCredentials() -> TibberDataCredentials? {
+        guard let text = (try? keychain.readChargerCredentials(vendor: Self.tibberDataVendor)) ?? nil else { return nil }
+        return try? JSONDecoder().decode(TibberDataCredentials.self, from: Data(text.utf8))
+    }
+    func saveTibberDataCredentials(_ value: TibberDataCredentials) throws {
+        let data = try JSONEncoder().encode(value)
+        try keychain.saveChargerCredentials(String(decoding: data, as: UTF8.self), vendor: Self.tibberDataVendor)
+    }
+    func deleteTibberDataCredentials() throws {
+        try keychain.deleteChargerCredentials(vendor: Self.tibberDataVendor)
+    }
+
     /// The token goes first: if it cannot be deleted, Tibber stays connected and can be tried again.
     func clearTibber() throws {
+        try deleteTibberDataCredentials()
         try keychain.deleteChargerCredentials(vendor: Self.tibberVendor)
         clearTibberHome()
     }
@@ -310,7 +369,7 @@ struct HomeChargingStore {
     func deleteAllCredentials() -> Bool {
         var deletions: [() throws -> Void] = [keychain.deleteHomeAssistantToken]
         let vendors = ChargerSource.allCases.filter(\.isDirect).map(\.rawValue)
-            + [Self.tibberVendor, HouseMeterStore.vendor]
+            + [Self.tibberVendor, Self.tibberDataVendor, HouseMeterStore.vendor]
         deletions += vendors.map { vendor in { try keychain.deleteChargerCredentials(vendor: vendor) } }
         var complete = true
         for delete in deletions {
@@ -334,6 +393,8 @@ struct HomeChargingStore {
     func eraseAll() -> Bool {
         clearPairing()
         defaults.removeObject(forKey: Self.addressKey)
+        defaults.removeObject(forKey: Self.faultLogKey)
+        defaults.removeObject(forKey: Self.timerIntentsKey)
         defaults.removeObject(forKey: Self.capturePresenceKey)
         clearTibberHome()
         defaults.removeObject(forKey: Self.gridTariffKey)

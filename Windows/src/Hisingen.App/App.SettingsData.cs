@@ -67,6 +67,8 @@ public sealed partial class App
         }
     }
 
+    internal VehicleHistoryStore? SettingsHistoryStore => history;
+
     private async Task<string?> HandleSettingsHistoryExport(HistoryExportArgs args)
     {
         var scope = args.Scope;
@@ -82,17 +84,27 @@ public sealed partial class App
         {
             if (args.Dataset is { } dataset && dataset != SettingsHistoryDataset.Trips)
             {
-                if (historyStore is null)
+                if (historyStore is null || args.DestinationPath is not { } destination)
                 {
                     return null;
                 }
 
                 return await Task.Run(() => CreateDatasetExport(
-                    historyStore, scope, dataset, args.Format));
+                    historyStore, scope, dataset, args.Format, destination, args.CancellationToken));
             }
 
             var result = await Task.Run(() => RecentTripExport.Create(store, scope, args.Format));
-            return session?.SelectedScope() == scope ? result : null;
+            if (result is null || args.DestinationPath is not { } path || session?.SelectedScope() != scope)
+            {
+                return null;
+            }
+
+            await File.WriteAllTextAsync(path, result, args.CancellationToken);
+            return path;
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
         }
         catch (Exception exception)
         {
@@ -102,15 +114,16 @@ public sealed partial class App
     }
 
     /// <summary>
-    /// One non-trip dataset as the same audited CSV/JSON the Log surface writes. Columns are the
-    /// union of the stored payload keys, the VIN and precise coordinates are removed, and rows are
-    /// read newest first from the selected vehicle's own scope.
+    /// One non-trip dataset as audited CSV/JSON, paged from a snapshot straight into the chosen
+    /// file. Returns the destination when it was written, or null when there were no rows.
     /// </summary>
     private static string? CreateDatasetExport(
         VehicleHistoryStore history,
         TripHistoryScope scope,
         SettingsHistoryDataset dataset,
-        HistoryExportFormat format)
+        HistoryExportFormat format,
+        string destinationPath,
+        CancellationToken cancellationToken)
     {
         var kind = dataset switch
         {
@@ -127,102 +140,16 @@ public sealed partial class App
             SettingsHistoryDataset.Maintenance => HistoryKind.Maintenance,
             _ => HistoryKind.Activity
         };
-        var records = history.Read(scope, kind, limit: int.MaxValue);
-        if (records.Count == 0)
-        {
-            return null;
-        }
-
-        // Two passes over the already-materialised records, disposing each JsonDocument as soon
-        // as its record is processed. The union of keys is only known after the first pass, so
-        // the second pass re-parses each payload; that trades CPU for never retaining every
-        // parsed document beside the payload list and the finished rows. The records list
-        // itself stays (it comes from the store read), but it is no longer multiplied by a
-        // co-resident JsonDocument per row.
-        var keys = new SortedSet<string>(StringComparer.Ordinal);
-        var parsedCount = 0;
-        foreach (var record in records)
-        {
-            try
-            {
-                using var document = JsonDocument.Parse(record.Payload);
-                if (document.RootElement.ValueKind == JsonValueKind.Object)
-                {
-                    foreach (var property in document.RootElement.EnumerateObject())
-                    {
-                        if (!IsExcludedDatasetKey(property.Name))
-                        {
-                            keys.Add(property.Name);
-                        }
-                    }
-                }
-
-                parsedCount++;
-            }
-            catch (JsonException)
-            {
-                // A malformed row is skipped rather than emitted as a half-filled CSV line.
-            }
-        }
-
-        if (parsedCount == 0)
-        {
-            return null;
-        }
-
-        var columns = new List<string> { AppStrings.Get("Parity.RecordedAt", AppStrings.Get("Parity.RecordedAt", "Recorded At")), AppStrings.Get("Parity.RecordId", AppStrings.Get("Parity.RecordId", "Record ID")) };
-        columns.AddRange(keys);
-        var rows = new List<IReadOnlyList<string>>(parsedCount);
-        foreach (var record in records)
-        {
-            try
-            {
-                using var document = JsonDocument.Parse(record.Payload);
-                var row = new List<string>(columns.Count)
-                {
-                    record.RecordedAt.ToString("O", CultureInfo.InvariantCulture),
-                    record.Id.ToString(CultureInfo.InvariantCulture)
-                };
-                foreach (var key in keys)
-                {
-                    row.Add(document.RootElement.TryGetProperty(key, out var value)
-                        ? DatasetCell(value)
-                        : string.Empty);
-                }
-
-                rows.Add(row);
-            }
-            catch (JsonException)
-            {
-                // The same payload failed to parse in the first pass; it stays skipped.
-            }
-        }
-
-        var title = dataset.ToString();
         var request = new HistoryExportRequest(
             HistoryExportScope.FullHistory, null, includePreciseLocation: false, format,
             redactVin: true, generatedAt: DateTimeOffset.UtcNow);
-        return new HistoryExporter(request).Export(
-            new HistoryDataset(title, columns, rows));
+        var rows = HistoryDatasetFileExport.Write(
+            history, scope, kind, dataset.ToString(),
+            AppStrings.Get("Parity.RecordedAt", "Recorded At"),
+            AppStrings.Get("Parity.RecordId", "Record ID"),
+            request, destinationPath, cancellationToken);
+        return rows == 0 ? null : destinationPath;
     }
-
-    private static readonly HashSet<string> ExcludedDatasetKeys = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "vin", "latitude", "longitude", "lat", "lon", "address",
-        "startLatitude", "startLongitude", "endLatitude", "endLongitude"
-    };
-
-    private static bool IsExcludedDatasetKey(string key) => ExcludedDatasetKeys.Contains(key);
-
-    private static string DatasetCell(JsonElement value) => value.ValueKind switch
-    {
-        JsonValueKind.String => value.GetString() ?? string.Empty,
-        JsonValueKind.Number => value.GetRawText(),
-        JsonValueKind.True => "true",
-        JsonValueKind.False => "false",
-        JsonValueKind.Null or JsonValueKind.Undefined => string.Empty,
-        _ => value.GetRawText()
-    };
 
     private async Task<SettingsActionResult> HandleSettingsDataWipe(DataWipeArgs args)
     {

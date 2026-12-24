@@ -32,7 +32,7 @@ struct OutdoorAirQualityTests {
         let query = try #require(components.queryItems)
         #expect(query.contains(URLQueryItem(name: "latitude", value: "57.71")))
         #expect(query.contains(URLQueryItem(name: "longitude", value: "11.97")))
-        #expect(query.contains(URLQueryItem(name: "current", value: "european_aqi,pm2_5")))
+        #expect(query.contains(URLQueryItem(name: "current", value: "european_aqi,pm2_5,alder_pollen,birch_pollen,grass_pollen,mugwort_pollen,olive_pollen,ragweed_pollen")))
         #expect(!url.absoluteString.contains("708870"))
     }
 

@@ -92,7 +92,11 @@ extension RefreshCoordinator {
             let intervalState = Self.signposter.beginInterval("fetchVehicleState")
             do {
                 let cachePolicy: VehicleFetchCachePolicy = trigger == .manual ? .bypassDisplayCaches : .respectTTL
-                let state = try await api.fetchVehicleState(vin: vin, features: features, cachePolicy: cachePolicy)
+                let cause: DataPortalCause = confirmationFeatures != nil ? .confirmation
+                    : (trigger == .manual ? .manual : .scheduled)
+                let state = try await DataPortalCause.$current.withValue(cause) {
+                    try await api.fetchVehicleState(vin: vin, features: features, cachePolicy: cachePolicy)
+                }
                 Self.signposter.endInterval("fetchVehicleState", intervalState)
                 guard requestGeneration == generation, !Task.isCancelled else { return }
                 task = nil
@@ -130,6 +134,11 @@ extension RefreshCoordinator {
             refreshedFeatures: refreshedFeatures,
             imageBackfill: backfill
         )
+        let known = latestAuthoritative.flatMap {
+            $0.identity.vin == state.identity.vin ? $0.freshness.capabilityLog : nil
+        }
+        authoritative.freshness.capabilityLog = CapabilityChangeLog.updating(
+            known, with: state, account: preferences.activeAccountID(for: api.brand), at: now())
         // Command receipts and optimistic locks are coordinator-owned presentation state,
         // never provider telemetry or durable history.
         authoritative.stripPresentationState()
@@ -145,6 +154,7 @@ extension RefreshCoordinator {
         if !isRateLimited { rateLimitedUntil = nil }
         stateStore.save(authoritative)
         SpotlightIndexer.indexVehicle(authoritative, nickname: preferences.vehicleNickname(for: authoritative.identity.vin))
+        SpotlightHistoryIndexer.refresh(preferences: preferences)
         publishWidgetSnapshot?(authoritative)
         let confirmed = confirmations.observe(authoritative, vin: latest?.identity.vin)
         let displayed = commandPresentation(

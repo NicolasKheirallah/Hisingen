@@ -57,9 +57,13 @@ Hisingen contacts these only after you set them up.
 | Home Assistant | Your access token, charger requests, commands and charging plans, to the address you enter |
 | NexBlue, Easee or Zaptec | Your sign-in for that service, then requests for charger status and sessions, charger commands and, where supported, schedules |
 | Tibber | Your access token, and requests for your home's prices, consumption, production and live power |
+| Tibber Data API (optional) | Your own client ID and secret and the sign-in tokens, and requests for your home's prices |
 | Perific | Your sign-in for that service, then requests for house-meter readings |
 | Elpriset just nu.se | The price zone and date |
 | ENTSO-E | Your token, the price zone and the dates |
+| Octopus Energy | The Agile region letter and dates, only after you turn that region on. No account or key |
+| A webhook in an automation rule | The rule's identifier, the kind of start and the time, to the address you enter. No VIN or location |
+| evcc | A read request to the local address you enter. No token and no commands |
 | Electricity Maps | Your token and the grid zone |
 | ntfy | The title and text of each phone alert, to `ntfy.sh` or the server you enter |
 
@@ -137,7 +141,7 @@ Exports are created when you ask for them and can contain VINs, times and locati
 
 - **Notifications** can show details such as battery level or lock state on your lock screen. Control this in macOS settings, or turn on **Private Notification Banners**.
 - **Logs and diagnostics** stay on your Mac. Hisingen is written not to log passwords, tokens or API keys. A log of recent requests with sensitive values removed is kept for 24 hours. Review a diagnostic export before you share it.
-- **Spotlight** can show the vehicle's name, battery, range and charging state on your Mac. The VIN is not added to the index. If you turn on **Find trips in Spotlight** in Log Setup, the distance, date and named places of your trips are added too. That index stays on your Mac, holds no coordinates, and is cleared when you turn the option off, sign out or erase the data.
+- **Spotlight** can show the vehicle's name, battery, range and charging state on your Mac. The VIN is not added to the index. If you turn on **Find trips and charges in Spotlight** under Privacy, the date and the distance or energy of your trips and charges are added too, without places, coordinates or notes. Trips marked Private are left out unless you also turn on **Include private trips**. That index stays on your Mac and is cleared when you turn the option off, sign out or erase the data.
 
 ## 9. What not to share publicly
 

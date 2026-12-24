@@ -392,7 +392,9 @@ struct HistorySpanChart: View {
         let pad = max((high - low) * 0.1, 0.5)
         HistoryScrubChart(items: spans, date: { $0.start }, ruleUnit: unit, callout: { span in
             "\(Format.dateFormatter.string(from: span.start)) · \(L10n.format("%@ to %@", format(span.low), format(span.high)))"
-        }) {
+        }, value: { $0.high },
+           source: L10n.text("Calculated from recorded readings"),
+           spacing: .every(unit == .day ? 86_400 : 604_800)) {
             ForEach(spans) { span in
                 BarMark(x: .value(L10n.text("Date"), span.start, unit: unit),
                         yStart: .value(title, span.low), yEnd: .value(title, max(span.high, span.low + (high - low) * 0.008)),

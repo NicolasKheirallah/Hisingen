@@ -75,10 +75,10 @@ struct VehicleOTACapabilities: Codable, Equatable, Sendable {
         let supportsChargeNowTimerOverride: Bool
         /// Whether the vehicle supports plug & charge.
         let supportsPlugAndCharge: Bool
-        /// The identifier the car presents to a charger (`Charging.plug_and_charge_pcid`, wire
-        /// field 20). The support flag alone is a contract claim; the pair is what proves a
-        /// usable plug-and-charge setup, and the two disagree on the C3 backend.
-        let plugAndChargeIdentifier: String?
+        /// Whether the car returned the contract certificate ID it would present to a charger
+        /// (`Charging` 35.20). The ID itself is never kept, so it cannot be shown or exported.
+        /// Presence does not say that Plug & Charge is activated.
+        let hasPlugAndChargeCertificate: Bool
         /// Minimum charge amperage limit.
         let chargeAmperageMinLimit: Int
         /// Maximum charge amperage limit.
@@ -158,7 +158,7 @@ struct VehicleOTACapabilities: Codable, Equatable, Sendable {
          supportsWindowsControl: Bool = false,
          supportsAirPurificationRemoteStart: Bool = false,
          supportsPlugAndCharge: Bool = false,
-         plugAndChargeIdentifier: String? = nil,
+         hasPlugAndChargeCertificate: Bool = false,
          supportsSunroofControl: Bool? = nil,
          climatizationType: VehicleClimatizationType? = nil,
          climatizationHeatingType: VehicleClimatizationHeatingType? = nil,
@@ -179,7 +179,7 @@ struct VehicleOTACapabilities: Codable, Equatable, Sendable {
                             supportsTargetChargeLevel: supportsTargetChargeLevel,
                             supportsChargeNowTimerOverride: supportsChargeNowTimerOverride,
                             supportsPlugAndCharge: supportsPlugAndCharge,
-                            plugAndChargeIdentifier: plugAndChargeIdentifier,
+                            hasPlugAndChargeCertificate: hasPlugAndChargeCertificate,
                             chargeAmperageMinLimit: chargeAmperageMinLimit,
                             chargeAmperageMaxLimit: chargeAmperageMaxLimit,
                             targetChargeLevelPercentageMinLimit: targetChargeLevelPercentageMinLimit)
@@ -219,7 +219,7 @@ struct VehicleOTACapabilities: Codable, Equatable, Sendable {
     var supportsTargetChargeLevel: Bool { charging.supportsTargetChargeLevel }
     var supportsChargeNowTimerOverride: Bool { charging.supportsChargeNowTimerOverride }
     var supportsPlugAndCharge: Bool { charging.supportsPlugAndCharge }
-    var plugAndChargeIdentifier: String? { charging.plugAndChargeIdentifier }
+    var hasPlugAndChargeCertificate: Bool { charging.hasPlugAndChargeCertificate }
     var chargeAmperageMinLimit: Int { charging.chargeAmperageMinLimit }
     var chargeAmperageMaxLimit: Int { charging.chargeAmperageMaxLimit }
     var targetChargeLevelPercentageMinLimit: Int { charging.targetChargeLevelPercentageMinLimit }
@@ -269,7 +269,7 @@ struct VehicleOTACapabilities: Codable, Equatable, Sendable {
         case supportsChargeNowTimerOverride, chargeAmperageMinLimit, chargeAmperageMaxLimit
         case targetChargeLevelPercentageMinLimit, supportsWindowsControl
         case supportsAirPurificationRemoteStart, supportsPlugAndCharge, supportsSunroofControl
-        case plugAndChargeIdentifier, climatizationType, climatizationMaximumRuntimeMinutes
+        case plugAndChargeIdentifier, hasPlugAndChargeCertificate, climatizationType, climatizationMaximumRuntimeMinutes
         case climatizationHeatingType, supportsAutomaticSeatAndWheelHeating
         case userIsLinked, userIsOwner, registrationPlate, unknownWireFields
     }
@@ -290,7 +290,9 @@ struct VehicleOTACapabilities: Codable, Equatable, Sendable {
             supportsTargetChargeLevel: c.decode(Bool.self, forKey: .supportsTargetChargeLevel),
             supportsChargeNowTimerOverride: c.decode(Bool.self, forKey: .supportsChargeNowTimerOverride),
             supportsPlugAndCharge: c.decode(Bool.self, forKey: .supportsPlugAndCharge),
-            plugAndChargeIdentifier: c.decodeIfPresent(String.self, forKey: .plugAndChargeIdentifier),
+            // Earlier caches stored the ID. Only its presence is read back, and it is not written again.
+            hasPlugAndChargeCertificate: c.decodeIfPresent(Bool.self, forKey: .hasPlugAndChargeCertificate)
+                ?? (c.decodeIfPresent(String.self, forKey: .plugAndChargeIdentifier) != nil),
             chargeAmperageMinLimit: c.decode(Int.self, forKey: .chargeAmperageMinLimit),
             chargeAmperageMaxLimit: c.decode(Int.self, forKey: .chargeAmperageMaxLimit),
             targetChargeLevelPercentageMinLimit: c.decode(Int.self, forKey: .targetChargeLevelPercentageMinLimit)
@@ -348,7 +350,7 @@ struct VehicleOTACapabilities: Codable, Equatable, Sendable {
         try c.encode(features.supportsWindowsControl, forKey: .supportsWindowsControl)
         try c.encode(features.supportsAirPurificationRemoteStart, forKey: .supportsAirPurificationRemoteStart)
         try c.encode(charging.supportsPlugAndCharge, forKey: .supportsPlugAndCharge)
-        try c.encodeIfPresent(charging.plugAndChargeIdentifier, forKey: .plugAndChargeIdentifier)
+        try c.encode(charging.hasPlugAndChargeCertificate, forKey: .hasPlugAndChargeCertificate)
         try c.encodeIfPresent(features.supportsSunroofControl, forKey: .supportsSunroofControl)
         try c.encodeIfPresent(features.climatizationType, forKey: .climatizationType)
         try c.encodeIfPresent(features.climatizationHeatingType, forKey: .climatizationHeatingType)

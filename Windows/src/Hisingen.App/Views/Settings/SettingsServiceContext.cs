@@ -173,6 +173,9 @@ public sealed class HistoryExportArgs : EventArgs
     public SettingsHistoryDataset? Dataset { get; init; }
     public bool IncludePreciseLocation { get; init; }
     public TripHistoryScope? Scope { get; init; }
+    /// <summary>The file the host writes. The completion returns this path when it did.</summary>
+    public string? DestinationPath { get; init; }
+    public CancellationToken CancellationToken { get; init; }
     public TaskCompletionSource<string?>? Completion { get; init; }
 }
 
@@ -220,6 +223,7 @@ public sealed class NotificationTestArgs : EventArgs
 public sealed class SettingsServiceContext
 {
     public Func<TripHistoryScope?>? SelectedScope { get; set; }
+    public Func<Hisingen.Persistence.History.VehicleHistoryStore?>? CurrencyRepairStore { get; set; }
     public Action? ApplyGarageVisibility { get; set; }
     public Action? ApplyGaragePreferences { get; set; }
     public Action? RefreshEnergyPrices { get; set; }

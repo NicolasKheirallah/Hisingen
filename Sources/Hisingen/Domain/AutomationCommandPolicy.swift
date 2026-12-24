@@ -24,6 +24,17 @@ enum AutomationCommandPolicy {
         command.risk == .routine
     }
 
+    static let chargeTargets = Array(stride(from: 50, through: 100, by: 10))
+    static let chargeCurrents = [6, 8, 10, 13, 16]
+
+    static func allowsFromRule(_ command: RemoteCommand, chargeValues: Bool) -> Bool {
+        switch command {
+        case .setChargeTarget(let target): return chargeValues && (50...100).contains(target)
+        case .setAmpLimit(let amps): return chargeValues && (6...32).contains(amps)
+        default: return allows(command)
+        }
+    }
+
     /// The actions offered when the reader builds a schedule or a trigger. Only the ones a
     /// reader actually plans around: locking, closing the windows, climate and cabin cleaning,
     /// and the charging override. Charge targets and timers are one-off settings, not events.

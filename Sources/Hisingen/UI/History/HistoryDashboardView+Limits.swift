@@ -6,83 +6,98 @@ import SwiftUI
 // a petrol car to compare with, and public charging plans.
 
 extension HistoryDashboardView {
+    /// The stored figures the card is drawn from, read together off the view.
+    struct Limits {
+        var budget: ChargingBudget?
+        var lease: LeaseTerms?
+        var plans: [SubscriptionComparison] = []
+    }
+
+    /// Read again after a load and when one of the sheets that edit them closes.
+    var limitsKey: String {
+        "\(state.identity.vin)_\(snapshotRevision)_\(showChargingBudget)_\(showLease)_\(showContracts)"
+    }
+
+    func loadLimits() async {
+        let vin = state.identity.vin
+        let budget = preferences.monthlyChargingBudget > 0 && state.powertrain.hasElectricRange ? await history.chargingBudget() : nil
+        let plans = state.powertrain.hasElectricRange ? await history.subscriptionComparisons() : []
+        guard !Task.isCancelled else { return }
+        limits = Limits(budget: budget,
+                        lease: history.database.ownershipRecords(LeaseTerms.self, kind: .lease, vin: vin).first,
+                        plans: plans)
+    }
+
     var limitsCard: some View {
-        let budget = budgetStatus
-        let lease = LeaseProgress(logSettings.lease, odometerKm: state.maintenance.odometerKm.map(Double.init))
-        let petrol = petrolComparison
-        let plans = chargingPlanResults
-        let isEmpty = budget == nil && lease == nil && petrol == nil && plans.isEmpty
+        let lease = LeaseProgress(limits.lease, odometerKm: state.maintenance.odometerKm.map(Double.init))
+        let isEmpty = limits.budget == nil && lease == nil && limits.plans.isEmpty
         return HistoryCardSurface {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     HistorySectionHeading(symbol: "target", title: L10n.text("Budget and Lease"), color: HisingenTheme.ink)
                     Spacer()
-                    Button(L10n.text("Log Setup…")) { showLogSetup = true }
-                        .buttonStyle(.hisSecondary)
-                        .controlSize(.small)
+                    limitsMenu
                 }
                 if isEmpty {
                     Text(L10n.text("Set a monthly budget, your lease or a petrol car to compare with, and the result shows here."))
                         .hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if let budget { budgetRows(budget) }
-                if let lease {
-                    if budget != nil { PanelRule() }
-                    leaseRows(lease)
-                }
-                if let petrol {
-                    if budget != nil || lease != nil { PanelRule() }
-                    petrolRows(petrol)
-                }
-                if !plans.isEmpty {
-                    if budget != nil || lease != nil || petrol != nil { PanelRule() }
-                    ForEach(plans) { planRows($0) }
-                }
+                if let budget = limits.budget { budgetRows(budget) }
+                if let lease, let terms = limits.lease { leaseRows(lease, currencyCode: terms.currencyCode) }
+                ForEach(limits.plans, id: \.network) { planRows($0) }
+                comparisonRows
             }
         }
     }
 
-    // MARK: - Figures
-
-    private var budgetStatus: BudgetStatus? {
-        guard let month = Calendar.current.dateInterval(of: .month, for: Date()) else { return nil }
-        let currency = chargingCurrency(preferences.currencySymbol)
-        // Sessions in another currency are left out: adding them would be a made-up sum.
-        let spent = snapshot.reportSessions.reduce(0.0) { sum, session in
-            guard month.contains(session.startedAt), session.id != sessionPendingDeletion?.id else { return sum }
-            let price = session.resolvedCostAndCurrency(
-                policy: preferences.electricityRatePolicy, fallbackPricePerKwh: preferences.electricityPricePerKwh,
-                fallbackCurrency: preferences.currencySymbol)
-            return price.currency == currency ? sum + price.amount : sum
+    private var limitsMenu: some View {
+        Menu(L10n.text("Edit")) {
+            if state.powertrain.hasElectricRange {
+                Button(L10n.text("Charging Budget…")) { showChargingBudget = true }
+            }
+            Button(L10n.text("Lease")) { showLease = true }
+            if state.powertrain.hasElectricRange {
+                Button(L10n.text("Dated electricity contracts")) { showContracts = true }
+            }
         }
-        return BudgetStatus(budget: logSettings.monthlyBudget, spent: spent)
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .hisType(.label)
     }
 
-    /// The page this card is on has no period of its own, so these run from New Year.
-    private var thisYear: YearReview? {
-        logDerived.years.first { $0.year == Calendar.current.component(.year, from: Date()) }
+    /// Fuel beside electricity: a hybrid's own fill-ups, or a petrol car the reader describes.
+    @ViewBuilder
+    private var comparisonRows: some View {
+        let price = effectiveLifetimePricePerKwh()
+        if state.powertrain.hasCombustionEngine {
+            let hybrid = HybridCosts.build(months: lifetime.months, fills: lifetime.fuelEntries, currency: preferences.currencySymbol)
+            // A car that never plugs in has nothing to put beside its fuel.
+            if hybrid.electricityKwh > 0 { HybridCostSection(preferences: preferences, costs: hybrid) }
+        } else if let use = lifetime.comparableUse, price > 0 {
+            PetrolComparisonSection(preferences: preferences, since: use.since, distanceKm: use.distanceKm,
+                                    chargingCost: use.energyKwh * price)
+        }
     }
 
-    private var petrolComparison: PetrolComparison? {
-        guard state.powertrain.hasElectricRange, !state.powertrain.hasCombustionEngine, let thisYear else { return nil }
-        let distance = thisYear.distanceKm
-        let cost = thisYear.averageConsumption.flatMap {
-            HistoryInsights.costPer100Km(consumptionKwhPer100Km: $0,
-                                         pricePerKwh: logDerived.paidPriceThisYear ?? effectiveLifetimePricePerKwh())
-        }.map { $0 * distance / 100 }
-        return PetrolComparison(distanceKm: distance, electricCost: cost, pricePerLitre: logSettings.petrolPricePerLitre,
-                                litresPer100Km: logSettings.petrolLitresPer100Km)
+    var leaseSheet: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(L10n.text("Lease mileage")).hisType(.heading, weight: .semibold).accessibilityAddTraits(.isHeader)
+            LeaseRecordView(history: history, context: OwnershipContext(
+                vin: state.identity.vin,
+                latest: state.maintenance.odometerKm.map { OdometerReading(date: state.dataTimestamp, km: Double($0)) }))
+            HStack {
+                Spacer()
+                Button(L10n.text("Close"), role: .cancel) { showLease = false }
+                    .keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(16)
+        .frame(width: 380)
     }
 
-    private var chargingPlanResults: [PublicChargingPlanResult] {
-        guard !logSettings.chargingPlans.isEmpty else { return [] }
-        guard let year = Calendar.current.dateInterval(of: .year, for: Date()) else { return [] }
-        // Fees before the log began have no charges to set against them.
-        let first = max(year.start, snapshot.recordedSince ?? year.start)
-        return PublicChargingPlanResult.build(logSettings.chargingPlans,
-                                              sessions: snapshot.reportSessions.filter { year.contains($0.startedAt) },
-                                              days: Date().timeIntervalSince(first) / 86_400)
+    var contractsSheet: some View {
+        ElectricityContractsSheet(binder: PreferenceBinder(preferences: preferences, notify: { _ in }, bump: {}), history: history)
     }
 
     private func money(_ amount: Double, decimals: Int = 0) -> String {
@@ -91,17 +106,24 @@ extension HistoryDashboardView {
 
     // MARK: - Rows
 
-    private func budgetRows(_ status: BudgetStatus) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            limitHeading(L10n.text("Charging this month"), value: L10n.format("%@ of %@", money(status.spent), money(status.budget)))
-            limitBar(status.fractionUsed, marker: nil, over: status.isOver)
-            if let forecast = status.forecast {
-                limitNote(L10n.format("At this pace the month ends at %@.", money(forecast)), warns: status.headsOver)
+    private func budgetRows(_ status: ChargingBudget) -> some View {
+        let budget = preferences.monthlyChargingBudget
+        return VStack(alignment: .leading, spacing: 6) {
+            limitHeading(L10n.text("Charging this month"),
+                         value: status.mixedCurrency ? "–" : L10n.format("%@ of %@", money(status.spent), money(budget)))
+            if status.mixedCurrency {
+                limitNote(L10n.text("This month has costs in more than one currency, so they are not added up."), warns: false)
+            } else {
+                limitBar(status.spent / budget, marker: nil, over: status.isOver(budget, .spent))
+                if let projected = status.projected {
+                    limitNote(L10n.format("At this pace the month ends at %@.", money(projected)), warns: status.isOver(budget, .projected))
+                }
             }
+            limitNote(L10n.text("All cars"), warns: false)
         }
     }
 
-    private func leaseRows(_ lease: LeaseProgress) -> some View {
+    private func leaseRows(_ lease: LeaseProgress, currencyCode: String) -> some View {
         let unit = preferences.distanceUnit
         func distance(_ km: Double) -> String { Format.distance(km: km, decimals: 0, unit: unit, grouped: true) }
         return VStack(alignment: .leading, spacing: 6) {
@@ -118,33 +140,21 @@ extension HistoryDashboardView {
                 KVRow(L10n.text("At the end, at this pace"), distance(projected), symbol: "flag.checkered")
             }
             if let cost = lease.excessCost {
-                KVRow(L10n.text("Cost of the excess"), money(cost), symbol: "creditcard", warning: true)
+                KVRow(L10n.text("Cost of the excess"), TripExtra.format(cost, currencyCode: currencyCode), symbol: "creditcard", warning: true)
             }
         }
     }
 
-    private func petrolRows(_ petrol: PetrolComparison) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            limitHeading(L10n.text("Compared with petrol"), value: L10n.text("This Year"))
-            KVRow(L10n.text("Electricity for the distance driven"), money(petrol.electricCost), symbol: "bolt")
-            KVRow(L10n.text("Petrol for the same distance"), money(petrol.petrolCost), symbol: "fuelpump")
-            KVRow(petrol.saved >= 0 ? L10n.text("Saved") : L10n.text("Extra cost"), money(abs(petrol.saved)), symbol: "equal")
-        }
-    }
-
-    private func planRows(_ result: PublicChargingPlanResult) -> some View {
-        let network = preferences.privacyRedactionEnabled ? L10n.text("Charging plan") : result.plan.network
+    private func planRows(_ plan: SubscriptionComparison) -> some View {
+        let network = preferences.privacyRedactionEnabled ? L10n.text("Charging plan") : plan.network
+        func amount(_ value: Double) -> String { Format.currency(value, symbol: plan.currency) }
         return VStack(alignment: .leading, spacing: 6) {
-            limitHeading(network, value: Format.energyKwh(result.energyKwh))
-            if let saved = result.saved {
-                limitNote(saved >= 0
-                          ? L10n.format("Saved %@ this year, after its fee.", money(saved))
-                          : L10n.format("Cost %@ more than it saved this year.", money(-saved)),
-                          warns: saved < 0)
-            }
-            if let breakEven = result.breakEvenKwhPerMonth, breakEven > 0 {
-                KVRow(L10n.text("Pays for itself from"), L10n.format("%@ a month", Format.energyKwh(breakEven, decimals: 0)), symbol: "scalemass")
-            }
+            limitNote(plan.saved >= 0
+                      ? L10n.format("%@: saved %@ over %d months.", network, amount(plan.saved), plan.months)
+                      : L10n.format("%@: cost %@ more over %d months.", network, amount(-plan.saved), plan.months),
+                      warns: plan.saved < 0)
+            limitNote(L10n.format("%d sessions: %@ charging plus %@ fees, %@ at the standard price.", plan.sessions,
+                                  amount(plan.chargingCost), amount(plan.fees), amount(plan.standardCost)), warns: false)
         }
     }
 

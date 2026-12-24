@@ -75,7 +75,9 @@ A Polestar command waits up to 15 seconds for a reply. If none arrives, Hisingen
 
 - **Retry** appears only when the failure proves the command did not run.
 - **Undo** appears for 30 seconds after a reversible command.
-- **Routines**, on the Plan tab, run a saved sequence of commands. Each step is checked like a single command, and the routine stops at the first failure.
+- **Routines**, on the Plan tab, run a saved sequence of commands. Every step is checked before the first one is sent. If one of them cannot run, nothing is sent and the routine says why. Each step is checked again on its turn, and the routine stops at the first failure.
+- **Wait for the car to confirm**, in the routine editor, holds the next step until a new reading from the same car shows the effect. The run stops if the car does not confirm in five minutes, if you stop it, or if the car or account changes. The choice is missing for steps the car never reports, such as climate on a Volvo.
+- After a run, each step shows **Confirmed by the car**, **Sent**, **Uncertain**, **Not sent** or **Skipped**. You can pick steps that were not sent or were skipped and run them again. Sent and uncertain steps are never offered, because the car may already have acted.
 
 ## Home charger commands
 

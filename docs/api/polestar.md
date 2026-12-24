@@ -57,3 +57,13 @@ Requests share one refresh path, with cooldowns per reading. An optional reading
 Include the Hisingen and macOS versions, the model and year, the feature, and whether the problem is constant. Do not include passwords, tokens, a full VIN, coordinates or raw responses. Send security reports through the [security policy](../../SECURITY.md).
 
 Hisingen is not affiliated with or endorsed by Polestar Performance AB.
+
+## Findings without a supported path
+
+### On-demand battery conditioning
+
+Checked in December 2026. Hisingen reads `manualPreconditioning` status and the climate timers' `batteryPreconditioning` preset. Neither is a command: the repository holds no documented method that starts or stops battery conditioning, and the preset only says what a timer is set to do. A control needs a documented or authorised write method and a reading that changes independently of the request.
+
+### 12 V battery level
+
+Checked in December 2026. The sources Hisingen decodes report the 12 V battery only as a warning (`lowVoltageBatteryWarning` on the Developer Portal, field 38 on the health message). None reports a voltage or a percentage, so Hisingen shows the warning and no level. A percentage will not be inferred from a voltage.

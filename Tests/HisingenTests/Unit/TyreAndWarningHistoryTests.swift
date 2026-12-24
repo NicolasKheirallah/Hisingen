@@ -300,7 +300,7 @@ struct TyreAndWarningHistoryTests {
             return Int(stmt.columnInt64(at: 0) ?? 0)
         }
         #expect(version == VehicleDatabase.latestSchemaVersion)
-        // Version 13 adds monthly rollups and currency provenance for price-bearing history.
-        #expect(VehicleDatabase.latestSchemaVersion == 13)
+        // Version 14 adds the charging planner's own plan records.
+        #expect(VehicleDatabase.latestSchemaVersion == 14)
     }
 }

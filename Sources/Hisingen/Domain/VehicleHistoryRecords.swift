@@ -96,7 +96,8 @@ struct WallboxMeasurement: Codable, Equatable, Sendable {
     var costAssumptions: [String]
     var missingKwh: Double?
     var currency: String?
-    /// How the session was matched to its vehicle (`overlap`, `dedicated`, or why it is unassigned).
+    /// How the session was matched to its vehicle (`overlap`, `dedicated`, or why it is unassigned,
+    /// or `owner_assigned` / `owner_guest` when the owner settled it).
     var attribution: String?
     /// The vendor's raw start and stop tokens (see `ChargerSessionStart` and `ChargerSessionEnd`).
     var startReason: String?
@@ -147,6 +148,29 @@ struct HistoricalChargingSession: Codable, Equatable, Identifiable, Sendable {
     var place: ChargingSessionPlace = .home
     /// True when the reader entered or edited the session's cost/tariff by hand.
     var costManuallyEdited: Bool = false
+    /// Cost under the dated electricity terms, written when the reader applies them. The recorded
+    /// figures stay beside it.
+    var contractCost: Double? = nil
+    var contractCurrency: String? = nil
+    /// Sum of the imported public charging receipts matched to this session.
+    var receiptCost: Double? = nil
+    var receiptCurrency: String? = nil
+    /// The energy those receipts billed, when they state it.
+    var receiptEnergyKwh: Double? = nil
+
+    /// What the wall supplied where a charger measured it, else what the battery took in.
+    var billedEnergyKwh: Double {
+        if let wall = wallbox?.energyKwh, wall > 0 { return wall }
+        return energyDeliveredKwh
+    }
+
+    /// The market cost was worked out on battery energy, so it grows with the losses.
+    var billedSpotCost: Double? {
+        guard energyDeliveredKwh > 0 else { return spotEstimatedCost }
+        return spotEstimatedCost.map { $0 * billedEnergyKwh / energyDeliveredKwh }
+    }
+    /// Market cost in SEK had the same energy been drawn from the moment the car was plugged in.
+    var immediateSpotCost: Double? = nil
 
     init(
         id: String, vin: String, startedAt: Date, endedAt: Date?, startSoc: Double,
@@ -166,7 +190,9 @@ struct HistoricalChargingSession: Codable, Equatable, Identifiable, Sendable {
         spotEstimatedCost: Double? = nil,
         wallbox: WallboxMeasurement? = nil,
         place: ChargingSessionPlace = .home,
-        costManuallyEdited: Bool = false
+        costManuallyEdited: Bool = false,
+        contractCost: Double? = nil, contractCurrency: String? = nil,
+        receiptCost: Double? = nil, receiptCurrency: String? = nil
     ) {
         self.id = id
         self.vin = vin
@@ -200,6 +226,10 @@ struct HistoricalChargingSession: Codable, Equatable, Identifiable, Sendable {
         self.wallbox = wallbox
         self.place = place
         self.costManuallyEdited = costManuallyEdited
+        self.contractCost = contractCost
+        self.contractCurrency = contractCurrency
+        self.receiptCost = receiptCost
+        self.receiptCurrency = receiptCurrency
     }
 }
 

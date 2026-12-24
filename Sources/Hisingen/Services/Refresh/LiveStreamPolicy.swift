@@ -118,4 +118,6 @@ struct LiveStreamMetrics: Sendable {
     var lastConnectionDuration: TimeInterval?
     var lastDisconnectReason: String?
     var circuitOpenUntil: Date?
+    /// Why the connection is down now. Nil once it is open again.
+    var drop: LiveConnectionDrop?
 }

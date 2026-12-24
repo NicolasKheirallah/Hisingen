@@ -9,7 +9,6 @@ struct SettingsAccountList: View {
     @Environment(\.preferencesStore) private var preferences
     @State private var errorMessage: String?
     @State private var removalCandidate: StoredAccount?
-    @State private var demoModeChanged = false
 
     private var accounts: [StoredAccount] {
         preferences.accountStore.accounts(for: preferences.activeBrand)
@@ -37,22 +36,10 @@ struct SettingsAccountList: View {
                 }
             }
             if let errorMessage { InlineValidationLabel(message: errorMessage).padding(.vertical, 6) }
-            if PreferencesStore.demoModeAvailable {
-                SettingsToggleRow(
-                    L10n.text("Demo mode"),
-                    detail: demoModeChanged ? L10n.text("Relaunch Hisingen to apply.") : nil,
-                    isOn: Binding(get: { preferences.isDemoMode }, set: {
-                        preferences.isDemoMode = $0
-                        demoModeChanged.toggle()
-                    })
-                ) {
-                    if demoModeChanged {
-                        Button(L10n.text("Relaunch"), action: AppRelauncher.relaunch)
-                            .buttonStyle(.hisSecondary)
-                            .controlSize(.small)
-                    }
-                }
-            }
+            SettingsToggleRow(
+                L10n.text("Demo mode"),
+                detail: L10n.text("Shows an invented car. Hisingen restarts to switch."),
+                isOn: Binding(get: { preferences.isDemoMode }, set: { onSettingsChanged(.demoMode($0)) }))
         }
         .confirmationDialog(
             L10n.format("Remove %@ from Hisingen?", removalCandidate?.label ?? ""),

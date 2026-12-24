@@ -17,8 +17,7 @@ struct RoutinesCard: View {
     @State private var routines: [CommandRoutine] = []
     @State private var showEditor = false
     @State private var editingRoutine: CommandRoutine?
-    @State private var runningRoutineID: UUID?
-    @State private var lastReport: CommandRoutineReport?
+    @State private var runner = CommandRoutineRunner.shared
 
     /// Commands the vehicle supports right now. Busy is ignored, since a routine is started only
     /// when nothing else is running.
@@ -59,8 +58,11 @@ struct RoutinesCard: View {
                     }
                 }
 
-                if let report = lastReport {
-                    reportText(report)
+                if let progress = runner.progress {
+                    progressRow(progress)
+                } else if let report = runner.lastReport,
+                          report.vin.normalizedVIN == state.identity.vin.normalizedVIN {
+                    RoutineReportView(report: report, isBusy: isBusy, onRunSelected: run)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -70,6 +72,7 @@ struct RoutinesCard: View {
             RoutineEditorSheet(
                 initial: editingRoutine,
                 choices: stepChoices,
+                brand: gate.brand,
                 onSave: save,
                 onDelete: delete
             )
@@ -77,7 +80,7 @@ struct RoutinesCard: View {
     }
 
     private func routineRow(_ routine: CommandRoutine) -> some View {
-        let running = runningRoutineID == routine.id
+        let running = runner.progress?.routineID == routine.id
         return HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(routine.name)
@@ -110,51 +113,30 @@ struct RoutinesCard: View {
             .buttonStyle(.hisSecondary)
             .controlSize(.small)
             .frame(minWidth: 44)
-            .disabled(isBusy || runningRoutineID != nil)
+            .disabled(isBusy || runner.progress != nil)
             .help(isBusy ? L10n.text("Another remote command is still running.") : "")
         }
     }
 
-    @ViewBuilder
-    private func reportText(_ report: CommandRoutineReport) -> some View {
-        switch report.outcome {
-        case .declined:
-            Text(L10n.format("%@ was not started.", report.routineName))
+    private func progressRow(_ progress: CommandRoutineRunner.Progress) -> some View {
+        HStack(spacing: 8) {
+            Text(L10n.format(progress.isWaiting ? "%@: waiting for the car to confirm step %d of %d."
+                                                : "%@: sending step %d of %d.",
+                             progress.routineName, progress.stepIndex + 1, progress.totalSteps))
                 .hisType(.caption)
                 .foregroundStyle(.secondary)
-        case .completed:
-            Text(L10n.format("%@ finished. %d of %d steps sent.",
-                             report.routineName, report.sentSteps.count, report.totalSteps))
-                .hisType(.caption, weight: .medium)
-                .foregroundStyle(HisingenTheme.semanticGood)
-        case .stopped(let stepIndex, let reason):
-            VStack(alignment: .leading, spacing: 2) {
-                Text(L10n.format("%@ stopped at step %d of %d. Steps sent before it: %d.",
-                                 report.routineName, stepIndex + 1, report.totalSteps, report.sentSteps.count))
-                    .hisType(.caption, weight: .medium)
-                    .foregroundStyle(HisingenTheme.semanticWarning)
-                Text(reason)
-                    .hisType(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 6)
+            Button(L10n.text("Stop")) { runner.cancel() }
+                .buttonStyle(.hisSecondary)
+                .controlSize(.small)
+                .help(L10n.text("Stops before the next step. Steps already sent are not undone."))
         }
     }
 
     private func run(_ routine: CommandRoutine) {
         let vin = state.identity.vin
-        runningRoutineID = routine.id
-        lastReport = nil
-        Task {
-            let executor = CommandRoutineExecutor { command in
-                guard let dispatcher = AutomationHandoff.context else {
-                    return .refused(reason: RemoteCommandError.missingContext.localizedDescription)
-                }
-                return await dispatcher.perform(command, targetVIN: vin, origin: .userInitiated)
-            }
-            lastReport = await executor.run(routine, confirm: Self.confirmStart)
-            runningRoutineID = nil
-        }
+        Task { await AutomationHandoff.context?.runRoutine(routine, targetVIN: vin, confirm: Self.confirmStart) }
     }
 
     /// Lists every step, not only the ones that need approval, so the reader sees the whole run
@@ -195,22 +177,32 @@ struct RoutinesCard: View {
 struct RoutineEditorSheet: View {
     let initial: CommandRoutine?
     let choices: [RemoteCommand]
+    let brand: VehicleBrand
     let onSave: (CommandRoutine) -> Void
     let onDelete: (CommandRoutine) -> Void
 
+    /// The wait belongs to its step, so it follows the step when the order changes.
+    private struct DraftStep {
+        let command: RemoteCommand
+        var waits = false
+    }
+
     @Environment(\.dismiss) private var dismiss
     @State private var name: String
-    @State private var steps: [RemoteCommand]
+    @State private var steps: [DraftStep]
 
-    init(initial: CommandRoutine?, choices: [RemoteCommand],
+    init(initial: CommandRoutine?, choices: [RemoteCommand], brand: VehicleBrand,
          onSave: @escaping (CommandRoutine) -> Void,
          onDelete: @escaping (CommandRoutine) -> Void) {
         self.initial = initial
         self.choices = choices
+        self.brand = brand
         self.onSave = onSave
         self.onDelete = onDelete
         _name = State(initialValue: initial?.name ?? "")
-        _steps = State(initialValue: initial?.steps ?? [])
+        _steps = State(initialValue: (initial?.steps ?? []).enumerated().map { index, command in
+            DraftStep(command: command, waits: initial?.confirmedSteps.contains(index) == true)
+        })
     }
 
     private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -279,48 +271,73 @@ struct RoutineEditorSheet: View {
         .padding(.vertical, 12)
     }
 
-    private func stepRow(index: Int, step: RemoteCommand) -> some View {
-        HStack(spacing: 8) {
-            Text("\(index + 1).")
-                .hisType(.label, weight: .semibold)
+    private func stepRow(index: Int, step: DraftStep) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Text("\(index + 1).")
+                    .hisType(.label, weight: .semibold)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 22, alignment: .leading)
+                Text(step.command.title)
+                    .hisType(.label)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                Button {
+                    steps.swapAt(index, index - 1)
+                } label: {
+                    Image(systemName: "chevron.up").hisType(.label)
+                }
+                .buttonStyle(.pressable)
+                .disabled(index == 0)
+                .accessibilityLabel(L10n.text("Move step up"))
+
+                Button {
+                    steps.swapAt(index, index + 1)
+                } label: {
+                    Image(systemName: "chevron.down").hisType(.label)
+                }
+                .buttonStyle(.pressable)
+                .disabled(index == steps.count - 1)
+                .accessibilityLabel(L10n.text("Move step down"))
+
+                Button {
+                    steps.remove(at: index)
+                } label: {
+                    Image(systemName: "minus.circle").hisType(.label)
+                }
+                .buttonStyle(.pressable)
+                .accessibilityLabel(L10n.text("Remove step"))
+            }
+            if index < steps.count - 1 { waitRow(index: index, step: step) }
+        }
+    }
+
+    /// A wait on something the car never reports could only time out, so it is not offered. One
+    /// that is already saved stays visible, so it can be turned off.
+    @ViewBuilder
+    private func waitRow(index: Int, step: DraftStep) -> some View {
+        let observable = step.command.isObservable(on: brand)
+        if observable || step.waits {
+            Toggle(L10n.text("Wait for the car to confirm"), isOn: Binding(
+                get: { steps.indices.contains(index) && steps[index].waits },
+                set: { if steps.indices.contains(index) { steps[index].waits = $0 } }))
+                .toggleStyle(.checkbox)
+                .hisType(.caption)
+                .padding(.leading, 30)
+                .accessibilityLabel(L10n.format("Wait for the car to confirm %@", step.command.title))
+        }
+        if !observable {
+            Text(L10n.text("This car does not report the result of this step."))
+                .hisType(.caption)
                 .foregroundStyle(.secondary)
-                .frame(width: 22, alignment: .leading)
-            Text(step.title)
-                .hisType(.label)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 4)
-            Button {
-                steps.swapAt(index, index - 1)
-            } label: {
-                Image(systemName: "chevron.up").hisType(.label)
-            }
-            .buttonStyle(.pressable)
-            .disabled(index == 0)
-            .accessibilityLabel(L10n.text("Move step up"))
-
-            Button {
-                steps.swapAt(index, index + 1)
-            } label: {
-                Image(systemName: "chevron.down").hisType(.label)
-            }
-            .buttonStyle(.pressable)
-            .disabled(index == steps.count - 1)
-            .accessibilityLabel(L10n.text("Move step down"))
-
-            Button {
-                steps.remove(at: index)
-            } label: {
-                Image(systemName: "minus.circle").hisType(.label)
-            }
-            .buttonStyle(.pressable)
-            .accessibilityLabel(L10n.text("Remove step"))
+                .padding(.leading, 30)
         }
     }
 
     private var addStepMenu: some View {
         SettingsMenu(L10n.text("Add Step")) {
             ForEach(choices, id: \.identifier) { choice in
-                Button(choice.title) { steps.append(choice) }
+                Button(choice.title) { steps.append(DraftStep(command: choice)) }
             }
         }
         .disabled(choices.isEmpty)
@@ -345,7 +362,9 @@ struct RoutineEditorSheet: View {
             .keyboardShortcut(.cancelAction)
 
             Button(L10n.text("Save Routine")) {
-                onSave(CommandRoutine(id: initial?.id ?? UUID(), name: trimmedName, steps: steps))
+                onSave(CommandRoutine(
+                    id: initial?.id ?? UUID(), name: trimmedName, steps: steps.map(\.command),
+                    confirmedSteps: Set(steps.indices.dropLast().filter { steps[$0].waits })))
                 dismiss()
             }
             .buttonStyle(.hisProminent(HisingenTheme.accent))

@@ -415,11 +415,11 @@ extension PolestarGRPC {
         case 6:
             return RemoteCommandResult(outcome: .completed, message: messageText.nilIfEmpty)
         case 9:
-            throw RemoteCommandError.rejected(L10n.text("The vehicle's privacy setting prevented this command."))
+            throw RemoteCommandError.rejected(L10n.text("The vehicle's privacy setting prevented this command. Allow it in the car's privacy settings, then try again."))
         case 10:
-            throw RemoteCommandError.rejected(L10n.text("The vehicle is in a mode that prevents this command."))
+            throw RemoteCommandError.rejected(L10n.text("The vehicle is in a mode that prevents this command. Leave that mode in the car, then try again."))
         case 12:
-            throw RemoteCommandError.rejected(L10n.text("Another vehicle command conflicts with this request."))
+            throw RemoteCommandError.rejected(L10n.text("Another vehicle command conflicts with this request. Wait for it to finish, then try again."))
         default:
             throw PolestarError.commandOutcomeUnknown(operation: "command result status \(status)")
         }
@@ -544,7 +544,7 @@ extension PolestarGRPC {
         case 3, 4, 8: return RemoteCommandResult(outcome: .completed, message: nil)
         case 0: throw PolestarError.commandOutcomeUnknown(operation: "command result status \(status)")
         case 5: throw RemoteCommandError.rejected(L10n.text("The vehicle is offline. Try again when it wakes up."))
-        case 6: throw RemoteCommandError.rejected(L10n.text("The vehicle reported an error processing this command."))
+        case 6: throw RemoteCommandError.rejected(L10n.text("The vehicle reported an error processing this command. Make the change on the car's screen instead."))
         case 7: throw RemoteCommandError.rejected(L10n.text("The command failed. Please try again."))
         default: throw PolestarError.commandOutcomeUnknown(operation: "command result status \(status)")
         }

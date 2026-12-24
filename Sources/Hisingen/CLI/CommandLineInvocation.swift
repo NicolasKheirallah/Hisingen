@@ -19,6 +19,8 @@ enum CommandLineInvocation: Equatable {
     case routines(json: Bool)
     case chargers(json: Bool)
     case exportSessions(vin: String?, format: CommandLineExportFormat)
+    case snapshot(vin: String?, days: Int, identify: Bool)
+    case aiTools
 }
 
 struct CommandLineSendRequest: Equatable {
@@ -59,7 +61,7 @@ struct CommandLineCommandSpec: Sendable, Equatable {
 enum CommandLineArguments {
     /// Values that consume the next token. Every other `--name` is a switch, so a mistyped
     /// `--confirm=true` is refused instead of silently sending an unconfirmed command.
-    static let valueOptions: Set<String> = ["vin", "temperature", "amps", "soc", "start", "stop", "weekdays", "format"]
+    static let valueOptions: Set<String> = ["vin", "temperature", "amps", "soc", "start", "stop", "weekdays", "format", "days"]
 
     /// The options every command reads, handled once by `CommandLineInvocation.parse`.
     static let invocationOptions: Set<String> = ["json", "confirm", "vin", "refresh"]
@@ -105,6 +107,27 @@ extension CommandLineInvocation {
         case "chargers":
             let operands = try CommandLineOperands.parse(rest, allowing: ["json"])
             return .chargers(json: operands.isOn("json"))
+
+        case "mcp":
+            _ = try CommandLineOperands.parse(rest, allowing: [])
+            guard rest.isEmpty else {
+                throw CommandLineUsageError(
+                    message: L10n.format("\"%@\" takes a different number of values.", subcommand))
+            }
+            return .aiTools
+
+        case "snapshot":
+            // The snapshot is always JSON; `--json` is accepted so scripts can pass it to every query.
+            let operands = try CommandLineOperands.parse(rest, allowing: ["vin", "days", "identify", "json"])
+            guard operands.positionals.isEmpty else {
+                throw CommandLineUsageError(
+                    message: L10n.format("\"%@\" takes a different number of values.", subcommand))
+            }
+            let rawDays = operands["days"] ?? "30"
+            guard let days = Int(rawDays), (1...366).contains(days) else {
+                throw CommandLineUsageError(message: L10n.format("\"%@\" is not a valid value.", rawDays))
+            }
+            return .snapshot(vin: operands["vin"], days: days, identify: operands.isOn("identify"))
 
         case "export":
             let operands = try CommandLineOperands.parse(rest, allowing: ["vin", "format"])

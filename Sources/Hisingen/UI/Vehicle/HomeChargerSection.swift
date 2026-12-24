@@ -100,6 +100,7 @@ struct HomeChargerSection: View {
                 .monospacedDigit()
                 .foregroundStyle(HisingenTheme.inkMuted)
         }
+        HomeSolarStatusRows(model: model, pairing: input.pairing)
         if let notice = card.notice {
             noticeView(notice, command: input.command)
         }

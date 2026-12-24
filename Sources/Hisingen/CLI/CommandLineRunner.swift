@@ -116,6 +116,27 @@ struct CommandLineRunner {
                 }
             }
             return CommandLineExit.success.rawValue
+
+        case .aiTools:
+            let tools = CommandLineAITools()
+            while let line = readLine() {
+                if line.isEmpty { continue }
+                if let answer = await tools.respond(to: line) { output.write(answer) }
+            }
+            return CommandLineExit.success.rawValue
+
+        case .snapshot(let vin, let days, let identify):
+            do {
+                let snapshot = try await CommandLineSnapshotBuilder().build(vehicle: vin, days: days, identify: identify)
+                output.write(snapshot.json())
+                return CommandLineExit.success.rawValue
+            } catch let error as CommandLineUsageError {
+                output.writeError(error.message)
+                return CommandLineExit.usage.rawValue
+            } catch {
+                output.writeError(error.localizedDescription)
+                return CommandLineExit.failure.rawValue
+            }
         }
     }
 }
@@ -137,6 +158,9 @@ enum CommandLineHelp {
             L10n.text("Hisingen command line"),
             "",
             usage,
+            // Command syntax only, so it is the same in every language.
+            "       hisingen cli snapshot [--vin <vin, name or reference>] [--days <1-366>] [--identify]",
+            "       hisingen cli mcp",
             "",
             L10n.text("Commands:"),
             commands,
@@ -263,7 +287,7 @@ enum CommandLineEntryPoint {
                 case .standalone:
                     break
                 }
-            case .help, .vehicles, .routines, .chargers, .exportSessions:
+            case .help, .vehicles, .routines, .chargers, .exportSessions, .snapshot, .aiTools:
                 break
             }
         }
@@ -289,7 +313,7 @@ enum CommandLineEntryPoint {
         case .vehicles(json: _, refresh: true):
             output.writeError(message)
             return CommandLineExit.notSent.rawValue
-        case .help, .vehicles, .routines, .chargers, .exportSessions:
+        case .help, .vehicles, .routines, .chargers, .exportSessions, .snapshot, .aiTools:
             return CommandLineExit.failure.rawValue
         }
     }

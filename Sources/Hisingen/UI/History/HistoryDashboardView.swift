@@ -50,18 +50,16 @@ struct HistoryDashboardView: View {
     @State var reviewYear: Int?
     @State var showsPlacesMap = false
     @State var showExportSheet = false
-    @State var receiptRevision = 0
-    @State var receiptPendingRemoval: HistoricalChargingSession?
-    /// The one day the timeline shows after a search result or a chart opened it.
+    @State var showYearText = false
+    @State var showLease = false
+    @State var showContracts = false
+    @State var limits = Limits()
     /// The one day the timeline shows, for the period it was chosen in.
     @State var dayFocus: (day: Date, scope: String)?
-    /// What the reader set up for this car's Log: places, trip rules, budget, lease, plans.
+    /// What the reader set up for this car's Log: trip rules and pinned charts.
     @State var logSettings = LogSettings()
     @State var showLogSetup = false
     @State var bulkClassified: (ids: [String], purpose: TripPurpose)?
-    @State var placeBeingNamed: NamedPlace?
-    @State var placeDraft = ""
-    @State var tripBeingSplit: TripHistoryEntry?
     /// A session the reader deleted that can still be brought back.
     @State var sessionPendingDeletion: HistoricalChargingSession?
 
@@ -93,7 +91,7 @@ struct HistoryDashboardView: View {
     @State var dataToken = 0
     /// The reading the last period load started from, and when it started.
     @State var lastDataLoad: (reading: Date, startedAt: Date)?
-    @State private var reportMemory = PeriodReportMemory()
+    @State var reportMemory = PeriodReportMemory()
 
     @State var didInitialLoad = false
 
@@ -159,8 +157,14 @@ struct HistoryDashboardView: View {
     @State var tripEntry: TripEntrySheet.Request?
     @State var showMileageLog = false
     @State var tripDetails: [String: TripDetails] = [:]
-    @State var pendingJourneys: JourneyLogImport?
+    @State var journeySheet: JourneySheet?
+    @State var correctingTrip: TripHistoryEntry?
+    @State var placesRequest: PlacesSheet.Request?
     @State var journeyImportMessage: String?
+    @State var costImport: CostImportSheet.Mode?
+    @State var showChargingStatement = false
+    @State var showTariffReplay = false
+    @State var showChargingBudget = false
     @State var failedTripEdit: (vin: String, id: String, purpose: TripPurpose?)?
     @State var exportError: String?
 
@@ -709,6 +713,13 @@ struct HistoryDashboardView: View {
                 .disabled(storeUnreadable || isLoading)
             Divider()
             tripEntryMenuItems
+            Divider()
+            Button(L10n.text("Import Charging Receipts…")) { costImport = .receipts }
+            Button(L10n.text("Reconcile a Bill…")) { costImport = .bill }
+            Button(L10n.text("Employer Charging Statement…")) { showChargingStatement = true }
+            Button(L10n.text("Compare Two Contracts…")) { showTariffReplay = true }
+            Button(L10n.text("Charging Budget…")) { showChargingBudget = true }
+            Divider()
             Button(L10n.text("Log Setup…")) { showLogSetup = true }
         } label: {
             HeaderIcon(symbol: "ellipsis.circle")
@@ -781,21 +792,27 @@ struct HistoryDashboardView: View {
 
     private func entryDialogs(_ content: some View) -> some View {
         content
-        .background(exportAndReceiptDialogs)
+        .background(logSheets)
         .sheet(isPresented: $showFuelSheet) { fuelEntrySheet }
         .sheet(isPresented: $showChargingSessionSheet) { chargingSessionEntrySheet }
         .sheet(item: $tripEntry) { tripEntrySheet($0) }
         .sheet(isPresented: $showMileageLog) { mileageLogSheet }
-        .confirmationDialog(
-            L10n.text("Import these trips?"),
-            isPresented: Binding(get: { pendingJourneys != nil }, set: { if !$0 { pendingJourneys = nil } }),
-            presenting: pendingJourneys
-        ) { _ in
-            Button(L10n.text("Import")) { importPendingJourneys() }
-            Button(L10n.text("Cancel"), role: .cancel) { pendingJourneys = nil }
-        } message: { log in
-            Text(journeyImportSummary(log))
+        .sheet(item: $costImport) { mode in
+            CostImportSheet(mode: mode, history: history, preferences: preferences,
+                            vin: state.identity.vin, onChange: bumpRefresh)
         }
+        .sheet(isPresented: $showChargingBudget) {
+            ChargingBudgetSheet(history: history, preferences: preferences)
+        }
+        .sheet(isPresented: $showTariffReplay) {
+            TariffReplaySheet(history: history, preferences: preferences)
+        }
+        .sheet(isPresented: $showChargingStatement) {
+            ChargingStatementSheet(history: history, preferences: preferences, vin: state.identity.vin)
+        }
+        .sheet(item: $journeySheet) { journeySheetView($0) }
+        .sheet(item: $correctingTrip) { tripCorrectionSheet($0) }
+        .sheet(item: $placesRequest) { PlacesSheet(request: $0, history: history, onChange: bumpRefresh) }
         .alert(L10n.text("Journey Log"), isPresented: Binding(
             get: { journeyImportMessage != nil },
             set: { if !$0 { journeyImportMessage = nil } }
@@ -814,6 +831,7 @@ struct HistoryDashboardView: View {
         }
         .overlay(alignment: .bottom) {
             VStack(spacing: 6) {
+                RemovalUndoBar(history: history, onRestore: bumpRefresh)
                 sessionDeletionNotice
                 exportNoticeView
             }
@@ -845,6 +863,7 @@ struct HistoryDashboardView: View {
         .task(id: spotCostKey) { await backfillSpotCosts() }
         .task(id: tripPresentationKey) { await loadTripPresentation() }
         .task(id: derivedKey) { await loadDerived() }
+        .task(id: limitsKey) { await loadLimits() }
         .task(id: sessionPresentationKey) { await loadSessionPresentation() }
         .task(id: sessionCurveLoadKey) { await loadSessionCurves() }
         .task(id: selectedSession?.id) { await loadSessionPrices() }
@@ -864,26 +883,11 @@ struct HistoryDashboardView: View {
 
     private func logDialogs(_ content: some View) -> some View {
         content
-        .sheet(item: $tripBeingSplit) { trip in
-            TripSplitSheet(trip: trip, unit: preferences.distanceUnit) { split(trip, at: $0, firstKm: $1) }
-        }
-        .alert(L10n.text("Name this place"), isPresented: Binding(
-            get: { placeBeingNamed != nil }, set: { if !$0 { placeBeingNamed = nil } }
-        )) {
-            TextField(L10n.text("Name"), text: $placeDraft)
-            Button(L10n.text("Save")) { saveNamedPlace() }
-            Button(L10n.text("Cancel"), role: .cancel) { placeBeingNamed = nil }
-        } message: {
-            Text(L10n.text("Every trip that starts or ends here shows this name. It stays on this Mac."))
-        }
         .task(id: sessionPendingDeletion?.id) { await expireSessionDeletion() }
         .onDisappear { commitSessionDeletion() }
         .sheet(isPresented: $showLogSetup) {
-            LogSetupSheet(settings: logSettings, places: knownPlaces, preferences: preferences,
-                          odometerKm: state.maintenance.odometerKm.map(Double.init),
-                          showsElectric: state.powertrain.hasElectricRange) { edited in
-                if logSettings.tripsInSpotlight, !edited.tripsInSpotlight { TripSpotlight.remove(vin: state.identity.vin) }
-                updateLogSettings { $0 = edited }
+            LogSetupSheet(settings: logSettings, places: knownPlaces, history: history, onPlacesChange: bumpRefresh) { rules in
+                updateLogSettings { $0.rules = rules }
                 applyTripRules()
                 refreshSearchLabels()
             }
@@ -892,7 +896,6 @@ struct HistoryDashboardView: View {
 
     private func lifecycle(_ content: some View) -> some View {
         content
-        .task(id: spotlightKey) { publishTripsToSpotlight() }
         .onChange(of: LogDayRequest.shared.target) { _, _ in openRequestedDay() }
         .onChange(of: page) { _, page in preferences.logPage = page.rawValue }
         .onChange(of: period) { _, period in

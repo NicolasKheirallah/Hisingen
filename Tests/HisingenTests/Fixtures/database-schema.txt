@@ -1,4 +1,4 @@
-user-version 13
+user-version 14
 table air_quality_history
   column air_quality_index real notnull=0 default=- pk=0
   column filter_remaining_percent real notnull=0 default=- pk=0
@@ -16,6 +16,17 @@ table battery_health_history
   column state_of_health_pct real notnull=1 default=- pk=0
   column timestamp real notnull=1 default=- pk=0
   column vin text notnull=1 default=- pk=0
+table bill_lines
+  column amount real notnull=1 default=- pk=0
+  column batch_id text notnull=1 default=- pk=0
+  column category text notnull=1 default=- pk=0
+  column currency text notnull=1 default=- pk=0
+  column description text notnull=1 default=- pk=0
+  column ended_at real notnull=0 default=- pk=0
+  column energy_kwh real notnull=0 default=- pk=0
+  column fingerprint text notnull=1 default=- pk=0
+  column id text notnull=1 default=- pk=1
+  column started_at real notnull=1 default=- pk=0
 table cabin_climate_history
   column id integer notnull=0 default=- pk=1
   column interior_c real notnull=0 default=- pk=0
@@ -27,6 +38,22 @@ table charging_baselines
   column sampled_at real notnull=0 default=- pk=0
   column vehicle_reported_at real notnull=0 default=- pk=0
   column vin text notnull=1 default=- pk=1
+table charging_plan_records
+  column created_at real notnull=1 default=- pk=0
+  column id text notnull=1 default=- pk=1
+  column payload blob notnull=1 default=- pk=0
+  column state text notnull=1 default=- pk=0
+  column vin text notnull=1 default=- pk=0
+table charging_receipts
+  column amount real notnull=1 default=- pk=0
+  column batch_id text notnull=1 default=- pk=0
+  column created_session integer notnull=1 default=0 pk=0
+  column currency text notnull=1 default=- pk=0
+  column energy_kwh real notnull=0 default=- pk=0
+  column fingerprint text notnull=1 default=- pk=0
+  column id text notnull=1 default=- pk=1
+  column session_id text notnull=1 default=- pk=0
+  column vin text notnull=1 default=- pk=0
 table charging_samples
   column charging_type text notnull=0 default=- pk=0
   column current_amps real notnull=0 default=- pk=0
@@ -42,6 +69,8 @@ table charging_sessions
   column charging_place text notnull=1 default='home' pk=0
   column completion_reason text notnull=0 default=- pk=0
   column confidence text notnull=1 default='low' pk=0
+  column contract_cost real notnull=0 default=- pk=0
+  column contract_currency text notnull=0 default=- pk=0
   column cost_manually_edited integer notnull=1 default=0 pk=0
   column created_at real notnull=1 default=- pk=0
   column currency_code text notnull=0 default=- pk=0
@@ -52,6 +81,7 @@ table charging_sessions
   column energy_source text notnull=1 default='soc_capacity_estimate' pk=0
   column estimated_cost real notnull=0 default=- pk=0
   column id text notnull=1 default=- pk=1
+  column immediate_spot_cost real notnull=0 default=- pk=0
   column last_observed_at real notnull=0 default=- pk=0
   column lifecycle_state text notnull=1 default='active' pk=0
   column location_name text notnull=0 default=- pk=0
@@ -83,6 +113,7 @@ table charging_sessions
   column wallbox_key_kind text notnull=0 default=- pk=0
   column wallbox_measured_at real notnull=0 default=- pk=0
   column wallbox_missing_kwh real notnull=0 default=- pk=0
+  column wallbox_owner_choice text notnull=0 default=- pk=0
   column wallbox_partial_cost real notnull=0 default=- pk=0
   column wallbox_peak_kw real notnull=0 default=- pk=0
   column wallbox_price_source text notnull=0 default=- pk=0
@@ -100,11 +131,20 @@ table connectivity_history
   column timestamp real notnull=1 default=- pk=0
   column vin text notnull=1 default=- pk=0
   column wake_reason text notnull=0 default=- pk=0
+table cost_import_batches
+  column file_name text notnull=1 default=- pk=0
+  column id text notnull=1 default=- pk=1
+  column imported_at real notnull=1 default=- pk=0
+  column kind text notnull=1 default=- pk=0
 table custom_themes
   column created_at real notnull=1 default=- pk=0
   column definition text notnull=1 default=- pk=0
   column id text notnull=0 default=- pk=1
   column updated_at real notnull=1 default=- pk=0
+table electricity_contracts
+  column effective_from real notnull=1 default=- pk=0
+  column id text notnull=1 default=- pk=1
+  column payload blob notnull=1 default=- pk=0
 table electricity_price_fetches
   column fetched_at real notnull=1 default=- pk=0
   column zone text notnull=1 default=- pk=1
@@ -153,6 +193,18 @@ table monthly_vehicle_rollups
   column month text notnull=1 default=- pk=2
   column payload blob notnull=1 default=- pk=0
   column vin text notnull=1 default=- pk=1
+table named_places
+  column id text notnull=1 default=- pk=1
+  column latitude real notnull=1 default=- pk=0
+  column longitude real notnull=1 default=- pk=0
+  column name text notnull=1 default=- pk=0
+  column radius_m real notnull=1 default=- pk=0
+table ownership_records
+  column id text notnull=1 default=- pk=3
+  column kind text notnull=1 default=- pk=2
+  column payload blob notnull=1 default=- pk=0
+  column updated_at real notnull=1 default=- pk=0
+  column vin text notnull=1 default=- pk=1
 table provider_backoff
   column blocked_until real notnull=1 default=- pk=0
   column reason text notnull=0 default=- pk=0
@@ -166,6 +218,13 @@ table remote_commands_log
   column id text notnull=1 default=- pk=1
   column status text notnull=1 default=- pk=0
   column vin text notnull=1 default=- pk=0
+table session_attachments
+  column added_at real notnull=1 default=- pk=0
+  column data blob notnull=1 default=- pk=0
+  column file_name text notnull=1 default=- pk=0
+  column id text notnull=1 default=- pk=1
+  column session_id text notnull=1 default=- pk=0
+  column vin text notnull=1 default=- pk=0
 table telemetry_logs
   column ambient_temp_c real notnull=0 default=- pk=0
   column avg_consumption real notnull=0 default=- pk=0
@@ -178,12 +237,36 @@ table telemetry_logs
   column trip_auto_km real notnull=0 default=- pk=0
   column trip_manual_km real notnull=0 default=- pk=0
   column vin text notnull=1 default=- pk=0
+table trip_corrections
+  column created_at real notnull=1 default=- pk=0
+  column from_at real notnull=1 default=- pk=0
+  column id text notnull=1 default=- pk=1
+  column kind text notnull=1 default=- pk=0
+  column to_at real notnull=1 default=- pk=0
+  column vin text notnull=1 default=- pk=2
 table trip_details
   column end_place text notnull=1 default=- pk=0
   column note text notnull=1 default=- pk=0
   column start_place text notnull=1 default=- pk=0
   column trip_id text notnull=1 default=- pk=1
   column updated_at real notnull=1 default=- pk=0
+  column vin text notnull=1 default=- pk=2
+table trip_extras
+  column amount real notnull=1 default=- pk=0
+  column currency_code text notnull=1 default=- pk=0
+  column kind text notnull=1 default=- pk=3
+  column trip_date real notnull=1 default=- pk=0
+  column trip_id text notnull=1 default=- pk=2
+  column vin text notnull=1 default=- pk=1
+table trip_import_batches
+  column batch_id text notnull=1 default=- pk=0
+  column file_name text notnull=1 default=- pk=0
+  column imported_at real notnull=1 default=- pk=0
+  column trip_id text notnull=1 default=- pk=1
+  column vin text notnull=1 default=- pk=2
+table trip_log_exceptions
+  column created_at real notnull=1 default=- pk=0
+  column issue_id text notnull=1 default=- pk=1
   column vin text notnull=1 default=- pk=2
 table trip_tags
   column purpose text notnull=1 default=- pk=0
@@ -202,6 +285,10 @@ table vehicle_activity
   column payload blob notnull=1 default=- pk=0
   column timestamp real notnull=1 default=- pk=0
   column vin text notnull=1 default=- pk=0
+table vehicle_due_dates
+  column due_date real notnull=1 default=- pk=0
+  column kind text notnull=1 default=- pk=2
+  column vin text notnull=1 default=- pk=1
 table vehicle_images
   column angle integer notnull=1 default=- pk=2
   column image_data blob notnull=1 default=- pk=0
@@ -239,7 +326,10 @@ table vehicle_warning_events
   column warning text notnull=1 default=- pk=0
 index idx_air_quality_vin on air_quality_history create index idx_air_quality_vin on air_quality_history(vin, timestamp desc)
 index idx_battery_health_vin on battery_health_history create index idx_battery_health_vin on battery_health_history(vin, timestamp desc)
+index idx_bill_lines_batch on bill_lines create index idx_bill_lines_batch on bill_lines(batch_id)
 index idx_cabin_climate_vin on cabin_climate_history create index idx_cabin_climate_vin on cabin_climate_history(vin, timestamp desc)
+index idx_charging_plan_records_vin on charging_plan_records create index idx_charging_plan_records_vin on charging_plan_records(vin, created_at desc)
+index idx_charging_receipts_session on charging_receipts create index idx_charging_receipts_session on charging_receipts(session_id)
 index idx_charging_samples_session on charging_samples create index idx_charging_samples_session on charging_samples(session_id, timestamp asc)
 index idx_charging_sessions_active on charging_sessions create index idx_charging_sessions_active on charging_sessions(vin, lifecycle_state, ended_at)
 index idx_charging_sessions_vin on charging_sessions create index idx_charging_sessions_vin on charging_sessions(vin, started_at desc)
@@ -253,6 +343,7 @@ index idx_maintenance_vin on maintenance_entries create index idx_maintenance_vi
 index idx_metric_log on vehicle_metric_log create index idx_metric_log on vehicle_metric_log(vin, metric, timestamp desc)
 index idx_provider_backoff_vin on provider_backoff create index idx_provider_backoff_vin on provider_backoff(vin)
 index idx_remote_commands_vin on remote_commands_log create index idx_remote_commands_vin on remote_commands_log(vin, executed_at desc)
+index idx_session_attachments_session on session_attachments create index idx_session_attachments_session on session_attachments(session_id)
 index idx_telemetry_vin on telemetry_logs create index idx_telemetry_vin on telemetry_logs(vin, timestamp desc)
 index idx_trip_tags_vin on trip_tags create index idx_trip_tags_vin on trip_tags(vin, updated_at desc)
 index idx_tyre_pressure_vin on tyre_pressure_history create index idx_tyre_pressure_vin on tyre_pressure_history(vin, position, timestamp desc)

@@ -68,7 +68,13 @@ struct LogDocument: Equatable, Sendable {
         ]
         if !report.charges.isEmpty { figures.append((L10n.text("Energy Delivered"), Format.energyKwh(report.chargingEnergyKwh))) }
         figures += report.ownershipRows.map { ($0.label, $0.value) }
-        var sections = [Section.figures(nil, figures)]
+        if let loss = report.depreciation?.periodLoss {
+            figures.append((L10n.text("Depreciation"), Format.currency(loss, symbol: report.currencySymbol, decimals: 0)))
+        }
+        figures += TripExtra.totals(report.extras).map {
+            (L10n.text("Tolls and parking"), TripExtra.format($0.amount, currencyCode: $0.currencyCode))
+        }
+        var sections = [Section.figures(report.incompleteHistory ? L10n.text("Incomplete history") : nil, figures)]
         if !report.trips.isEmpty {
             sections.append(Section(title: L10n.text("Trips"), columns: [
                 Column(title: L10n.text("Ended")), Column(title: L10n.text("Distance"), isNumber: true),
@@ -79,6 +85,20 @@ struct LogDocument: Equatable, Sendable {
                  trip.energyKwh.map { Format.energyKwh($0) } ?? "–",
                  trip.cost.map { Format.currency($0, symbol: report.currencySymbol) } ?? "–"]
             }))
+        }
+        if !report.charges.isEmpty {
+            sections.append(Section(title: L10n.text("Charges"), columns: [
+                Column(title: L10n.text("Started")), Column(title: L10n.text("Energy"), isNumber: true),
+                Column(title: L10n.text("Cost"), isNumber: true)
+            ], rows: report.charges.map { charge in
+                [Format.dateTimeFormatter.string(from: charge.startedAt), Format.energyKwh(charge.energyKwh),
+                 charge.cost.map { Format.currency($0, symbol: report.currencySymbol) } ?? "–"]
+            }))
+        }
+        if !report.extras.isEmpty {
+            sections.append(Section(title: L10n.text("Tolls and parking"), columns: [
+                Column(title: L10n.text("Date")), Column(title: L10n.text("Kind")), Column(title: L10n.text("Cost"), isNumber: true)
+            ], rows: report.extras.map { [Format.dateFormatter.string(from: $0.tripDate), $0.kind.title, $0.formatted] }))
         }
         if !report.maintenance.isEmpty {
             sections.append(Section(title: L10n.text("Maintenance Log"), columns: [

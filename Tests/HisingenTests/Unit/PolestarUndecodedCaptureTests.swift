@@ -36,7 +36,7 @@ struct PolestarUndecodedCaptureTests {
         // This frame carries neither 35.29 nor 35.20, so the pair stays absent rather than
         // invented; the wiring test covers the flag-and-identifier combination.
         #expect(!result.supportsPlugAndCharge)
-        #expect(result.plugAndChargeIdentifier == nil)
+        #expect(!result.hasPlugAndChargeCertificate)
     }
 
     @Test func batteryCaptureKeepsProviderKilometresAndDecodesV2Charging() throws {

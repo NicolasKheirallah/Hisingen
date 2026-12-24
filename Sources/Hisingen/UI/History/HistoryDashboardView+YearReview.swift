@@ -17,9 +17,13 @@ extension HistoryDashboardView {
                     HStack {
                         HistorySectionHeading(symbol: "calendar", title: L10n.format("Your %@ on the road", String(review.year)), color: HisingenTheme.ink)
                         Spacer()
-                        Button(L10n.text("Save PDF…")) { saveDocument(yearDocument(review)) }
-                            .buttonStyle(.hisSecondary)
-                            .controlSize(.small)
+                        Menu(L10n.text("Export…")) {
+                            Button("PDF") { saveDocument(yearDocument(review)) }
+                            Button(L10n.text("Plain Text")) { showYearText = true }
+                        }
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
+                        .hisType(.label)
                     }
                     if logDerived.years.count > 1 {
                         UnderlineSegments(options: logDerived.years.map { ($0.year, String($0.year)) },
@@ -39,6 +43,7 @@ extension HistoryDashboardView {
                     }
                 }
             }
+            .sheet(isPresented: $showYearText) { YearInReviewSheet(history: history, vin: state.identity.vin, year: review.year) }
         }
     }
 

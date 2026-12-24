@@ -1,0 +1,1 @@
+- **Rules need permission to change charging values through a routine.** A routine started by a rule or a schedule no longer changes the charge limit or charging current unless Allow Rules to Change Charging Values is on. If you have such a routine, choose that in the action menu of any rule under Automation.

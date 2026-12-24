@@ -11,6 +11,8 @@ extension HistoryDashboardView {
     var tripEntryMenuItems: some View {
         Button(L10n.text("Add Trip…")) { tripEntry = .add }
         Button(L10n.text("Import Trips…")) { chooseJourneyLog() }
+        Button(L10n.text("Imported Files…")) { journeySheet = .batches }
+        Button(L10n.text("Named Places…")) { placesRequest = PlacesSheet.Request() }
         if !snapshot.reportTrips.isEmpty {
             Button(L10n.text("Mileage Log…")) { showMileageLog = true }
         }
@@ -22,9 +24,7 @@ extension HistoryDashboardView {
         return TripEntrySheet(
             request: request, history: history, vin: state.identity.vin, unit: preferences.distanceUnit,
             details: id.flatMap { tripDetails[$0] } ?? TripDetails(),
-            purpose: id.flatMap { snapshot.tripPurposes[$0] },
-            expense: id.flatMap { logSettings.tripExpenses[$0] }, currencySymbol: preferences.currencySymbol,
-            saveExpense: { trip, amount in updateLogSettings { $0.tripExpenses[trip] = amount } }, onChange: bumpRefresh)
+            purpose: id.flatMap { snapshot.tripPurposes[$0] }, onChange: bumpRefresh)
     }
 
     var mileageLogSheet: some View {
@@ -50,20 +50,24 @@ extension HistoryDashboardView {
     private func readJourneyLog(_ url: URL) {
         let vin = state.identity.vin
         Task {
-            let parsed: Result<JourneyLogImport, any Error> = await Task.detached(priority: .userInitiated) {
+            let parsed: Result<JourneySheet.File, any Error> = await Task.detached(priority: .userInitiated) {
                 Result {
                     let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
                     guard size <= 20_000_000 else { throw JourneyLogImport.Failure.notAJourneyLog }
                     let data = try Data(contentsOf: url)
-                    guard let text = String(data: data, encoding: .utf8)
-                        ?? String(data: data, encoding: .isoLatin1) else { throw JourneyLogImport.Failure.notAJourneyLog }
-                    return try JourneyLogImport.parse(text, vin: vin)
+                    // A spreadsheet's "Unicode text" export is UTF-16 with a byte order mark.
+                    let marked = data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF])
+                    let decoded = marked ? String(data: data, encoding: .utf16)
+                        : String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1)
+                    guard let text = decoded else { throw JourneyLogImport.Failure.notAJourneyLog }
+                    return JourneySheet.File(name: url.lastPathComponent, text: text, vin: vin,
+                                             log: try JourneyLogImport.parse(text, vin: vin))
                 }
             }.value
             guard state.identity.vin == vin else { return }
             switch parsed {
-            case .success(let log):
-                pendingJourneys = log
+            case .success(let file):
+                journeySheet = .review(file)
             case .failure(let error):
                 journeyImportMessage = switch error as? JourneyLogImport.Failure {
                 case .notAJourneyLog: L10n.text("This file has no start, end and distance columns, so Hisingen cannot read trips from it.")
@@ -74,33 +78,23 @@ extension HistoryDashboardView {
         }
     }
 
-    func importPendingJourneys() {
-        guard let log = pendingJourneys else { return }
-        pendingJourneys = nil
-        Task {
-            guard let added = await history.importJourneys(log.journeys) else {
-                journeyImportMessage = L10n.text("The trips could not be saved.")
-                return
+    @ViewBuilder
+    func journeySheetView(_ sheet: JourneySheet) -> some View {
+        switch sheet {
+        case .review(let file):
+            JourneyReviewSheet(history: history, file: file, unit: preferences.distanceUnit) { message in
+                journeyImportMessage = message
+                bumpRefresh()
             }
-            let known = log.journeys.count - added
-            journeyImportMessage = known == 0
-                ? L10n.format("Imported %d trips.", added)
-                : L10n.format("Imported %d trips. %d were already here.", added, known)
-            bumpRefresh()
+        case .batches:
+            JourneyBatchSheet(history: history, vin: state.identity.vin, onChange: bumpRefresh)
         }
     }
 
-    func journeyImportSummary(_ log: JourneyLogImport) -> String {
-        let starts = log.journeys.map(\.trip.startedAt)
-        let formatter = Format.dateFormatter
-        var parts = [L10n.format("%d trips from %@ to %@, %@ in total.", log.journeys.count,
-                                 formatter.string(from: starts.min() ?? Date()),
-                                 formatter.string(from: starts.max() ?? Date()),
-                                 Format.distance(km: log.totalKm, decimals: 0, unit: preferences.distanceUnit))]
-        if log.skippedRows > 0 {
-            parts.append(L10n.format("%d rows could not be read and are left out.", log.skippedRows))
-        }
-        parts.append(L10n.text("They replace the parts of detected trips they cover, so no distance counts twice."))
-        return parts.joined(separator: " ")
+    func tripCorrectionSheet(_ trip: TripHistoryEntry) -> some View {
+        TripCorrectionSheet(
+            history: history, trip: trip, unit: preferences.distanceUnit,
+            hidden: preferences.hiddenTripIDs(for: state.identity.vin).subtracting(restoredTripIDs),
+            onChange: bumpRefresh)
     }
 }

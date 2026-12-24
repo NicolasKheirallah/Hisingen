@@ -31,6 +31,26 @@ extension Notifier {
                    title: L10n.text("Vehicle service due soon"),
                    body: privateBody(details.isEmpty ? L10n.text("Open Hisingen for details.") : details.joined(separator: " · ")),
                    subtitle: displayName(for: current), vin: current.identity.vin,
-                   urgency: .background, category: Self.vehicleAlertCategoryID)
+                   urgency: .background, category: Self.vehicleAlertCategoryID,
+                   incident: ["service-due"])
+    }
+
+    /// Once per rotation interval of the fitted tyre set. The latch is the last rotation's
+    /// odometer, so recording a rotation arms the next reminder.
+    func checkTyreRotation(current: VehicleState) {
+        guard preferences.notifyServiceDue, current.hasFreshReading(.odometer),
+              let odometer = current.maintenance.odometerKm else { return }
+        let vin = current.identity.vin
+        for set in stateStore.database.ownershipRecords(TyreSet.self, kind: .tyreSet, vin: vin)
+        where set.isFitted && set.rotationIsDue(currentKm: Double(odometer)) {
+            let key = "notifier_tyre_rotation_\(set.id)"
+            let latch = "\(set.rotationKm.max() ?? 0)"
+            guard defaults.string(forKey: key) != latch else { continue }
+            defaults.set(latch, forKey: key)
+            postNotice(identifier: "hisingen.\(vin).tyre-rotation", thread: "hisingen.service.\(vin)",
+                       title: L10n.text("Tyre rotation is due"), body: privateBody(set.name),
+                       subtitle: displayName(for: current), vin: vin,
+                       urgency: .background, category: Self.vehicleAlertCategoryID)
+        }
     }
 }

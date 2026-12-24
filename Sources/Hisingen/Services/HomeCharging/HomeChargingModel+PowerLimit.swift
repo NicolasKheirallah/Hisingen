@@ -23,4 +23,15 @@ extension HomeChargingModel {
         plannerPeaks = (rule, now, peaks)
         return ChargingPowerLimit(capKw: cap, peaks: peaks)
     }
+
+    /// The power-peak fee a window would add, when the car is at home on a tariff that has one. The
+    /// tariff's currency must be the one the prices are in.
+    func plannerPeakFee(for state: VehicleState, chargerKw: Double, now: Date = Date()) async -> PeakFeeEstimate? {
+        guard let tariff = gridTariff.capacityPeak(on: now), gridTariff.region.currencySymbol == preferences.currencySymbol,
+              shouldShow(for: state), let pairing = chargingPairing(for: state),
+              pairing.isAtPairedLocation(state.chargeLocationPresence),
+              state.hasFreshReading(.location, now: now) else { return nil }
+        let peaks = await demandPeaks(rule: preferences.demandPeakRule, now: now)
+        return PeakFeeEstimate(tariff: tariff, peaks: peaks, chargerKw: chargerKw)
+    }
 }

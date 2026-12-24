@@ -41,9 +41,12 @@ struct OpenTailgateIntent: AppIntent {
     @Parameter(title: "Vehicle", description: "Vehicle nickname or VIN (optional)")
     var vehicle: String?
 
+    @Parameter(title: "Car")
+    var car: CarEntity?
+
     @MainActor
     func perform() async throws -> some ProvidesDialog {
-        let result = await AutomationHandoff.send(.openTailgate, vehicle: vehicle)
+        let result = await AutomationHandoff.send(.openTailgate, vehicle: car?.id ?? vehicle)
         return .result(dialog: IntentDialog(stringLiteral: result))
     }
 }
@@ -56,9 +59,12 @@ struct CloseTailgateIntent: AppIntent {
     @Parameter(title: "Vehicle", description: "Vehicle nickname or VIN (optional)")
     var vehicle: String?
 
+    @Parameter(title: "Car")
+    var car: CarEntity?
+
     @MainActor
     func perform() async throws -> some ProvidesDialog {
-        let result = await AutomationHandoff.send(.closeTailgate, vehicle: vehicle)
+        let result = await AutomationHandoff.send(.closeTailgate, vehicle: car?.id ?? vehicle)
         return .result(dialog: IntentDialog(stringLiteral: result))
     }
 }
@@ -73,9 +79,12 @@ struct OpenWindowsIntent: AppIntent {
     @Parameter(title: "Vehicle", description: "Vehicle nickname or VIN (optional)")
     var vehicle: String?
 
+    @Parameter(title: "Car")
+    var car: CarEntity?
+
     @MainActor
     func perform() async throws -> some ProvidesDialog {
-        let result = await AutomationHandoff.send(.openWindows, vehicle: vehicle)
+        let result = await AutomationHandoff.send(.openWindows, vehicle: car?.id ?? vehicle)
         return .result(dialog: IntentDialog(stringLiteral: result))
     }
 }
@@ -88,9 +97,12 @@ struct CloseWindowsIntent: AppIntent {
     @Parameter(title: "Vehicle", description: "Vehicle nickname or VIN (optional)")
     var vehicle: String?
 
+    @Parameter(title: "Car")
+    var car: CarEntity?
+
     @MainActor
     func perform() async throws -> some ProvidesDialog {
-        let result = await AutomationHandoff.send(.closeWindows, vehicle: vehicle)
+        let result = await AutomationHandoff.send(.closeWindows, vehicle: car?.id ?? vehicle)
         return .result(dialog: IntentDialog(stringLiteral: result))
     }
 }
@@ -105,9 +117,12 @@ struct InstallSoftwareUpdateIntent: AppIntent {
     @Parameter(title: "Vehicle", description: "Vehicle nickname or VIN (optional)")
     var vehicle: String?
 
+    @Parameter(title: "Car")
+    var car: CarEntity?
+
     @MainActor
     func perform() async throws -> some ProvidesDialog {
-        let result = await AutomationHandoff.send(.installOTANow, vehicle: vehicle)
+        let result = await AutomationHandoff.send(.installOTANow, vehicle: car?.id ?? vehicle)
         return .result(dialog: IntentDialog(stringLiteral: result))
     }
 }
@@ -120,9 +135,12 @@ struct CancelSoftwareUpdateIntent: AppIntent {
     @Parameter(title: "Vehicle", description: "Vehicle nickname or VIN (optional)")
     var vehicle: String?
 
+    @Parameter(title: "Car")
+    var car: CarEntity?
+
     @MainActor
     func perform() async throws -> some ProvidesDialog {
-        let result = await AutomationHandoff.send(.cancelOTA, vehicle: vehicle)
+        let result = await AutomationHandoff.send(.cancelOTA, vehicle: car?.id ?? vehicle)
         return .result(dialog: IntentDialog(stringLiteral: result))
     }
 }
@@ -136,6 +154,9 @@ struct SetChargingTimerIntent: AppIntent {
 
     @Parameter(title: "Vehicle", description: "Vehicle nickname or VIN (optional)")
     var vehicle: String?
+
+    @Parameter(title: "Car")
+    var car: CarEntity?
 
     @Parameter(title: "Start Time", description: "When charging may begin, as HH:MM.")
     var start: String
@@ -154,7 +175,7 @@ struct SetChargingTimerIntent: AppIntent {
             weekdays: [],
             isActive: true
         )
-        let result = await AutomationHandoff.send(.setGlobalChargeTimer(schedule), vehicle: vehicle)
+        let result = await AutomationHandoff.send(.setGlobalChargeTimer(schedule), vehicle: car?.id ?? vehicle)
         return .result(dialog: IntentDialog(stringLiteral: result))
     }
 }
@@ -166,6 +187,9 @@ struct SetClimateTimerIntent: AppIntent {
 
     @Parameter(title: "Vehicle", description: "Vehicle nickname or VIN (optional)")
     var vehicle: String?
+
+    @Parameter(title: "Car")
+    var car: CarEntity?
 
     @Parameter(title: "Start Time", description: "When pre-conditioning starts, as HH:MM.")
     var start: String
@@ -184,7 +208,7 @@ struct SetClimateTimerIntent: AppIntent {
             weekdays: [],
             isActive: true
         )
-        let result = await AutomationHandoff.send(.setClimateTimer(schedule), vehicle: vehicle)
+        let result = await AutomationHandoff.send(.setClimateTimer(schedule), vehicle: car?.id ?? vehicle)
         return .result(dialog: IntentDialog(stringLiteral: result))
     }
 }
@@ -199,10 +223,13 @@ struct ListSavedChargeLocationsIntent: AppIntent {
     @Parameter(title: "Vehicle", description: "Vehicle nickname or VIN (optional)")
     var vehicle: String?
 
+    @Parameter(title: "Car")
+    var car: CarEntity?
+
     @MainActor
     func perform() async throws -> some ProvidesDialog & ReturnsValue<String> {
         let preferences = PreferencesStore.shared
-        let resolution = AutomationHandoff.resolveVehicle(from: vehicle, preferences: preferences)
+        let resolution = AutomationHandoff.resolveVehicle(from: car?.id ?? vehicle, preferences: preferences)
         let vin: String
         switch resolution {
         case .success(let resolved):

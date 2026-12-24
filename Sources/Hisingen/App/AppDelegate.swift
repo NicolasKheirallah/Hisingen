@@ -15,7 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
     /// `VehicleDatabase.shared`, so every consumer must share this same instance (and its
     /// SQLite handle) rather than opening parallel connections to the same file.
     let vehicleDatabase = VehicleDatabase.shared
-    lazy var stateStore = VehicleStateStore(database: vehicleDatabase, preferences: preferences, receipts: .standard)
+    lazy var stateStore = VehicleStateStore(database: vehicleDatabase, preferences: preferences)
     lazy var fleetStore = FleetStore(stateStore: stateStore, preferences: preferences)
     let reverseGeocoder = ReverseGeocoder()
     lazy var miniPanel = ChargingMiniPanelController(preferences: preferences)
@@ -53,8 +53,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
     /// Most recent remote-command outcome, shown by the panel under its tab bar.
     var lastRemoteCommandFeedback: RemoteCommandFeedback?
     var commandCoordinator: CommandCoordinator!
+    var diagnosticReportWindow: NSWindow?
     var calendarPreconditioning: CalendarPreconditioningController!
     var chargingPlannerController: ChargingPlannerController!
+    let sleepLog = SystemSleepLog()
     /// Watches the market price against the reader's alert level, independently of the planner.
     var priceAlertController: PriceAlertController!
     /// The single lane every unattended command crosses: queue, per-command cooldown, dispatch.
@@ -68,6 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
     var fleetBroadcaster: FleetCommandBroadcaster!
     /// Posts the weekly or monthly report once each completed window.
     var recurringReports: RecurringReportController!
+    var monthlyBudget: MonthlyBudgetController?
     /// The history seam the report card and the recurring scheduler both read through.
     lazy var reportingWorkspace = HistoryWorkspace(database: vehicleDatabase, preferences: preferences)
     /// Optional Home Assistant integration for a home charger. Inert until the reader pairs one.
@@ -102,7 +105,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
         retentionTimer = HistoryRetention.startPeriodicChecks(database: vehicleDatabase) { [preferences] in
             preferences.electricityRatePolicy
         }
-        backupTimer = AutomaticBackup.startPeriodicChecks(database: vehicleDatabase, defaults: preferences.d)
+        backupTimer = AutomaticBackup.startPeriodicChecks(database: vehicleDatabase, defaults: preferences.d,
+                                                          keychain: preferences.keychain)
         statusController = StatusItemController(
             onRefresh: { [weak self] in self?.vehicleSession.refreshNow() },
             onSettings: { [weak self] in self?.toggleSettingsInPopover() },
@@ -181,18 +185,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
                     command, origin: .automation, expectedVIN: vin)
             }
         )
+        let effects = RuleEffectRunner(preferences: preferences, notify: { [weak self] title, body in
+            self?.notifier.notifyCommandNotice(title: title, body: body)
+        })
+        let perform: @MainActor (RuleEffect, UUID, String) async -> Void = { effect, id, kind in
+            await effects.run(effect, ruleID: id, kind: kind)
+        }
         scheduledCommands = ScheduledCommandController(
             preferences: preferences,
             send: { [weak self] command, targetVIN in
                 guard let self else {
                     return .failed(reason: L10n.text("Hisingen is no longer running."))
                 }
-                return await self.sendAutomationCommand(command, to: targetVIN)
+                return await self.sendRuleCommand(command, to: targetVIN)
             },
             runRoutine: { [weak self] id, targetVIN in
                 guard let self else { return .failed(reason: L10n.text("Hisingen is no longer running.")) }
                 return await self.runAutomationRoutine(id, to: targetVIN)
-            }
+            },
+            isPaused: { [weak self] vin, due, now in self?.automationIsPaused(vin, due: due, now: now) ?? true },
+            perform: perform
         )
         locationTriggers = ChargeLocationTriggerController(
             preferences: preferences,
@@ -200,24 +212,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
                 guard let self else {
                     return .failed(reason: L10n.text("Hisingen is no longer running."))
                 }
-                return await self.sendAutomationCommand(command, to: targetVIN)
+                return await self.sendRuleCommand(command, to: targetVIN)
             },
             runRoutine: { [weak self] id, targetVIN in
                 guard let self else { return .failed(reason: L10n.text("Hisingen is no longer running.")) }
                 return await self.runAutomationRoutine(id, to: targetVIN)
-            }
+            },
+            isPaused: { [weak self] vin in self?.automationIsPaused(vin) ?? true },
+            namedPlaces: { [vehicleDatabase] in
+                vehicleDatabase.storageAvailable ? vehicleDatabase.history.namedPlaces() : nil
+            },
+            perform: perform
         )
         conditionTriggers = ConditionTriggerController(
             preferences: preferences,
             send: { [weak self] command, targetVIN in
                 guard let self else { return .failed(reason: L10n.text("Hisingen is no longer running.")) }
-                return await self.sendAutomationCommand(command, to: targetVIN)
+                return await self.sendRuleCommand(command, to: targetVIN)
             },
             runRoutine: { [weak self] id, targetVIN in
                 guard let self else { return .failed(reason: L10n.text("Hisingen is no longer running.")) }
                 return await self.runAutomationRoutine(id, to: targetVIN)
             },
-            currentPrice: { [weak self] in await self?.currentReaderPrice() }
+            currentPrice: { [weak self] in await self?.currentReaderPrice() },
+            isPaused: { [weak self] vin in self?.automationIsPaused(vin) ?? true },
+            namedPlaces: { [vehicleDatabase] in
+                vehicleDatabase.storageAvailable ? vehicleDatabase.history.namedPlaces() : []
+            },
+            perform: perform
         )
         fleetBroadcaster = FleetCommandBroadcaster(
             vehicles: { [weak self] in self?.configuredFleetVehicles() ?? [] },
@@ -230,6 +252,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
         )
         calendarPreconditioning = CalendarPreconditioningController(
             preferences: preferences,
+            isPaused: { [weak self] vin, due, now in self?.automationIsPaused(vin, due: due, now: now) ?? true },
             sendClimateStart: { [weak self] targetVIN in
                 guard let self else {
                     return .deferred(reason: L10n.text("Hisingen is no longer running."))
@@ -244,7 +267,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
                 guard let preferences = self?.preferences, let zone = preferences.advisorySpotZone else { return nil }
                 let keychain = preferences.keychain
                 return PlannerPriceProvider.EuropeanSource(zone: zone) {
-                    guard let token = try? keychain.readENTSOEToken() else { return nil }
+                    let token = zone.isOctopusAgile ? "" : (try? keychain.readENTSOEToken()) ?? nil
+                    guard let token else { return nil }
                     return await ENTSOEDayAheadClient.shared.prices(zone: zone, token: token)
                 }
             }
@@ -261,6 +285,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
                 )
             }
         }
+        sleepLog.start()
         chargingPlannerController = ChargingPlannerController(
             preferences: preferences,
             notifier: notifier,
@@ -291,9 +316,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
                 }
                 return await self.stopPlannerCharging(targetVIN: vin)
             },
+            commandCharger: { [weak self] kind, vin, identity in
+                guard let self else { return .deferred }
+                if kind == .start, let latest = self.vehicleSession.latest?.identity.vin.normalizedVIN == vin.normalizedVIN
+                    ? self.vehicleSession.latest : self.fleetStore.snapshot(for: vin.normalizedVIN),
+                   self.homeCharging.carIsAwayFromCharger(latest, identity: identity) {
+                    return .notSent(reason: L10n.text("The car is not at the location of this charger."))
+                }
+                guard self.preferences.features.contains(.remoteCharging) else {
+                    return .notSent(reason: RemoteCommandError.disabled.localizedDescription)
+                }
+                return await self.homeCharging.sendPlannerCommand(kind, vin: vin, identity: identity)
+            },
             powerLimit: { [weak self] state in
                 guard let self else { return nil }
                 return await self.homeCharging.plannerPowerLimit(for: state)
+            },
+            sleepIntervals: { [weak self] in self?.sleepLog.known ?? [] },
+            peakFee: { [weak self] state, chargerKw in
+                await self?.homeCharging.plannerPeakFee(for: state, chargerKw: chargerKw)
+            },
+            readCharger: { [weak self] identity, vin in
+                await self?.homeCharging.plannerDestination(vin: vin, identity: identity)
+            },
+            writeCar: { [weak self] command, vin in
+                guard let self else { return .deferred(reason: L10n.text("Hisingen is no longer running.")) }
+                return await self.writePlannerCarCommand(command, targetVIN: vin)
+            },
+            negativePriceEnd: { zone in
+                // Only a price that already carries the reader's network fee is a total price.
+                let prices = await PlannerPriceProvider.shared.resolve(zone: zone)
+                guard prices.origin == .tibber, prices.includesNetworkFee else { return nil }
+                return ChargeLimitOverride.negativeRunEnd(starts: prices.points.map(\.startDate),
+                    ends: prices.points.map(\.endDate), prices: prices.points.map(\.sekPerKwh), now: Date())
             }
         )
         priceAlertController = PriceAlertController(
@@ -347,6 +402,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
         // await this install, so a cold-launch intent waits here instead of round-tripping
         // through a URL open and polling the command audit table.
         AutomationHandoff.install(self)
+        // Siri matches spoken car names against what was last registered.
+        HisingenShortcuts.updateAppShortcutParameters()
+        // A removed trip or charge must leave search at once, not at the next refresh.
+        NotificationCenter.default.addObserver(forName: .historyRemovalChanged, object: nil, queue: .main) {
+            [preferences, vehicleDatabase] _ in
+            MainActor.assumeIsolated {
+                SpotlightHistoryIndexer.refresh(preferences: preferences, database: vehicleDatabase, force: true)
+            }
+        }
         AutomationHandoff.installRefreshAction { [weak self] in self?.refreshNow() }
         AutomationHandoff.homeCharging = homeCharging
         // The shared widget intents run in this process (openAppWhenRun), so they need the
@@ -365,6 +429,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
         vehicleSession.resume()
         startCommandLineHost()
         urlRouter.startHandlingAppleEvents()
+        Task { @MainActor [vehicleDatabase, preferences] in
+            await DueDateReminders.syncStored(database: vehicleDatabase, preferences: preferences)
+        }
         scheduledCommands.rememberSchedules()
         if !preferences.isDemoMode {
             // Demo mode is a local sample: no provider session, no garage scan, no price or
@@ -376,6 +443,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
             scheduledCommands.start()
             conditionTriggers.reload()
             recurringReports.start()
+            let workspace = HistoryWorkspace(database: vehicleDatabase, preferences: preferences)
+            monthlyBudget = MonthlyBudgetController(preferences: preferences, notifier: notifier) {
+                await workspace.chargingBudget()
+            }
+            monthlyBudget?.start()
             homeCharging.onSavedLoginRejected = { [weak self] provider in
                 self?.notifier.notifyChargerSignInRequired(provider: provider)
             }
@@ -419,6 +491,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
         scheduledCommands.stop()
         conditionTriggers.stop()
         recurringReports.stop()
+        monthlyBudget?.stop()
         chargingPlannerController.stop()
         priceAlertController.stop()
         garageScanner.stop()
@@ -450,7 +523,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RemoteCommandDispatchi
         guard SpotlightIndexer.isHisingenActivity(userActivity) else { return false }
         let identifier = userActivity.userInfo?[CSSearchableItemActivityIdentifier] as? String
         let known = VehicleBrand.allCases.flatMap { preferences.knownVINs(for: $0) }
-        if let identifier, let trip = TripSpotlight.target(of: identifier, among: known) {
+        if let identifier, let trip = SpotlightHistoryIndexer.target(of: identifier, among: known) {
             NSApp.activate(ignoringOtherApps: true)
             selectVehicle(vin: trip.vin)
             LogDayRequest.shared.target = trip

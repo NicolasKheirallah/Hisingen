@@ -24,9 +24,6 @@ struct TripEntrySheet: View {
     let unit: DistanceUnit
     let details: TripDetails
     let purpose: TripPurpose?
-    var expense: Double? = nil
-    var currencySymbol = ""
-    var saveExpense: (_ tripID: String, _ amount: Double?) -> Void = { _, _ in }
     /// Called after something was stored.
     let onChange: () -> Void
 
@@ -38,7 +35,6 @@ struct TripEntrySheet: View {
     @State private var endOdometer = ""
     @State private var draft = TripDetails()
     @State private var draftPurpose: TripPurpose?
-    @State private var expenseText = ""
     @State private var original: LoggedTrip?
     @State private var touched = false
     @State private var failed = false
@@ -78,9 +74,6 @@ struct TripEntrySheet: View {
             HistoryDashboardView.LabeledField(title: L10n.text("From"), text: $draft.startPlace)
             HistoryDashboardView.LabeledField(title: L10n.text("To"), text: $draft.endPlace)
             HistoryDashboardView.LabeledField(title: L10n.text("Reason for the trip"), text: $draft.note)
-            HistoryDashboardView.LabeledField(
-                title: L10n.format("Tolls and parking (%@)", currencySymbol), text: $expenseText,
-                reason: expenseIsValid ? nil : L10n.text("Enter an amount, or leave it empty."))
             Text(L10n.text("Purpose")).hisType(.caption).foregroundStyle(.secondary)
             Picker(L10n.text("Purpose"), selection: $draftPurpose) {
                 Text(L10n.text("Unclassified")).tag(TripPurpose?.none)
@@ -98,7 +91,7 @@ struct TripEntrySheet: View {
                 Button(L10n.text("Save")) { save() }
                     .buttonStyle(.hisProminent)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(editsTrip && !validation.isValid || !expenseIsValid)
+                    .disabled(editsTrip && !validation.isValid)
             }
         }
         .padding(16)
@@ -118,17 +111,8 @@ struct TripEntrySheet: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    private var expenseAmount: Double? {
-        Double(expenseText.filter { !$0.isWhitespace }.replacingOccurrences(of: ",", with: ".")).flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
-    }
-
-    private var expenseIsValid: Bool {
-        expenseText.trimmingCharacters(in: .whitespaces).isEmpty || expenseAmount != nil
-    }
-
     private func load() {
         draft = details
-        expenseText = expense.map { String(format: "%.2f", locale: L10n.displayLocale, $0) } ?? ""
         draftPurpose = purpose
         guard let trip, trip.isLogged, let stored = history.loggedTrip(id: trip.id, vin: vin) else { return }
         original = stored
@@ -144,7 +128,6 @@ struct TripEntrySheet: View {
 
     private func save() {
         let stored: Bool
-        let tripID: String
         if editsTrip {
             guard validation.isValid, let distanceKm = validation.distanceKm else { return }
             var entry = LoggedTrip(
@@ -166,24 +149,19 @@ struct TripEntrySheet: View {
                 entry.endLongitude = original.endLongitude
                 entry.source = original.source
             }
-            tripID = entry.id
             stored = history.saveLoggedTrip(entry, details: draft, purpose: draftPurpose)
         } else if let trip {
-            tripID = trip.id
             stored = history.setTripDetails(draft, tripID: trip.id, vin: vin)
                 && history.setTripPurpose(draftPurpose, tripID: trip.id, vin: vin)
         } else {
             return
         }
-        if stored { saveExpense(tripID, expenseAmount.flatMap { $0 > 0 ? $0 : nil }) }
         finish(stored)
     }
 
     private func delete() {
         guard let trip else { return }
-        let deleted = history.deleteLoggedTrip(id: trip.id, vin: vin)
-        if deleted { saveExpense(trip.id, nil) }
-        finish(deleted)
+        finish(history.deleteLoggedTrip(id: trip.id, vin: vin))
     }
 
     private func finish(_ succeeded: Bool) {

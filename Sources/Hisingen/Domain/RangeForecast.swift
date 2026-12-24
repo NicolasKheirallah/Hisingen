@@ -33,6 +33,8 @@ struct RangeForecast: Equatable, Sendable {
     /// The reported range scaled by that change, in kilometres.
     let rangeKm: Int
     let tripCount: Int
+    /// The fitted consumption at the forecast temperature.
+    var kwhPer100Km: Double = 0
 
     static func forecast(trips: [TripHistoryEntry],
                          reportedRangeKm: Int?,
@@ -73,6 +75,7 @@ struct RangeForecast: Equatable, Sendable {
                              temperatureCelsius: forecastTemperature,
                              consumptionChangePercent: change,
                              rangeKm: range,
-                             tripCount: points.count)
+                             tripCount: points.count,
+                             kwhPer100Km: then)
     }
 }

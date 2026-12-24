@@ -490,6 +490,8 @@ extension AccountCredentialsForm {
                 .hisType(.micro)
                 .foregroundStyle(.secondary)
                 .padding(.leading, 18)
+            DataPortalUsageBreakdown()
+                .padding(.leading, 18)
         }
         .padding(.top, 2)
     }

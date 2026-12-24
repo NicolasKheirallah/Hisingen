@@ -37,24 +37,45 @@ struct SettingsChargingPlannerCard: View {
 @MainActor
 struct PlannerAutoStartControl: View {
     let binder: PreferenceBinder
+    /// Whether the car takes start commands from Hisingen, where the caller knows.
+    var carAcceptsStart: Bool?
+
+    @Environment(\.homeCharging) private var homeCharging
 
     @State private var showAutoStartConfirmation = false
 
     private var prefs: PreferencesStore { binder.preferences }
 
+    private var vin: String { prefs.plannerTargetVIN ?? prefs.vin }
+
+    private var homeAssistantRunsPlan: Bool { homeCharging?.ownsPlan(for: vin) == true }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             SettingsToggleRow(
                 L10n.text("Auto-Start Charging in the Window"),
-                detail: prefs.plannerAutoStartEnabled
-                    ? L10n.text("Charging stops when the window ends, so the car does not keep charging into the next, more expensive hours.")
-                    : L10n.text("Sends the start-charging command automatically while the window runs"),
+                detail: homeAssistantRunsPlan
+                    ? nil : L10n.text("This Mac must be awake with Hisingen open when each window starts and ends."),
                 info: L10n.text("When the planned window opens, Hisingen sends the same start-charging command as the Controls tab, only while the vehicle is plugged in and below its charge limit. Requires the Charging Controls feature."),
                 isOn: Binding(
                     get: { prefs.plannerAutoStartEnabled },
                     set: { enabled in
                         if enabled { showAutoStartConfirmation = true } else { setAutoStart(false) }
                     }))
+            if let homeCharging, !vin.isEmpty {
+                PlannerExecutorRow(binder: binder, model: homeCharging, vin: vin, carAcceptsStart: carAcceptsStart)
+                if prefs.plannerAutoStartEnabled {
+                    PlannerSendToHomeRow(model: homeCharging, vin: vin)
+                }
+            }
+            if prefs.plannerAutoStartEnabled, !homeAssistantRunsPlan, prefs.plannerExecutor(for: vin) == .vehicle {
+                SettingsNote(L10n.text("At the end, Hisingen asks the car to resume its schedule. Charging may continue."))
+                    .padding(.vertical, 6)
+            }
+            if let homeCharging, !vin.isEmpty {
+                PlannerResultList(ledger: homeCharging.database.chargingPlans, vin: vin,
+                                  chargers: homeCharging.pairings)
+            }
             SettingsToggleRow(
                 L10n.text("Keep the Mac Awake for the Window"),
                 detail: prefs.plannerAutoStartEnabled

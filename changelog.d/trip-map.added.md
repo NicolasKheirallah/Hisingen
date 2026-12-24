@@ -1,0 +1,1 @@
+- **Trips have a map.** It flags the two ends and dots only the positions that were recorded on the way, without drawing a route; the old Route button is now Directions, since it asks Apple Maps for a suggestion.

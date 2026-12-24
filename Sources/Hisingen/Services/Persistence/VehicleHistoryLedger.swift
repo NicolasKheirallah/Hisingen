@@ -60,6 +60,9 @@ final class VehicleHistoryLedger: Sendable {
         var consumptionBetweenCharges: [HistoryInsights.EfficiencyPoint] = []
         var sessionNotes: [String: String] = [:]
         var tripDetails: [String: TripDetails] = [:]
+        var tripMarks: [String: TripCorrection.Mark] = [:]
+        var namedPlaces: [NamedPlace] = []
+        var tripExtras: [TripExtra] = []
         /// Hourly "the app was running" marks in the period, for the recording-coverage strip.
         var coverageTimestamps: [Date] = []
         var thisMonth = Comparison(distanceKm: 0, energyKwh: 0, averageConsumption: nil)
@@ -93,6 +96,7 @@ final class VehicleHistoryLedger: Sendable {
         /// Newest year first, including years whose detailed rows have aged out.
         var years: [YearTotals] = []
         var comparableUse: ComparableUse?
+        var months: [String: MonthlyVehicleTotals] = [:]
     }
 
     /// Everything the Info tab derives from the local store. Loaded once per VIN on a
@@ -186,6 +190,8 @@ final class VehicleHistoryLedger: Sendable {
             }).filter { inRange($0.timestamp) }
         snap.sessionNotes = sessionNotes(for: vin)
         snap.tripDetails = tripDetails(for: vin)
+        snap.namedPlaces = namedPlaces()
+        snap.tripMarks = inferredTrips(for: vin, limit: tripLimit, since: queryStart).corrected.marks
         snap.coverageTimestamps = recentConnectivity(for: vin, limit: 6_000).map(\.timestamp).filter { inRange($0) }
 
         let oldestRead = [
@@ -241,6 +247,7 @@ final class VehicleHistoryLedger: Sendable {
         snap.fuelEntries = hasCombustionEngine ? recentFuelEntries(for: vin, limit: 500) : []
         snap.cabinClimateRecords = recentCabinClimate(for: vin, limit: 2_000)
         let months = monthlyTotals(for: vin, policy: ratePolicy)
+        snap.months = months
         snap.years = Self.yearTotals(from: months)
         snap.comparableUse = comparableUse(for: vin, months: months)
         return snap
@@ -291,14 +298,18 @@ final class VehicleHistoryLedger: Sendable {
         return trips(from: Array(records), vin: vin, limit: limit, since: since)
     }
 
-    /// The one list of trips every surface reads: detected from `records` (oldest first), with logged
-    /// trips merged in and consumption estimated where the readings allow it.
+    /// The one list of trips every surface reads: detected from `records` (oldest first) with the
+    /// reader's splits and joins, logged trips merged in, and consumption estimated where the
+    /// readings allow it.
     ///
     /// Without a battery capacity only the car's own energy counter is used. A car that also reports
     /// litres drove part of the distance on fuel, so its charge level says nothing about a whole trip.
     func trips(from records: [HistoricalTelemetryRecord], vin: String, limit: Int, since: Date?,
                capacityKwh: Double = 0) -> [TripHistoryEntry] {
-        let detected = TripSegmentation.trips(from: records, vin: vin, limit: limit, includeReconciledGaps: true)
+        let detected = TripCorrection.apply(
+            tripCorrections(for: vin),
+            to: TripSegmentation.trips(from: records, vin: vin, limit: limit, includeReconciledGaps: true),
+            records: records).trips
         let logged = loggedTrips(for: vin, since: since)
         guard !detected.isEmpty || !logged.isEmpty else { return [] }
         let energy = metrics(for: vin, metric: .energySinceCharge, since: since)

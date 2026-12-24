@@ -56,42 +56,6 @@
 			<string>%d trajets</string>
 		</dict>
 	</dict>
-	<key>%d trips · %@ total</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@count@ · %@ au total</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>d</string>
-			<key>one</key>
-			<string>%d trajet</string>
-			<key>many</key>
-			<string>%d trajets</string>
-			<key>other</key>
-			<string>%d trajets</string>
-		</dict>
-	</dict>
-	<key>%d trips from %@ to %@, %@ in total.</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@count@ du %@ au %@, %@ au total.</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>d</string>
-			<key>one</key>
-			<string>%d trajet</string>
-			<key>many</key>
-			<string>%d trajets</string>
-			<key>other</key>
-			<string>%d trajets</string>
-		</dict>
-	</dict>
 	<key>Imported %d trips.</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -546,24 +510,6 @@
 			<string>%d requêtes anonymisées conservées</string>
 			<key>other</key>
 			<string>%d requêtes anonymisées conservées</string>
-		</dict>
-	</dict>
-	<key>%d charger sessions could not be tied to a vehicle and are kept unassigned.</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@count@.</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>d</string>
-			<key>one</key>
-			<string>%d session du chargeur n'a pas pu être rattachée à un véhicule et reste non attribuée</string>
-			<key>many</key>
-			<string>%d sessions du chargeur n'ont pas pu être rattachées à un véhicule et restent non attribuées</string>
-			<key>other</key>
-			<string>%d sessions du chargeur n'ont pas pu être rattachées à un véhicule et restent non attribuées</string>
 		</dict>
 	</dict>
 </dict>

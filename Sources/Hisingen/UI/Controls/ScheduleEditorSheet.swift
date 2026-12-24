@@ -76,6 +76,12 @@ struct ScheduleEditorSheet: View {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 14) {
                     scheduleConfigSection
+                    if selectedKind == .globalCharging && isEnabled {
+                        Text(L10n.text("The car runs this timer even when this Mac sleeps."))
+                            .hisType(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     if let reason = commandAvailability.shortReason {
                         Text(reason)
                             .hisType(.label)

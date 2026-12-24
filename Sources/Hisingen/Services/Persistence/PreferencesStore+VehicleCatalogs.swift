@@ -29,6 +29,7 @@ extension PreferencesStore {
         let key = vin.normalizedVIN
         // An empty VIN names no vehicle; it never stands for all of them.
         guard !key.isEmpty else { return }
+        removeFleetData(vin: key)
         for store in Self.perVehicleStores {
             store.remove(d, store.key, key)
         }
@@ -50,6 +51,7 @@ extension PreferencesStore {
     /// member because "no VIN" used to mean this, and the reader asking for every vehicle to be
     /// gone is the one thing that may take what the reader authored.
     func clearAllLocalVehicleDefaults() {
+        removeFleetData(vin: nil)
         for store in Self.perVehicleStores {
             d.removeObject(forKey: store.key)
         }
@@ -165,6 +167,8 @@ extension PreferencesStore {
         if hidden { ids.insert(id) } else { ids.remove(id) }
         if ids.isEmpty { all.removeValue(forKey: key) } else { all[key] = Array(ids) }
         d.set(all, forKey: "history_hidden_trips_v1")
+        // A hidden trip leaves the search index too.
+        NotificationCenter.default.post(name: .historyRemovalChanged, object: nil)
     }
 
     func warrantyInServiceDate(for vin: String) -> Date? {

@@ -38,6 +38,10 @@ struct HomeChargingPlanRequest: Equatable, Sendable {
     var networkFeeOrePerKwh: Double
     /// A rate to plan with until the charger has delivered enough to measure one.
     var rateHintKw: Double
+    var priceSchedule: HomePriceSchedule? = nil
+    /// Charging times already decided on this Mac. Home Assistant follows them instead of planning.
+    var fixedWindows: [DateInterval] = []
+    var minimumPercent: Int? = nil
 
     /// The `submit_plan` / `preview_plan` action data.
     var actionData: HAJSONValue {
@@ -49,7 +53,12 @@ struct HomeChargingPlanRequest: Equatable, Sendable {
         put("session_energy", entities.sessionEnergy)
         put("charging_enabled", entities.chargingEnabled)
         put("vehicle_battery", entities.vehicleBattery)
-        return .object([
+        var price: [String: HAJSONValue] = [
+            "tibber_home": tibberHome.map(HAJSONValue.string) ?? .null,
+            "network_fee_ore_per_kwh": .number(networkFeeOrePerKwh)
+        ]
+        price.merge(priceSchedule?.actionFields ?? [:]) { _, new in new }
+        var data: [String: HAJSONValue] = [
             "plan_id": .string(planID),
             "charger_id": .string(chargerID),
             "charger": .object(charger),
@@ -61,12 +70,25 @@ struct HomeChargingPlanRequest: Equatable, Sendable {
                 "usable_capacity_kwh": .number(usableCapacityKwh),
                 "charging_loss_factor": .number(chargingLossFactor)
             ]),
-            "price": .object([
-                "tibber_home": tibberHome.map(HAJSONValue.string) ?? .null,
-                "network_fee_ore_per_kwh": .number(networkFeeOrePerKwh)
-            ]),
+            "price": .object(price),
             "rate_hint_kw": .number(rateHintKw)
-        ])
+        ]
+        if !fixedWindows.isEmpty {
+            data["windows"] = .array(fixedWindows.map {
+                .object(["start": .string(HATimestamp.format($0.start)), "end": .string(HATimestamp.format($0.end))])
+            })
+        }
+        if let minimumPercent { data["minimum_percent"] = .number(Double(minimumPercent)) }
+        return .object(data)
+    }
+
+    /// Whether Home Assistant reports back the times, deadline and minimum that were sent.
+    func isHeld(by status: HomeChargingPlanStatus, now: Date) -> Bool {
+        func same(_ a: Date, _ b: Date) -> Bool { abs(a.timeIntervalSince(b)) < 1 }
+        let ahead = fixedWindows.filter { $0.end > now }
+        guard status.planID == planID, let reported = status.deadline, same(reported, deadline),
+              status.minimumPercent == minimumPercent, status.windows.count == ahead.count else { return false }
+        return zip(status.windows, ahead).allSatisfy { same($0.start, $1.start) && same($0.end, $1.end) }
     }
 }
 
@@ -122,6 +144,7 @@ struct HomeChargingPlanStatus: Equatable, Sendable {
     var warnings: [String]
     var message: String?
     var updatedAt: Date?
+    var minimumPercent: Int? = nil
 
     init?(entity: HAEntityState) {
         guard let phase = HomePlanPhase(rawValue: entity.state) else { return nil }
@@ -153,6 +176,7 @@ struct HomeChargingPlanStatus: Equatable, Sendable {
         hasOverride = attributes["override"]?.boolValue ?? (phase == .override)
         warnings = (attributes["warnings"]?.arrayValue ?? []).compactMap(\.stringValue)
         message = attributes["message"]?.stringValue
+        minimumPercent = attributes["minimum_percent"]?.doubleValue.flatMap { Int(exactly: $0.rounded()) }
         updatedAt = attributes["updated_at"]?.stringValue.flatMap(HATimestamp.parse)
     }
 
@@ -188,7 +212,7 @@ struct HomeChargingPlanStatus: Equatable, Sendable {
         case "delayed_start_active": return L10n.text("NexBlue is holding the start with a delayed start.")
         case "command_unconfirmed": return L10n.text("The charger did not confirm the last command.")
         case "charger_unavailable": return L10n.text("The charger is unavailable in Home Assistant.")
-        case "prices_missing": return L10n.text("Tibber prices are missing for part of the period.")
+        case "prices_missing": return L10n.text("Electricity prices are missing for part of the period.")
         case "waiting_for_power": return L10n.text("Waiting for available power.")
         case "waiting_for_vehicle": return L10n.text("Waiting for the car to start drawing power.")
         case "car_limit_reached": return L10n.text("The car stopped at its own battery limit, which is the ceiling for a plan.")

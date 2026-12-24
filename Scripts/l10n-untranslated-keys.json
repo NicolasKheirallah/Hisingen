@@ -27,11 +27,17 @@
     "Destination",
     "Journey Log",
     "Server",
+    "Offline",
+    "Type",
+    "Radius",
+    "over %@",
+    "under %@",
+    "Finland",
+    "evcc",
     "%@ (build %@)",
     "Find",
     "Mac",
     "Send",
-    "Send…",
     "Token",
     "Version"
   ],
@@ -64,6 +70,13 @@
     "Wind",
     "Journey Log",
     "Server",
+    "Offline",
+    "Tibber in Home Assistant",
+    "Optional",
+    "Radius",
+    "Passphrase",
+    "Winter",
+    "evcc",
     "Mac",
     "Token",
     "Version"
@@ -76,10 +89,12 @@
     "Software",
     "Error",
     "Journey Log",
+    "evcc",
     "Mac",
     "Token"
   ],
   "fi": [
+    "evcc",
     "Mac"
   ],
   "fr": [
@@ -120,6 +135,13 @@
     "Action",
     "Distance (%@)",
     "Journey Log",
+    "Description",
+    "Taxes",
+    "Type",
+    "Simple",
+    "%@ grains/m³",
+    "Corrosion",
+    "evcc",
     "%@ (build %@)",
     "%@ × %@ points",
     "Mac",
@@ -141,11 +163,16 @@
     "Software",
     "Endpoint",
     "Journey Log",
+    "Offline",
+    "Tibber in Home Assistant",
+    "Passphrase",
+    "evcc",
     "%@ (build %@)",
     "Mac",
     "Token"
   ],
   "ko": [
+    "evcc",
     "Mac"
   ],
   "nb": [
@@ -167,9 +194,14 @@
     "Tariff",
     "Journey Log",
     "Server",
+    "Type",
+    "Radius",
+    "over %@",
+    "under %@",
+    "Finland",
+    "evcc",
     "Mac",
     "Send",
-    "Send…",
     "Token"
   ],
   "nl": [
@@ -202,6 +234,13 @@
     "Wind",
     "Journey Log",
     "Server",
+    "Offline",
+    "Tibber in Home Assistant",
+    "Type",
+    "All season",
+    "Winter",
+    "Finland",
+    "evcc",
     "%@ (build %@)",
     "Mac",
     "Token",
@@ -224,14 +263,22 @@
     "Pause",
     "Tariff",
     "Journey Log",
+    "Type",
+    "Radius",
+    "over %@",
+    "under %@",
+    "Finland",
+    "evcc",
     "Mac",
     "Send",
-    "Send…",
     "Token"
   ],
   "pl": [
     "Online",
     "Timer",
+    "Offline",
+    "Parking",
+    "evcc",
     "Mac",
     "Token"
   ],
@@ -243,6 +290,7 @@
     "Online",
     "Software",
     "Journey Log",
+    "evcc",
     "Mac",
     "Token"
   ],
@@ -270,11 +318,16 @@
     "Destination",
     "Journey Log",
     "Server",
+    "Offline",
+    "under %@",
+    "Finland",
+    "evcc",
     "Mac",
     "Token",
     "Version"
   ],
   "zh": [
+    "evcc",
     "Mac"
   ]
 }

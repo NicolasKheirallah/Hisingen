@@ -1,0 +1,1 @@
+- **Plan from a price sensor or fixed time bands in Home Assistant.** Plans no longer need Tibber: the component (1.2) reads timestamped prices or your own daily bands, handles negative prices and both clock changes, marks missing intervals as estimates and refuses a different currency.

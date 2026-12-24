@@ -1,0 +1,1 @@
+- **Import public charging receipts.** History previews a CSV of receipts, matches them to sessions by time, energy and currency, asks you to choose between competing matches, and can undo a whole import without deleting the sessions you already had.

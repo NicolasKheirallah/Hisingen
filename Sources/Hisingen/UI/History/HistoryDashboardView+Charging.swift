@@ -63,7 +63,7 @@ extension HistoryDashboardView {
                             }
                             Text(L10n.text("No charging samples were recorded for this session."))
                                 .hisType(.caption).foregroundStyle(HisingenTheme.inkMuted)
-                            if !preferences.privacyRedactionEnabled { receiptRow(selectedSession) }
+                            if selectedSession.endedAt != nil { receipts(for: selectedSession) }
                         } else {
                             ProgressView(L10n.text("Loading charging samples…"))
                                 .controlSize(.small)
@@ -260,17 +260,18 @@ extension HistoryDashboardView {
                     }
                 }
                 Toggle(isOn: $overlayPreviousSession) {
-                    Text(L10n.text("Overlay previous session")).hisType(.label)
+                    Text(selectedSession.map { $0.peakPowerKw >= FastChargeComparison.fastPeakKw } == true
+                         ? L10n.text("Compare with previous fast charge")
+                         : L10n.text("Overlay previous session")).hisType(.label)
                 }
                 .toggleStyle(.checkbox)
                 .controlSize(.mini)
-                .disabled(selectedSession.flatMap { session in
-                    chargingSessions.firstIndex(where: { $0.id == session.id }).map { $0 + 1 >= chargingSessions.count }
-                } ?? true)
+                .disabled(selectedSession.flatMap { comparisonSession(for: $0) } == nil)
                 .help(L10n.text("Draws the charge before this one in the same period, if there is one."))
                 if overlayPreviousSession, !previousSessionCurve.isEmpty {
                     previousSessionOverlayChart
                         .transition(.hisDrop)
+                    fastChargeBands
                 }
                 Text(L10n.text("Curves are drawn from locally recorded polls of vehicle telemetry, so resolution follows how often the vehicle reported while plugged in."))
                     .hisType(.label).foregroundStyle(.secondary)
@@ -278,13 +279,57 @@ extension HistoryDashboardView {
                     .fixedSize(horizontal: false, vertical: true)
                 if !preferences.privacyRedactionEnabled, let session {
                     sessionNoteField(session)
-                    receiptRow(session)
+                    if session.endedAt != nil { receipts(for: session) }
                 }
             }
             // The overlay chart lands one async hop after the toggle flips, so the key
             // covers both the toggle and the loaded curve.
             .hisAnimation(Motion.layout, value: previousOverlayKey)
         }
+    }
+
+    /// The session a selected one is compared with: the previous fast charge for a fast charge,
+    /// otherwise simply the previous session.
+    func comparisonSession(for session: HistoricalChargingSession) -> HistoricalChargingSession? {
+        let earlier = chargingSessions.drop(while: { $0.id != session.id }).dropFirst()
+        guard session.peakPowerKw >= FastChargeComparison.fastPeakKw else { return earlier.first }
+        return earlier.first { $0.peakPowerKw >= FastChargeComparison.fastPeakKw }
+    }
+
+    @ViewBuilder
+    var fastChargeBands: some View {
+        if let session = selectedSession, session.peakPowerKw >= FastChargeComparison.fastPeakKw,
+           let previous = comparisonSession(for: session) {
+            let bands = FastChargeComparison.bands(current: selectedSessionCurve, previous: previousSessionCurve)
+            VStack(alignment: .leading, spacing: 3) {
+                if bands.isEmpty {
+                    Text(L10n.text("The two charges have no charge levels in common."))
+                }
+                ForEach(bands) { band in
+                    Text(L10n.format("%d to %d%%: %@ now, %@ before", band.lowerPercent,
+                                     band.lowerPercent + FastChargeComparison.bandWidth,
+                                     Format.powerKw(band.currentKw), Format.powerKw(band.previousKw)))
+                        .monospacedDigit()
+                }
+                Text(L10n.format("Peak %@ now, %@ before. Outside temperature %@ now, %@ before.",
+                                 Format.powerKw(session.peakPowerKw), Format.powerKw(previous.peakPowerKw),
+                                 outsideTemperature(at: session.startedAt), outsideTemperature(at: previous.startedAt)))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .hisType(.micro)
+        }
+    }
+
+    private func outsideTemperature(at date: Date) -> String {
+        var nearest: (gap: TimeInterval, celsius: Double)?
+        for record in allTimeTelemetryRecords {
+            guard let celsius = record.ambientTemperatureCelsius else { continue }
+            let gap = abs(record.timestamp.timeIntervalSince(date))
+            if gap <= 2 * 3_600, gap < nearest?.gap ?? .infinity { nearest = (gap, celsius) }
+        }
+        guard let nearest else { return L10n.text("unknown") }
+        return Format.temperature(celsius: nearest.celsius, unit: preferences.temperatureUnit)
     }
 
     /// Within five percent is the same speed: charging power moves that much with the weather.
@@ -611,11 +656,19 @@ extension HistoryDashboardView {
         sessionPendingDeletion = session
     }
 
+    /// Hidden under screenshot privacy: a receipt's file name often says where and when.
+    @ViewBuilder
+    func receipts(for session: HistoricalChargingSession) -> some View {
+        if !preferences.privacyRedactionEnabled {
+            SessionReceiptsSection(history: history, vin: session.vin, sessionID: session.id).id(session.id)
+        }
+    }
+
     func commitSessionDeletion() {
         guard let session = sessionPendingDeletion else { return }
         sessionPendingDeletion = nil
         history.deleteChargingSession(id: session.id, vin: session.vin)
-        try? ReceiptStore.standard?.remove(sessionID: session.id, vin: session.vin)
+        for attachment in history.attachments(sessionID: session.id) { _ = history.removeAttachment(id: attachment.id) }
         bumpRefresh()
     }
 
@@ -958,6 +1011,8 @@ extension HistoryDashboardView {
                         locationAlternative(view, rows: costRows)
                     }
                 }
+                ChargingMapSection(rows: costRows, savedLocations: state.savedChargeLocations,
+                                   namedPlaces: snapshot.namedPlaces)
             }
         })
     }
@@ -1063,6 +1118,10 @@ extension HistoryDashboardView {
                     KVRow(L10n.text("Mostly Charges"), L10n.text(dominantTimeOfDay.key.rawValue), symbol: "clock.badge")
                 }
                 spotSavingsRow
+                ChargingSavingsSection(
+                    history: history, vin: state.identity.vin, currencySymbol: preferences.currencySymbol,
+                    refreshID: "\(state.identity.vin)-\(chargingSessions.map { $0.immediateSpotCost ?? 0 }.reduce(0, +))-\(chargingSessions.count)")
+                ChargingLossSection(summary: ChargingLossSummary.summarize(chargingSessions))
                 if let houseLoad { HouseLoadRows(share: houseLoad) }
                 sessionTrendSection
                 timeOfDaySection(byTimeOfDay)

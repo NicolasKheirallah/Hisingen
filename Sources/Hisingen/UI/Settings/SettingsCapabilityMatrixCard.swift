@@ -28,9 +28,12 @@ struct SettingsCapabilityMatrixCard: View {
         let items = VehicleCapability.displayed.filter { capabilityFilter.matches(profile.support(for: $0)) }
         let supported = VehicleCapability.displayed.filter { profile.support(for: $0) != .unavailable }.count
         return SettingsCard(L10n.text("What Your Car Supports"), accessory: {
-            Button(L10n.text("Export…")) { exportCapabilities(state: state) }
-                .buttonStyle(.hisSecondary)
-                .controlSize(.small)
+            HStack(spacing: 8) {
+                Button(L10n.text("Copy owner report")) { copyOwnerReport(state) }
+                Button(L10n.text("Export…")) { exportCapabilities(state: state) }
+            }
+            .buttonStyle(.hisSecondary)
+            .controlSize(.small)
         }, content: {
             // The VIN goes through the privacy setting: this page is likely to be screenshotted.
             Text(L10n.format("%@ (%@)", state.identity.modelName ?? L10n.text("Vehicle"), preferences.displayVIN(state.identity.vin)))
@@ -105,6 +108,14 @@ struct SettingsCapabilityMatrixCard: View {
                 SettingsNote(L10n.text("The vehicle's command list could not be refreshed. Capability answers may be out of date."))
             }
         }
+    }
+
+    private func copyOwnerReport(_ state: VehicleState) {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(
+            CompatibilityReport.text(state: state, appVersion: version ?? "development"), forType: .string)
+        exportFeedback = (L10n.text("Compatibility report copied. It has no VIN, plate, name or position."), false)
     }
 
     private func exportCapabilities(state: VehicleState) {

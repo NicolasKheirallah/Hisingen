@@ -7,6 +7,12 @@ extension AppDelegate {
         VehicleBrand.allCases.flatMap { fleetStore.knownVINs(for: $0) }
     }
 
+    /// A rule without a car means the garage's only car, so that car's own pause applies to it.
+    func automationIsPaused(_ targetVIN: String?, due: Date = Date(), now: Date = Date()) -> Bool {
+        let vin = AutomationCommandPolicy.targetVIN(targetVIN, knownVINs: automationVehicleVINs) ?? targetVIN
+        return preferences.automationPauses.skips(vin: vin, due: due, now: now)
+    }
+
     func startCalendarClimate(targetVIN: String?) async -> RemoteCommandDispatchOutcome {
         // Don't attempt (and don't spend a "Command not sent" banner) when the user has
         // turned the remote-climate feature off. Capability/session gating still happens
@@ -40,6 +46,15 @@ extension AppDelegate {
             .startChargingOverride,
             origin: .automation,
             expectedVIN: vin)
+    }
+
+    /// Sends a charging timer or charge limit the reader asked the planner to set and later restore.
+    func writePlannerCarCommand(_ command: RemoteCommand, targetVIN: String) async -> RemoteCommandDispatchOutcome {
+        let vin = targetVIN.normalizedVIN
+        guard !vin.isEmpty, await vehicleSession.prepareVehicle(vin: vin) else {
+            return .deferred(reason: L10n.text("The target vehicle could not be loaded."))
+        }
+        return await commandCoordinator.perform(command, origin: .automation, expectedVIN: vin)
     }
 
     /// The planner's unattended stop at the end of the window it started. Same consent and same
@@ -82,24 +97,13 @@ extension AppDelegate {
         return await automationDispatcher.send(command, to: vin)
     }
 
-    /// Runs a saved routine with nobody at the Mac. A routine with a step that needs approval is
-    /// refused whole, before anything is sent. The first step that does not send ends the run, and
-    /// once a step has been sent the run is never reported as safe to repeat.
-    func runAutomationRoutine(_ id: UUID, to targetVIN: String?) async -> AutomationSendResult {
-        guard let routine = preferences.commandRoutines.first(where: { $0.id == id }), !routine.steps.isEmpty else {
-            return .failed(reason: L10n.text("The routine no longer exists."))
+    /// A command from a schedule or trigger. A charge target or current needs the reader's
+    /// permission and a value in range; the coordinator then reads it back as for any other command.
+    func sendRuleCommand(_ command: RemoteCommand, to targetVIN: String?) async -> AutomationSendResult {
+        guard AutomationCommandPolicy.allowsFromRule(command, chargeValues: preferences.automationAllowsChargeValues) else {
+            return .failed(reason: RemoteCommandError.unsupported.localizedDescription)
         }
-        guard routine.runsUnattended else {
-            return .failed(reason: L10n.text("This routine has a step that needs your approval, so it cannot run by itself."))
-        }
-        for (index, step) in routine.steps.enumerated() {
-            let result = await sendAutomationCommand(step, to: targetVIN)
-            guard !result.didSend else { continue }
-            let reason = result.reason ?? ""
-            if index > 0 { return .failed(reason: reason) }
-            return result
-        }
-        return .sent
+        return await sendAutomationCommand(command, to: targetVIN)
     }
 
     /// The price the reader pays now, with its currency, from the source the planner uses.
@@ -115,9 +119,13 @@ extension AppDelegate {
     /// The coordinator can only reach the vehicle it has loaded, so a broadcast necessarily
     /// selects each car in turn; leaving the selection on the last one would quietly change what
     /// every other surface is showing.
-    func broadcastToFleet(_ command: RemoteCommand) async -> FleetCommandReport {
+    func broadcastToFleet(_ command: RemoteCommand, approved: Set<String>? = nil) async -> FleetCommandReport {
         let previousVIN = preferences.vin
-        let report = await fleetBroadcaster.broadcast(command)
+        let startedAt = Date()
+        let report = await fleetBroadcaster.broadcast(command, approved: approved)
+        if !report.results.isEmpty {
+            preferences.fleetRuns = [report.run(startedAt: startedAt)] + preferences.fleetRuns
+        }
         if !previousVIN.isEmpty, previousVIN.normalizedVIN != preferences.vin.normalizedVIN {
             vehicleSession.selectVehicle(vin: previousVIN)
         }
@@ -146,8 +154,8 @@ extension AppDelegate {
     /// The Automations card's broadcast button: send, then say what happened. A partial result is
     /// shown as a failure on purpose – the reader asked for every car and one of them did not
     /// answer, so "sent" alone would be a lie.
-    func runFleetBroadcast(_ command: RemoteCommand) async {
-        let report = await broadcastToFleet(command)
+    func runFleetBroadcast(_ command: RemoteCommand, approved: Set<String>? = nil) async {
+        let report = await broadcastToFleet(command, approved: approved)
         let message = report.summary()
         let succeeded = report.vehiclesConsidered > 0 && report.failed.isEmpty
         let title: String = report.vehiclesConsidered == 0

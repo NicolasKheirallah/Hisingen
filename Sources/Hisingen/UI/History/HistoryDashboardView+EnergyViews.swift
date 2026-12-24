@@ -89,7 +89,7 @@ extension HistoryDashboardView {
             HistoryScrubChart(items: slots, date: { $0.start.addingTimeInterval(450) }, callout: { slot in
                 [Format.shortTime(date: slot.start), Format.energyKwh(slot.kwh), slot.pricePerKwh.map { "\(money($0))/kWh" }]
                     .compactMap { $0 }.joined(separator: " · ")
-            }) {
+            }, value: { $0.kwh }, source: L10n.text("Recorded charging sessions"), spacing: .every(900)) {
                 ForEach(slots) { slot in
                     RectangleMark(xStart: .value(L10n.text("Time"), slot.start.addingTimeInterval(60)),
                                   xEnd: .value(L10n.text("Time"), slot.end.addingTimeInterval(-60)),

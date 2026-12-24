@@ -1,0 +1,1 @@
+- **The parking map can show a range circle.** It draws the car's range estimate as a straight-line radius with a reserve you choose kept back, and says that roads are longer than that.

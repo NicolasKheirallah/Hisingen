@@ -47,4 +47,35 @@ enum TyrePressureTrend {
         }
         return nil
     }
+
+    /// The gap to the other tyres, as a share of their pressure, that the projection counts towards.
+    static let projectionGap = 0.2
+    static let projectionHorizonDays = 60.0
+
+    /// Days until the leaking tyre is `projectionGap` below the other three at its recent rate.
+    /// Only readings where all four wheels reported together are compared, which cancels out the
+    /// temperature. `nil` when the two halves of the window disagree about the rate.
+    static func projectedDays(for position: TyrePosition, in records: [TyrePressureRecord]) -> Int? {
+        guard let latest = records.map(\.timestamp).max() else { return nil }
+        let recent = records.filter { $0.timestamp >= latest.addingTimeInterval(-window) }
+        let readings = Dictionary(grouping: recent) { Int($0.timestamp.timeIntervalSince1970 / 60) }
+        var gaps: [(x: Double, y: Double)] = []
+        var reference = 0.0
+        for (minute, wheels) in readings.sorted(by: { $0.key < $1.key }) {
+            let pressures = Dictionary(wheels.map { ($0.position, $0.kilopascals) }, uniquingKeysWith: { first, _ in first })
+            guard pressures.count == TyrePosition.allCases.count, let own = pressures[position],
+                  let others = Statistics.median(pressures.filter { $0.key != position }.map(\.value)) else { continue }
+            gaps.append((Double(minute) / 1_440, others - own))
+            reference = others
+        }
+        guard gaps.count >= minimumSamples, let current = gaps.last?.y,
+              let slope = Statistics.theilSenSlope(gaps), slope > 0 else { return nil }
+        let half = gaps.count / 2
+        guard let early = Statistics.theilSenSlope(Array(gaps.prefix(half))),
+              let late = Statistics.theilSenSlope(Array(gaps.suffix(half))),
+              early > 0, late > 0, max(early, late) <= 2 * min(early, late) else { return nil }
+        let days = (reference * projectionGap - current) / slope
+        guard days >= 1, days <= projectionHorizonDays else { return nil }
+        return Int(days.rounded())
+    }
 }

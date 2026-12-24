@@ -1,0 +1,1 @@
+- **See whether a charging subscription pays off.** A network plan can carry a monthly fee and the price without it, and the dated contracts sheet compares what you paid, fees included, with the same sessions at the standard price over complete months.

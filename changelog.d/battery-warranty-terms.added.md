@@ -1,0 +1,1 @@
+- **Compare estimated battery health with promised capacity.** Only for battery terms you checked against your contract, and never as a judgement on a claim.

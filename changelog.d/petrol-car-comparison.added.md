@@ -1,0 +1,1 @@
+- **Compare with a petrol car you describe.** Enter its consumption and fuel price in History to see what the same recorded distance would have cost, marked as hypothetical and kept out of every cost total.

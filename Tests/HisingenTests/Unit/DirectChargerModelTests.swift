@@ -125,6 +125,47 @@ private final class DirectHarness {
 @Suite("Direct charger model (Easee)", .serialized)
 @MainActor
 struct DirectChargerModelTests {
+    @Test("A planner start waits for the charger's own reading")
+    func plannerStartIsConfirmedByTheCharger() async throws {
+        let harness = try DirectHarness()
+        harness.cloud.set(opMode: 2, dynamicCurrent: "0")
+        await harness.connect()
+        let identity = try #require(harness.model.pairing?.identity)
+        async let answer = harness.model.sendPlannerCommand(.start, vin: harness.vin, identity: identity)
+        await eventually { !harness.cloud.commandLog.isEmpty }
+        harness.cloud.set(opMode: 3, power: "7.1", dynamicCurrent: "16")
+        harness.clock.now = t0.addingTimeInterval(20)
+        await harness.refresh { !harness.model.command.isPending }
+        #expect(await answer == .confirmed)
+        #expect(harness.cloud.commandLog == ["resume_charging"])
+        harness.model.stop()
+    }
+
+    @Test("A server error leaves a planner command uncertain, a refusal does not", arguments: [(503, true), (400, false)])
+    func plannerFailureKinds(status: Int, uncertain: Bool) async throws {
+        let harness = try DirectHarness()
+        harness.cloud.set(opMode: 2, dynamicCurrent: "0")
+        harness.cloud.setCommand(status: status)
+        await harness.connect()
+        let identity = try #require(harness.model.pairing?.identity)
+        let answer = await harness.model.sendPlannerCommand(.start, vin: harness.vin, identity: identity)
+        if case .uncertain = answer { #expect(uncertain) } else if case .notSent = answer { #expect(!uncertain) } else { Issue.record("\(answer)") }
+        harness.model.stop()
+    }
+
+    @Test("A charger shared with another car never runs this car's plan")
+    func plannerRefusesSharedCharger() async throws {
+        let harness = try DirectHarness(shared: true)
+        harness.cloud.set(opMode: 2)
+        await harness.connect()
+        let identity = try #require(harness.model.pairing?.identity)
+        #expect(harness.model.plannerChargers(for: harness.vin).isEmpty)
+        let answer = await harness.model.sendPlannerCommand(.start, vin: harness.vin, identity: identity)
+        guard case .notSent = answer else { Issue.record("\(answer)"); return }
+        #expect(harness.cloud.commandLog.isEmpty)
+        harness.model.stop()
+    }
+
     @Test("It signs in, reads the charger and never touches Home Assistant")
     func readsWithoutHomeAssistant() async throws {
         let harness = try DirectHarness()

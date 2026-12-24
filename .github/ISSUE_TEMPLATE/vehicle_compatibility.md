@@ -14,6 +14,11 @@ labels: [bug, api]
 
 **Hisingen version**
 
+**Owner report**
+
+<!-- Optional: in Settings, Features, Vehicle Capability Matrix, choose Copy owner report and paste it here.
+It holds no VIN, plate, name or position. -->
+
 **Feature affected**
 
 <!-- e.g. climate status, charging schedule, telemetry decoding -->

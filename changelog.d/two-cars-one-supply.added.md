@@ -1,0 +1,1 @@
+- **Try two cars on one supply.** A simulation shows when each car would be done or how much it would be short, on separate plugs or with one cable you move. Nothing is sent to a car or charger.

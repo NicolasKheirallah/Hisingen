@@ -38,6 +38,15 @@ enum HomeAssistantError: Error, Equatable, LocalizedError, Sendable {
         }
     }
 
+    /// Whether a command that failed this way may still have been carried out.
+    var leavesCommandInDoubt: Bool {
+        switch self {
+        case .unreachable, .malformedResponse: return true
+        case .rejected(let status, _): return status >= 500
+        default: return false
+        }
+    }
+
     /// Public-only classification for unified-log lines, matching DirectChargerError.logKind.
     var logKind: String {
         switch self {
@@ -168,6 +177,15 @@ struct HomeAssistantClient: Sendable, CustomStringConvertible {
             return HAServiceResult(changedStates: changed, response: object["service_response"])
         }
         return HAServiceResult(changedStates: Self.changedStates(from: decoded), response: nil)
+    }
+
+    /// `GET /api/services`: the action domains Home Assistant offers. Calls nothing.
+    func actionDomains() async throws -> Set<String> {
+        let data = try await request("GET", path: "/api/services")
+        guard let list = (try? JSONDecoder().decode(HAJSONValue.self, from: data))?.arrayValue else {
+            throw HomeAssistantError.malformedResponse
+        }
+        return Set(list.compactMap { $0.objectValue?["domain"]?.stringValue })
     }
 
     /// `POST /api/template` (administrator tokens only). Returns the rendered text.

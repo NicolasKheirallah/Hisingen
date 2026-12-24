@@ -15,7 +15,11 @@ extension HistoryDashboardView {
     var batteryLevelSection: some View {
         let levels = snapshot.batteryLevels
         if levels.count >= 3 {
-            let drain = HistoryInsights.parkedDrain(levels: levels, trips: snapshot.reportTrips)
+            let drain = HistoryInsights.parkedDrain(
+                levels: levels, trips: snapshot.reportTrips,
+                temperatures: snapshot.telemetryRecords.compactMap { record in
+                    record.ambientTemperatureCelsius.map { HistoryInsights.TemperatureReading(timestamp: record.timestamp, celsius: $0) }
+                })
             let first = levels.first?.timestamp ?? Date()
             let last = levels.last?.timestamp ?? first
             let updates = HistoryInsights.softwareChanges(from: snapshot.softwareVersions)
@@ -26,7 +30,8 @@ extension HistoryDashboardView {
                 Text(L10n.text("Battery Level")).hisType(.subhead, weight: .medium).foregroundStyle(HisingenTheme.ink)
                 ChartSwitcher(.batteryLevel) {
                     HistoryScrubChart(items: plotted, date: { $0.timestamp },
-                                      callout: { "\(Format.dateTimeFormatter.string(from: $0.timestamp)) · \(Format.percent($0.value ?? 0))" }) {
+                                      callout: { "\(Format.dateTimeFormatter.string(from: $0.timestamp)) · \(Format.percent($0.value ?? 0))" },
+                                      value: { $0.value }, source: L10n.text("Reported by the car")) {
                         ForEach(Self.pluggedStretches(plotted), id: \.0) { stretch in
                             RectangleMark(xStart: .value(L10n.text("Time"), stretch.0), xEnd: .value(L10n.text("Time"), stretch.1),
                                           yStart: .value(L10n.text("Charge level"), 0.0), yEnd: .value(L10n.text("Charge level"), 100.0))
@@ -72,7 +77,9 @@ extension HistoryDashboardView {
                 }
                 if let perDay = drain.percentPerDay {
                     curveStat(L10n.text("Lost While Parked"), Format.percent(perDay, decimals: 1) + "/" + L10n.text("day"))
+                    parkedLossDetail(drain)
                 }
+                powerExportRows(PowerExportSession.sessions(from: levels))
                 if logDerived.parkedLoss.count >= 2 {
                     ForEach(logDerived.parkedLoss) { loss in
                         KVRow(temperatureBand(loss.band), Format.percent(loss.percentPerDay, decimals: 1) + "/" + L10n.text("day"))
@@ -84,6 +91,47 @@ extension HistoryDashboardView {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    @ViewBuilder
+    private func powerExportRows(_ sessions: [PowerExportSession]) -> some View {
+        if !sessions.isEmpty {
+            Text(L10n.text("Power taken from the battery")).hisType(.label, weight: .semibold)
+            ForEach(sessions.suffix(6)) { session in
+                KVRow(Format.dateTimeFormatter.string(from: session.start),
+                      L10n.format("%@ to %@, %@",
+                                  Format.percent(session.startPercent), Format.percent(session.endPercent),
+                                  Format.shortDuration(minutes: Int((session.end.timeIntervalSince(session.start) / 60).rounded()))))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func parkedLossDetail(_ drain: HistoryInsights.ParkedDrain) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(L10n.format("Observed for %@ parked and unplugged.",
+                             Format.shortDuration(minutes: Int((drain.observedHours * 60).rounded()))))
+            if let coverage = drain.temperatureCoverage, let range = drain.temperatureRange {
+                Text(L10n.format("Temperature known for %@ of that time, %@ to %@.",
+                                 Format.percent(coverage * 100),
+                                 Format.temperature(celsius: range.lowerBound, unit: preferences.temperatureUnit),
+                                 Format.temperature(celsius: range.upperBound, unit: preferences.temperatureUnit)))
+            } else {
+                Text(L10n.text("No temperature readings for that time."))
+            }
+            if drain.weeks.count >= 2 {
+                ForEach(drain.weeks.suffix(6)) { week in
+                    Text(L10n.format("Week of %@: %@ per day over %@",
+                                     Format.shortDate(date: week.start),
+                                     Format.percent(week.percentPerDay, decimals: 1),
+                                     Format.shortDuration(minutes: Int((week.hours * 60).rounded()))))
+                        .monospacedDigit()
+                }
+            }
+        }
+        .hisType(.micro)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     /// At most `limit` rows, evenly spaced, always keeping the first and last, so a year of
@@ -341,7 +389,8 @@ extension HistoryDashboardView {
             VStack(alignment: .leading, spacing: 6) {
                 Text(L10n.text("Peak Power by Session")).hisType(.subhead, weight: .medium).foregroundStyle(HisingenTheme.ink)
                 HistoryScrubChart(items: sessions, date: { $0.startedAt },
-                                  callout: { "\(Format.dateFormatter.string(from: $0.startedAt)) · \(Format.powerKw($0.peakPowerKw))" }) {
+                                  callout: { "\(Format.dateFormatter.string(from: $0.startedAt)) · \(Format.powerKw($0.peakPowerKw))" },
+                                  value: { $0.peakPowerKw }, source: L10n.text("Recorded charging sessions"), spacing: .events) {
                     ForEach(sessions) { session in
                         PointMark(x: .value(L10n.text("Date"), session.startedAt),
                                   y: .value(L10n.text("Peak"), session.peakPowerKw))

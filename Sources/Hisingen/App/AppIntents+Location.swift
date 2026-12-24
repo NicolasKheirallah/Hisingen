@@ -15,9 +15,12 @@ struct WhereIsMyCarIntent: AppIntent {
                description: "Vehicle nickname or VIN (optional)")
     var vehicle: String?
 
+    @Parameter(title: "Car")
+    var car: CarEntity?
+
     @MainActor
     func perform() async throws -> some ProvidesDialog & ReturnsValue<String> {
-        guard let (state, preferences) = AutomationHandoff.snapshot(for: vehicle),
+        guard let (state, preferences) = AutomationHandoff.snapshot(for: car?.id ?? vehicle),
               let lat = state.location?.latitude, let lon = state.location?.longitude else {
             return .result(value: L10n.text("unknown"),
                            dialog: IntentDialog(stringLiteral: L10n.text("No location has been reported for this vehicle yet.")))

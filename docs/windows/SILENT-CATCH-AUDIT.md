@@ -15,7 +15,7 @@ Scope: `Windows/src/Hisingen.App`, `Hisingen.Domain`, `Hisingen.Persistence`. Th
 | --- | --- |
 | `async void` methods | 37 |
 | Discarded task sites | 73 |
-| Empty or comment-only catch blocks kept | 98 |
+| Empty or comment-only catch blocks kept | 96 |
 | Empty catch fixed in this change | 1 (`VolvoProvider.RevocationTokens`: now a type-only `Debug.WriteLine`) |
 
 ## `async void` methods
@@ -150,8 +150,6 @@ Categories: Best-effort cleanup (27); Diagnostics must not fail (10); Documented
 | `Hisingen.App/App.EnergyProviders.cs:780` | `catch (OperationCanceledException) when (!token.IsCancellationRequested)` | Expected cancellation | Kept. Cancellation is the normal end of the operation (timeout, suspend or shutdown), so it is not a fault. |
 | `Hisingen.App/App.Refresh.cs:220` | `catch (Exception)` | Diagnostics must not fail | Kept. Logging or timing code cannot report its own failure without recursing. |
 | `Hisingen.App/App.RemoteCommands.cs:105` | `catch (OperationCanceledException) when (token.IsCancellationRequested)` | Expected cancellation | Kept. Cancellation is the normal end of the operation (timeout, suspend or shutdown), so it is not a fault. |
-| `Hisingen.App/App.SettingsData.cs:162` | `catch (JsonException)` | Tolerant parse | Kept. The payload is optional or untrusted text; the row or value is skipped. Logging it would put vendor or stored data into a log. |
-| `Hisingen.App/App.SettingsData.cs:195` | `catch (JsonException)` | Tolerant parse | Kept. The payload is optional or untrusted text; the row or value is skipped. Logging it would put vendor or stored data into a log. |
 | `Hisingen.App/App.Updates.cs:160` | `catch (OperationCanceledException)` | Expected cancellation | Kept. Cancellation is the normal end of the operation (timeout, suspend or shutdown), so it is not a fault. |
 | `Hisingen.App/MainWindow.Presentation.cs:104` | `catch (Exception)` | Diagnostics must not fail | Kept. Logging or timing code cannot report its own failure without recursing. |
 | `Hisingen.App/MainWindow.Presentation.cs:493` | `catch (Exception)` | Diagnostics must not fail | Kept. Logging or timing code cannot report its own failure without recursing. |

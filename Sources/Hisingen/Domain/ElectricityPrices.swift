@@ -33,6 +33,8 @@ struct ElectricityPricePoint: Codable, Equatable, Sendable {
     var sekPerKwh: Double
     /// Tibber's own level for the slot. Not stored: only the live Tibber series carries it.
     var level: TibberPriceLevel? = nil
+    /// Grid fee and energy tax from Tibber's own figures. Not stored, like the level.
+    var gridSekPerKwh: Double? = nil
 
     enum CodingKeys: String, CodingKey {
         case startDate = "time_start"
@@ -62,6 +64,8 @@ struct ChargingPlan: Equatable, Sendable {
     var currency: String
     /// The separate stretches of a split plan, earliest first. Empty when `start` to `end` is one window.
     var windows: [DateInterval] = []
+    /// What this plan adds to the monthly power-peak fee, when a tariff has one. Not in `averagePrice`.
+    var peakFee: Double = 0
 }
 
 enum ChargingPlanner {
@@ -81,7 +85,8 @@ enum ChargingPlanner {
         chargerPowerKw: Double,
         granularity: TimeInterval = 3_600,
         currency: String = "SEK",
-        canSchedule: (DateInterval) -> Bool = { _ in true }
+        canSchedule: (DateInterval) -> Bool = { _ in true },
+        surcharge: ((DateInterval) -> Double)? = nil
     ) -> ChargingPlan? {
         guard energyKwh.isFinite, energyKwh > 0, chargerPowerKw.isFinite, chargerPowerKw > 0,
               granularity.isFinite else { return nil }
@@ -100,6 +105,7 @@ enum ChargingPlanner {
         let current = currentPrice(prices: prices, at: now) ?? slots[0].sekPerKwh
 
         var bestAverage: Double?
+        var bestScore = Double.infinity
         var bestStart = Date.distantPast
 
         for start in slots.indices {
@@ -120,7 +126,10 @@ enum ChargingPlanner {
             }
             guard coveredUntil == window.end, canSchedule(window) else { continue }
             let average = accumulatedCost / targetSeconds
-            if bestAverage == nil || average < bestAverage! {
+            // A surcharge is a sum for the whole window, so it is spread over the energy to compare per kWh.
+            let score = average + (surcharge?(window) ?? 0) / energyKwh
+            if bestAverage == nil || score < bestScore - 1e-9 {
+                bestScore = score
                 bestAverage = average
                 bestStart = windowStart
             }

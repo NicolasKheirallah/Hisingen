@@ -50,38 +50,6 @@
 			<string>%d Fahrten</string>
 		</dict>
 	</dict>
-	<key>%d trips · %@ total</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@count@ · %@ insgesamt</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>d</string>
-			<key>one</key>
-			<string>%d Fahrt</string>
-			<key>other</key>
-			<string>%d Fahrten</string>
-		</dict>
-	</dict>
-	<key>%d trips from %@ to %@, %@ in total.</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@count@ von %@ bis %@, insgesamt %@.</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>d</string>
-			<key>one</key>
-			<string>%d Fahrt</string>
-			<key>other</key>
-			<string>%d Fahrten</string>
-		</dict>
-	</dict>
 	<key>Imported %d trips.</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -484,22 +452,6 @@
 			<string>%d geschwärzte Anfrage wird</string>
 			<key>other</key>
 			<string>%d geschwärzte Anfragen werden</string>
-		</dict>
-	</dict>
-	<key>%d charger sessions could not be tied to a vehicle and are kept unassigned.</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@count@ ohne Zuordnung.</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>d</string>
-			<key>one</key>
-			<string>%d Ladesitzung konnte keinem Fahrzeug zugeordnet werden und bleibt</string>
-			<key>other</key>
-			<string>%d Ladesitzungen konnten keinem Fahrzeug zugeordnet werden und bleiben</string>
 		</dict>
 	</dict>
 </dict>

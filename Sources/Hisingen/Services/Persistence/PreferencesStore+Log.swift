@@ -19,7 +19,7 @@ extension PreferencesStore {
     }
 }
 
-/// What the reader set up for each car's Log: named places, trip rules, budget, lease and plans.
+/// What the reader set up for each car's Log: trip rules and the charts kept on top.
 extension PreferencesStore {
     static let logSettingsKey = "vehicle_log_settings_v1"
 
@@ -39,17 +39,5 @@ extension PreferencesStore {
         var values = d.dictionary(forKey: Self.logSettingsKey) ?? [:]
         values[key] = data
         d.set(values, forKey: Self.logSettingsKey)
-    }
-
-    /// Named places hold coordinates, so clearing saved locations takes them. The rest of the setup
-    /// says nothing about where the car was and stays. Nil means every car.
-    func forgetNamedPlaces(for vin: String? = nil) {
-        let stored = d.dictionary(forKey: Self.logSettingsKey) ?? [:]
-        for key in vin.map({ [$0.normalizedVIN] }) ?? Array(stored.keys) {
-            var settings = logSettings(for: key)
-            guard !settings.places.isEmpty else { continue }
-            settings.places = []
-            setLogSettings(settings, for: key)
-        }
     }
 }

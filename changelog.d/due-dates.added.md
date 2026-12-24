@@ -1,0 +1,1 @@
+- **Inspection, insurance and vehicle tax have due dates.** Log, Period Report keeps one date per car and kind with a single reminder two weeks ahead; changing, renewing or removing a date replaces that reminder.

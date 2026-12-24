@@ -1,0 +1,1 @@
+- **The Log points out unusually high consumption.** When your newest trips, at least five and 100 km, use 15% more than earlier trips in similar temperatures, it says so without guessing at a cause.

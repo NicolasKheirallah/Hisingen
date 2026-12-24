@@ -21,9 +21,11 @@ enum VolvoError: Error, LocalizedError {
 
 
     case regionRestricted(service: String)
-    /// The account lists the car, but Volvo's developer API answers 404 for it and for everything
-    /// under it. Volvo publishes the API for Europe, the Middle East and Africa only.
+    /// Volvo said the car's market is the reason nothing is served for it.
     case marketNotSupported
+    /// The account lists the car, but Volvo answers 404 for it and for everything under it, with
+    /// no reason.
+    case vehicleNotServed
     case decoding(operation: String)
     case incompatibleAPI(operation: String)
     case invalidResponse(operation: String)
@@ -72,6 +74,8 @@ enum VolvoError: Error, LocalizedError {
             return L10n.text("This service isn't offered for this vehicle's registered market.")
         case .marketNotSupported:
             return VehicleServiceError.marketNotSupported(provider: .volvo).errorDescription
+        case .vehicleNotServed:
+            return VehicleServiceError.vehicleNotServed(provider: .volvo).errorDescription
         case .unsupported:
             return L10n.text("This vehicle service is not available for your vehicle.")
         case .temporarilyUnavailable:
@@ -120,6 +124,7 @@ enum VolvoError: Error, LocalizedError {
         case .permissionDenied(let operation): return .permissionDenied(provider: .volvo, operation: operation)
         case .regionRestricted(let service): return .unsupported(provider: .volvo, service: service)
         case .marketNotSupported: return .marketNotSupported(provider: .volvo)
+        case .vehicleNotServed: return .vehicleNotServed(provider: .volvo)
         case .decoding(let operation): return .decoding(provider: .volvo, operation: operation)
         case .incompatibleAPI(let operation): return .incompatibleAPI(provider: .volvo, operation: operation)
         case .invalidResponse(let operation): return .invalidResponse(operation: operation)

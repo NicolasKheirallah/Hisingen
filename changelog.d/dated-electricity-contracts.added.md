@@ -1,0 +1,1 @@
+- **Dated electricity contracts.** Settings, Electricity can hold your old and new contract with their start days. A preview shows what each home charge would cost, including a charge that runs across midnight into a new contract, and applying it keeps the recorded and typed costs.

@@ -66,6 +66,8 @@ struct ElectricityMapsClient: Sendable {
         case .nl: "NL"
         case .be: "BE"
         case .at: "AT"
+        case .ee, .lv, .lt, .pl, .cz, .sk, .hu, .si, .hr, .ro, .bg, .gr, .ch, .es, .pt: zone.rawValue
+        case .gbA, .gbB, .gbC, .gbD, .gbE, .gbF, .gbG, .gbH, .gbJ, .gbK, .gbL, .gbM, .gbN, .gbP: "GB"
         }
     }
 

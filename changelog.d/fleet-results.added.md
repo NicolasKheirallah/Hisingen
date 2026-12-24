@@ -1,0 +1,1 @@
+- **Group sends now show each car's result.** The last group send lists every car as waiting, acknowledged, observed, not confirmed or unknown, even after you switch cars. An unknown send is never repeated.

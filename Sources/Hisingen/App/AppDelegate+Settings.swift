@@ -153,6 +153,11 @@ extension AppDelegate {
             Task { @MainActor [weak self] in self?.refreshSettingsSurface() }
         case .closeSettings:
             closeSettingsWindow()
+        case .demoMode(let enabled):
+            preferences.isDemoMode = enabled
+            // Anything typed while looking at the sample car goes with it.
+            if !enabled { try? vehicleDatabase.wipeVehicleOrThrow(for: DemoMode.vin) }
+            AppRelaunch.relaunch()
         case .exportDiagnosticLogs:
             exportDiagnosticLogs()
         case .features:
@@ -163,6 +168,9 @@ extension AppDelegate {
             dockWarningBadge.refresh()
             chargingPlannerController.reload()
             priceAlertController.reload()
+            Task { @MainActor [vehicleDatabase, preferences] in
+                await DueDateReminders.syncStored(database: vehicleDatabase, preferences: preferences)
+            }
         case .notifications:
             notifier.requestAuthorizationIfAnyAlertEnabled()
             Task { await notifier.rescheduleHeldAlerts() }
@@ -185,13 +193,14 @@ extension AppDelegate {
             updateController.applyConfiguration()
         case .checkForUpdates:
             updateController.checkNow()
-        case .broadcastCommand(let command):
+        case .broadcastCommand(let command, let approved):
             Task { @MainActor [weak self] in
-                await self?.runFleetBroadcast(command)
+                await self?.runFleetBroadcast(command, approved: approved)
             }
         case .reporting:
             recurringReports.reload()
         case .automation:
+            preferences.pruneRuleEffects()
             calendarPreconditioning.reload()
             scheduledCommands.reload()
             // The reader may have changed what a trigger watches; the next snapshot should

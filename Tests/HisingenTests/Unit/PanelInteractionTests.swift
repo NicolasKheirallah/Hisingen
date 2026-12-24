@@ -263,7 +263,7 @@ struct PanelInteractionTests {
     @Test func aRoutineIsReorderedTrimmedAndSaved() {
         var saved: [CommandRoutine] = []
         let routine = CommandRoutine(name: "Leave work", steps: [.lock, .stopClimate, .flashLights])
-        let sheet = Pressed(RoutineEditorSheet(initial: routine, choices: [.lock], onSave: { saved.append($0) }, onDelete: { _ in }),
+        let sheet = Pressed(RoutineEditorSheet(initial: routine, choices: [.lock], brand: .polestar, onSave: { saved.append($0) }, onDelete: { _ in }),
                             preferences: store())
         defer { sheet.close() }
         #expect(!sheet.press(L10n.text("Move step up")), "The first step has nowhere to go")
@@ -276,7 +276,7 @@ struct PanelInteractionTests {
 
     @Test func aRoutineWithoutANameOrStepsCannotBeSaved() {
         var saved = 0
-        let sheet = Pressed(RoutineEditorSheet(initial: nil, choices: [.lock], onSave: { _ in saved += 1 }, onDelete: { _ in }),
+        let sheet = Pressed(RoutineEditorSheet(initial: nil, choices: [.lock], brand: .polestar, onSave: { _ in saved += 1 }, onDelete: { _ in }),
                             preferences: store())
         defer { sheet.close() }
         #expect(!sheet.press(L10n.text("Save Routine")))

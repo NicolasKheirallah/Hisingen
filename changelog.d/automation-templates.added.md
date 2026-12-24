@@ -1,0 +1,1 @@
+- **Add a ready-made rule.** Each shows its car, timing and what it needs, and is added switched off.
