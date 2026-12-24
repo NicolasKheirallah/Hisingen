@@ -150,6 +150,7 @@ enum SettingsCatalog {
         item(PreferencesStore.locationTriggersKey, "Arrival & Departure", .automation),
         item(PreferencesStore.conditionTriggersKey, "Battery, Cable & Price", .automation),
         item(PreferencesStore.commandRoutinesKey, "Routines", .automation),
+        item(PreferencesStore.ruleEffectsKey, "Action", .automation, travel: .no),
         item("calendar_preconditioning_enabled_v1", "Start climate before calendar events", .automation, false, travel: .no),
         item("calendar_preconditioning_lead_minutes_v1", "Lead Time", .automation),
         item("calendar_preconditioning_target_vin_v1", "Vehicle", .automation, travel: .no),

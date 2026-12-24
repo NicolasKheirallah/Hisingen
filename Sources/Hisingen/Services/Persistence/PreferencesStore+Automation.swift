@@ -69,7 +69,10 @@ extension PreferencesStore {
     /// The effect each rule has instead of a command, keyed by rule id.
     var ruleEffects: [String: RuleEffect] {
         get { d.data(forKey: Self.ruleEffectsKey).flatMap { try? JSONDecoder().decode([String: RuleEffect].self, from: $0) } ?? [:] }
-        set { d.set(try? JSONEncoder().encode(newValue), forKey: Self.ruleEffectsKey) }
+        set {
+            if newValue.isEmpty { d.removeObject(forKey: Self.ruleEffectsKey) }
+            else { d.set(try? JSONEncoder().encode(newValue), forKey: Self.ruleEffectsKey) }
+        }
     }
 
     /// Drops the effect of a rule that no longer exists. A webhook address can be a secret.

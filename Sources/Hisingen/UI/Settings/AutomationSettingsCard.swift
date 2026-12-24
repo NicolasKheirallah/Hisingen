@@ -162,6 +162,7 @@ private struct ScheduledActionsCard: View {
 
     private func write(_ updated: [ScheduledCommand]) {
         preferences.scheduledCommands = updated
+        preferences.pruneRuleEffects()
         binder.bump()
         binder.notify(.automation)
     }
@@ -251,6 +252,7 @@ private struct LocationTriggersCard: View {
 
     private func write(_ updated: [LocationTrigger]) {
         preferences.locationTriggers = updated
+        preferences.pruneRuleEffects()
         binder.bump()
         binder.notify(.automation)
     }

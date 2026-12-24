@@ -190,6 +190,7 @@ struct ConditionTriggersCard: View {
 
     private func write(_ updated: [ConditionTrigger]) {
         preferences.conditionTriggers = updated
+        preferences.pruneRuleEffects()
         binder.bump()
         binder.notify(.automation)
     }
