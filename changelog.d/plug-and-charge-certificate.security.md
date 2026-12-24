@@ -1,1 +1,0 @@
-- **Plug & Charge.** Car shows support and certificate presence separately, and the certificate ID is no longer stored.

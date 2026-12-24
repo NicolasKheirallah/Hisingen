@@ -1,1 +1,0 @@
-- **Winter storage keeps a lower charge limit.** It pauses your minimum charge and puts your usual limit back when you end it, unless you changed the limit yourself.

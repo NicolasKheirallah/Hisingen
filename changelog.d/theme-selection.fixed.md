@@ -1,1 +1,0 @@
-- **Choosing a theme changes the app again.** A theme saved for one vehicle no longer overrides the one picked under Appearance, and single-series history graphs now use the theme colour instead of orange.

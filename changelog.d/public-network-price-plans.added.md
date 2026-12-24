@@ -1,1 +1,0 @@
-- **Keep public charging prices by network and date.** A dated price plan for a named network applies to public sessions whose location name contains it, after the same preview as home contracts, and costs you typed or imported from a receipt stay as they are.

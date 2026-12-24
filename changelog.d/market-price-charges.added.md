@@ -1,1 +1,0 @@
-- **Add taxes and fees to ENTSO-E prices.** Enter markup, energy tax, grid fee and VAT per zone under Settings, Electricity, and the European planner card shows each part and uses the all-in price, without adding VAT again to a grid fee that includes it.

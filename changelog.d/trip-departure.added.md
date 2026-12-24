@@ -1,1 +1,0 @@
-- **A trip can replace Ready By once.** Give a departure and, if the car takes one, a higher charge limit; your usual limit returns afterwards unless you changed it.

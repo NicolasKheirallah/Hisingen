@@ -1,1 +1,0 @@
-- **Vehicle to load.** Log lists the stretches in which power was taken from the battery, apart from charging and parked drain.

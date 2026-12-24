@@ -1,1 +1,0 @@
-- **Trips can show their energy.** It comes from the car's energy counter around the trip or from an imported Journey Log. Trips with a reset counter, a charge in between or no close reading say so instead.

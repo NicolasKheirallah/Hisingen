@@ -1,1 +1,0 @@
-- **Routines check every step before the first one is sent.** If a later step cannot run, nothing is sent. A step can also wait until the car confirms the one before it.

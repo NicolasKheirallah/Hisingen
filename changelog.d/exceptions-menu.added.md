@@ -1,1 +1,0 @@
-- **Exceptions are one menu away.** Right-click the menu bar icon to see only new and cleared warnings, stalled charging plans and stale readings across your cars, with an all clear or unknown state and a way straight to each car.

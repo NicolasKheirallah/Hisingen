@@ -1,1 +1,0 @@
-- **Windows dataset exports no longer load the whole history into memory.** Settings reads the selected dataset in pages from one snapshot and writes straight to the chosen file, so rows recorded during the export are left out, and you can cancel without leaving a partial file.

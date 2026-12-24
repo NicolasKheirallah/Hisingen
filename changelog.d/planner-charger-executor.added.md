@@ -1,1 +1,0 @@
-- **The Charging Planner can control the charger instead of the car.** Choose a charger paired with one car, including for a car Hisingen can only read. Commands go to one device, and an unconfirmed start is never repeated on the other.

@@ -1,1 +1,0 @@
-- **Windows can set the currency on old charging sessions that only say "kr".** Under Settings, Local data, preview them by month, choose SEK, NOK, DKK or ISK, and undo the latest change. Amounts are not converted, and sessions without any currency stay unchanged.

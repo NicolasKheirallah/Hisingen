@@ -1,1 +1,0 @@
-- **Data Portal calls are now explained.** Settings → Accounts splits today's Polestar Developer Portal calls by car and cause and previews how many scheduled reads another cadence would displace within the daily allowance. The preview does not change the cadence.

@@ -1,1 +1,0 @@
-- **Climate timer settings.** Plan lists the temperature, seats, steering wheel and battery preset that climate timers apply, from the Polestar Developer Portal.
