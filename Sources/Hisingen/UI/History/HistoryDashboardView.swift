@@ -420,6 +420,24 @@ struct HistoryDashboardView: View {
         var id: String { "group-\(sections[0].id)" }
     }
 
+    /// A named view rather than a `some View` helper: Swift 6.4.2 (Xcode 27.2) aborts while
+    /// lowering the dashboard when the column's opaque result sits inside the animated
+    /// `dashboardContent` getter.
+    private struct HistoryColumn: View {
+        let dashboard: HistoryDashboardView
+        let runs: [HistoryRun]
+
+        var body: some View {
+            LazyVStack(spacing: HisingenTheme.sectionSpacing) {
+                ForEach(runs) { run in
+                    dashboard.historyRun(run)
+                        .id(run.id)
+                }
+            }
+            .frame(maxWidth: .infinity)
+        }
+    }
+
     struct HistorySection: Identifiable {
         let id: String
         let title: String
@@ -555,27 +573,17 @@ struct HistoryDashboardView: View {
             if isWide, runs.count > 1 {
                 let columns = wideColumns(runs)
                 HStack(alignment: .top, spacing: HisingenTheme.sectionSpacing) {
-                    historyColumn(columns.leading)
-                    historyColumn(columns.trailing)
+                    HistoryColumn(dashboard: self, runs: columns.leading)
+                    HistoryColumn(dashboard: self, runs: columns.trailing)
                 }
             } else {
-                historyColumn(runs)
+                HistoryColumn(dashboard: self, runs: runs)
                     .frame(maxWidth: isWide ? LogColumns.singleWidth : .infinity)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .hisAnimation(Motion.cardChange, value: periodDataKey)
         .hisAnimation(Motion.layout, value: sessionCurveKey)
-    }
-
-    private func historyColumn(_ runs: [HistoryRun]) -> some View {
-        LazyVStack(spacing: HisingenTheme.sectionSpacing) {
-            ForEach(runs) { run in
-                historyRun(run)
-                    .id(run.id)
-            }
-        }
-        .frame(maxWidth: .infinity)
     }
 
     /// Timeline keeps its lists in one column and the period's summary beside them. The other pages
