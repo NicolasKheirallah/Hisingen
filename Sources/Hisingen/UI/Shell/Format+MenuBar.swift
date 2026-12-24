@@ -7,14 +7,15 @@ extension Format {
         for data: VehicleState?,
         style: MenuBarStyle,
         unit: DistanceUnit,
-        includeChargingContext: Bool = true
+        includeChargingContext: Bool = true,
+        layout: MenuBarLayout = MenuBarLayout()
     ) -> String {
         guard let data else { return "--" }
         let primaryPct: String? = {
             if data.powertrain.isCombustionOnly {
-                return data.fuelSystem.levelPercent.map { String(format: "%.0f%%", locale: L10n.displayLocale, $0) }
+                return data.fuelSystem.levelPercent.map { Format.percent($0) }
             }
-            return data.energy.batteryPercentage.map { String(format: "%.0f%%", locale: L10n.displayLocale, $0) } ?? data.fuelSystem.levelPercent.map { String(format: "%.0f%%", locale: L10n.displayLocale, $0) }
+            return data.energy.batteryPercentage.map { Format.percent($0) } ?? data.fuelSystem.levelPercent.map { Format.percent($0) }
         }()
         let primaryRange: String? = {
             if let km = data.totalCombinedRangeKm ?? data.energy.rangeKm ?? data.fuelSystem.rangeKm {
@@ -71,6 +72,26 @@ extension Format {
             // SF Symbol. The title remains text-only so it is never mistaken for a lock
             // emoji with a nearly invisible open shackle.
             return primaryPct ?? "--"
+
+        case .custom:
+            let items = data.isCharging && includeChargingContext ? layout.charging : layout.idle
+            guard !items.isEmpty else { return "" }
+            return items.compactMap { item in
+                switch item {
+                case .battery: return primaryPct
+                case .range: return primaryRange
+                case .chargeLimit: return data.energy.targetPercentage.map { "→\($0)%" }
+                case .timeLeft:
+                    let minutes = data.energy.diagnostics?.timeToTargetMinutes ?? data.energy.estimatedTimeToFullMinutes
+                    return minutes.flatMap { $0 > 0 ? Format.shortDuration(minutes: $0) : nil }
+                case .power: return data.energy.powerWatts.flatMap { $0 > 0 ? Format.kilowatts(watts: $0) : nil }
+                }
+            }.joined(separator: " · ").nilIfEmpty ?? "--"
         }
+    }
+
+    /// Whether the menu bar draws the lock in front of the text.
+    static func barShowsLock(style: MenuBarStyle, layout: MenuBarLayout) -> Bool {
+        style == .lockAndBattery || (style == .custom && layout.showsLock)
     }
 }

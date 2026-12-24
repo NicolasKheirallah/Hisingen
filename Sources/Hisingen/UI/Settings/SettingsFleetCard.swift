@@ -2,21 +2,183 @@ import SwiftUI
 @testable import HisingenDomain
 @testable import HisingenSupport
 
-/// The "Garage & Fleet" card in Settings → Accounts: every known vehicle with a live
-/// summary, per-vehicle nickname/theme controls, a manual reorder, and a fleet roll-up
-/// banner. Extracted from `SettingsView`; reorder writes go through `PreferenceBinder`.
+/// Settings → Vehicles: the garage, and under it one page for the car chosen in it.
 @MainActor
 struct SettingsFleetCard: View {
     let fleet: FleetSnapshot
     let imageCache: CarImageCache
     let binder: PreferenceBinder
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The car whose settings are open. Shared with the references below, so both describe one car.
+    @Binding var selection: String?
 
     private var prefs: PreferencesStore { binder.preferences }
+    private var vins: [String] { fleet.vehicles(orderedBy: prefs.garageVehicleOrder) }
 
-    private var detachedVehicles: [DetachedVehicle] {
-        let order = prefs.garageVehicleOrder.map { $0.normalizedVIN }
+    /// The chosen car while it is still in the garage, otherwise the one the app shows.
+    static func resolved(_ selection: String?, vins: [String], active: String) -> String? {
+        if let selection, vins.contains(selection) { return selection }
+        return vins.contains(active) ? active : vins.first
+    }
+
+    var body: some View {
+        let vins = vins
+        let chosen = Self.resolved(selection, vins: vins, active: prefs.vin)
+        VStack(alignment: .leading, spacing: HisingenTheme.sectionSpacing) {
+            SettingsCard(L10n.text("Garage"), note: vins.count > 1
+                ? L10n.text("Choose a car to change its settings. The arrows set the order used everywhere in Hisingen.") : nil) {
+                if vins.isEmpty {
+                    SettingsNote(L10n.text("No vehicles yet. Sign in under Connections to add your cars."))
+                }
+                ForEach(Array(vins.enumerated()), id: \.element) { index, vin in
+                    row(vin, at: index, of: vins, isChosen: vin == chosen && vins.count > 1)
+                }
+                if vins.count > 1, let totals { SettingsNote(totals).padding(.top, 10) }
+                if !detached.isEmpty { signedOut }
+            }
+            if let chosen { page(for: chosen) }
+        }
+    }
+
+    // MARK: Garage list
+
+    private func name(_ vin: String) -> String {
+        automationVehicleTitle(vin, fleet: fleet, preferences: prefs)
+    }
+
+    private func brand(_ vin: String) -> VehicleBrand {
+        fleet.snapshot(for: vin)?.model.brand ?? (VehicleBrand.isVolvoVIN(vin) ? .volvo : .polestar)
+    }
+
+    private func reading(_ vin: String) -> String {
+        guard let state = fleet.snapshot(for: vin) else { return L10n.text("No reading yet") }
+        var parts: [String] = []
+        if let level = state.energy.batteryPercentage ?? state.fuelSystem.levelPercent { parts.append(Format.percent(level)) }
+        if let range = state.primaryRangeKm { parts.append(Format.distance(km: range, unit: prefs.distanceUnit)) }
+        if let locked = state.exteriorStatus?.isLocked { parts.append(locked ? L10n.text("Locked") : L10n.text("Unlocked")) }
+        parts.append(state.freshnessDescription)
+        return parts.joined(separator: " · ")
+    }
+
+    private func row(_ vin: String, at index: Int, of vins: [String], isChosen: Bool) -> some View {
+        let title = name(vin)
+        return HStack(spacing: 10) {
+            Button { selection = vin } label: {
+                HStack(spacing: 10) {
+                    SettingsFleetThumbnailView(vin: vin, brandIcon: brand(vin) == .polestar ? "bolt.car" : "car", imageCache: imageCache)
+                        .frame(width: 48)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title).hisType(.body, weight: isChosen ? .semibold : .regular).foregroundStyle(HisingenTheme.ink)
+                        Text(reading(vin)).hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.pressable)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(isChosen ? .isSelected : [])
+            if vin == prefs.vin {
+                SettingsBadge(L10n.text("Shown now"))
+            } else {
+                Button(L10n.text("Show")) { binder.notify(.selectVehicle(vin)) }
+                    .buttonStyle(.hisSecondary)
+                    .controlSize(.small)
+                    .accessibilityLabel(L10n.format("Show %@", title))
+            }
+            if vins.count > 1 {
+                HStack(spacing: 0) {
+                    arrow("arrow.up", L10n.format("Move %@ up", title)) { move(index, by: -1) }
+                        .disabled(index == 0).opacity(index == 0 ? 0.25 : 1)
+                    arrow("arrow.down", L10n.format("Move %@ down", title)) { move(index, by: 1) }
+                        .disabled(index == vins.count - 1).opacity(index == vins.count - 1 ? 0.25 : 1)
+                }
+            }
+        }
+        .padding(.vertical, SettingsMetrics.rowPadding)
+        .padding(.leading, vins.count > 1 ? 10 : 0)
+        .overlay(alignment: .leading) {
+            if isChosen { Rectangle().fill(HisingenTheme.ink).frame(width: 2).accessibilityHidden(true) }
+        }
+        .overlay(alignment: .bottom) { PanelRule() }
+    }
+
+    private func arrow(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).hisType(.label).frame(width: 24, height: 24).contentShape(Rectangle())
+        }
+        .buttonStyle(.pressable)
+        .help(label)
+        .accessibilityLabel(label)
+    }
+
+    private func move(_ index: Int, by offset: Int) {
+        var order = vins
+        guard order.indices.contains(index), order.indices.contains(index + offset) else { return }
+        order.swapAt(index, index + offset)
+        withAnimation(Motion.resolve(Motion.layout)) {
+            prefs.garageVehicleOrder = order
+            binder.bump()
+        }
+        binder.notify(.presentation)
+    }
+
+    /// One line for the garage as a whole, only when every car has the readings it adds up.
+    private var totals: String? {
+        let summary = VehicleFleetSummary(states: vins.compactMap { fleet.snapshot(for: $0) })
+        guard let range = summary.rangeKm, let odometer = summary.odometerKm else { return nil }
+        return L10n.format("Together: %@ of range and %@ driven.",
+                           Format.distance(km: range, grouped: true, unit: prefs.distanceUnit),
+                           Format.distance(km: odometer, grouped: true, unit: prefs.distanceUnit))
+    }
+
+    // MARK: One car
+
+    private func page(for vin: String) -> some View {
+        SettingsCard(name(vin)) {
+            SettingsFieldRow(L10n.text("Nickname"), placeholder: L10n.text("Nickname"), width: 170,
+                             value: prefs.vehicleNickname(for: vin)) { text in
+                prefs.setVehicleNickname(text, for: vin)
+                changed(.presentation)
+                return nil
+            }
+            SettingsPickerRow(
+                L10n.text("Theme"), detail: L10n.text("Used whenever this car is shown."),
+                selection: Binding<AppTheme?>(
+                    get: { prefs.vehicleThemeOverride(for: vin) },
+                    set: {
+                        prefs.setVehicleTheme($0, for: vin)
+                        prefs.syncAppThemeStorageKey()
+                        changed(.presentation)
+                    }),
+                options: [nil] + (AppTheme.allCases + CustomThemeStore.all(defaults: prefs.d).map(\.theme)).map(Optional.some)
+            ) { $0?.title ?? L10n.text("Use Brand Default") }
+            SettingsToggleRow(
+                L10n.text("Mute alerts"), detail: L10n.text("No alerts about this car, whatever is on under Notifications."),
+                isOn: Binding(get: { prefs.isMuted(vin: vin) }, set: {
+                    prefs.setMuted($0, for: vin)
+                    Notifier.shared?.vehicleMuteDidChange(vin: vin)
+                    changed(.notifications)
+                }))
+            SettingsRow(L10n.text("VIN")) {
+                Text(prefs.privacyRedactionEnabled ? "•••·\(vin.suffix(4))" : vin)
+                    .hisType(.label)
+                    .foregroundStyle(HisingenTheme.inkMuted)
+                    .textSelection(.enabled)
+                    .privacySensitive(prefs.privacyRedactionEnabled)
+            }
+        }
+        .id(vin)
+    }
+
+    private func changed(_ change: SettingsChange) {
+        binder.bump()
+        binder.notify(change)
+    }
+
+    // MARK: Signed out
+
+    private var detached: [DetachedVehicle] {
+        let order = prefs.garageVehicleOrder.map(\.normalizedVIN)
         return prefs.detachedVehicles(for: prefs.activeBrand).sorted {
             let left = order.firstIndex(of: $0.vin.normalizedVIN) ?? Int.max
             let right = order.firstIndex(of: $1.vin.normalizedVIN) ?? Int.max
@@ -32,202 +194,16 @@ struct SettingsFleetCard: View {
         return title.isEmpty ? vehicle.brand.displayName : title
     }
 
-    private func moveGarageVehicle(_ vin: String, offset: Int, current: [String]) {
-        guard let index = current.firstIndex(of: vin) else { return }
-        let target = index + offset
-        guard current.indices.contains(target) else { return }
-        var updated = current
-        updated.swapAt(index, target)
-        // The order write lands in preferences (a class) and re-renders via bump();
-        // without this transaction the ForEach rows teleport instead of sliding.
-        withAnimation(reduceMotion ? nil : Motion.layout) {
-            prefs.garageVehicleOrder = updated
-            binder.bump()
+    @ViewBuilder
+    private var signedOut: some View {
+        SettingsGroupHeading(L10n.text("Signed Out Vehicles"))
+        SettingsNote(L10n.text("These vehicles stay on your account. Bring one back to use it here."))
+        ForEach(detached, id: \.vin) { vehicle in
+            SettingsActionRow(
+                title: detachedTitle(vehicle), detail: prefs.displayVIN(vehicle.vin), button: L10n.text("Bring Back"),
+                accessibilityName: L10n.format("Bring back %@", detachedTitle(vehicle))
+            ) { binder.notify(.reconnectVehicle(vehicle.vin)) }
         }
-        binder.notify(.presentation)
-    }
-
-    var body: some View {
-        let activeVin = prefs.vin
-        let allVins = fleet.vehicles(orderedBy: prefs.garageVehicleOrder)
-
-        return Card {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    CardHeader(symbol: "car.2", title: L10n.text("Garage & Fleet"), color: HisingenTheme.accent)
-                    Spacer()
-                    Text(L10n.format("%d Vehicles", allVins.count))
-                        .hisType(.caption, weight: .bold)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2.5)
-                        .background(HisingenTheme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 0))
-                        .foregroundStyle(HisingenTheme.accent)
-                }
-
-                if allVins.isEmpty {
-                    Text(L10n.text("No vehicles discovered yet. Sign in to Polestar or Volvo above to connect your cars."))
-                        .hisType(.caption)
-                        .hisCaptionLeading()
-                        .fixedSize(horizontal: false, vertical: true)
-                        .foregroundStyle(.secondary)
-                } else {
-                    // The fleet row speaks only when its totals resolve. With any car missing a
-                    // reading it showed three tiles reading "--", "Incomplete readings", "--".
-                    if allVins.count > 1, fleetSummaryResolves(vins: allVins) {
-                        fleetSummaryBanner(vins: allVins)
-                    }
-
-                    ForEach(Array(allVins.enumerated()), id: \.element) { index, vin in
-                        HStack(spacing: 6) {
-                            FleetVehicleCardRow(
-                                vin: vin,
-                                isActive: vin == activeVin,
-                                vehicleState: fleet.snapshot(for: vin),
-                                imageCache: imageCache,
-                                onSettingsChanged: binder.notify
-                            )
-                            VStack(spacing: 2) {
-                                Button { moveGarageVehicle(vin, offset: -1, current: allVins) } label: {
-                                    Image(systemName: "chevron.up")
-                                }
-                                .disabled(index == 0)
-                                .accessibilityLabel(L10n.format("Move %@ up", vin))
-                                Button { moveGarageVehicle(vin, offset: 1, current: allVins) } label: {
-                                    Image(systemName: "chevron.down")
-                                }
-                                .disabled(index == allVins.count - 1)
-                                .accessibilityLabel(L10n.format("Move %@ down", vin))
-                            }
-                            .buttonStyle(.pressable)
-                            .controlSize(.mini)
-                        }
-                    }
-                }
-
-                if !detachedVehicles.isEmpty {
-                    Divider().opacity(HisingenTheme.dividerOpacity)
-                    Text(L10n.text("Signed Out Vehicles"))
-                        .hisType(.micro, weight: .medium)
-                        .foregroundStyle(.secondary)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(L10n.text("These vehicles stay on your account. Bring one back to use it here."))
-                        .hisType(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    ForEach(detachedVehicles, id: \.vin) { vehicle in
-                        HStack(spacing: 8) {
-                            HisSymbol(vehicle.brand == .polestar ? "bolt.car" : "car")
-                                .hisType(.caption)
-                                .foregroundStyle(.secondary)
-                                .frame(width: 28)
-                            VStack(alignment: .leading, spacing: 1.5) {
-                                Text(detachedTitle(vehicle))
-                                    .hisType(.label, weight: .semibold)
-                                Text(prefs.displayVIN(vehicle.vin))
-                                    .hisType(.micro, design: .monospaced)
-                                    .foregroundStyle(.secondary)
-                                    .privacySensitive(prefs.privacyRedactionEnabled)
-                            }
-                            Spacer()
-                            Button {
-                                binder.notify(.reconnectVehicle(vehicle.vin))
-                            } label: {
-                                Text(L10n.text("Bring Back"))
-                            }
-                            .buttonStyle(.hisSecondary)
-                            .controlSize(.small)
-                            .accessibilityLabel(
-                                L10n.format("Bring back %@", detachedTitle(vehicle))
-                            )
-                        }
-                        .padding(.vertical, 2)
-                    }
-                }
-            }
-        }
-    }
-
-    private func fleetSummaryResolves(vins: [String]) -> Bool {
-        let summary = VehicleFleetSummary(states: vins.compactMap { fleet.snapshot(for: $0) })
-        return summary.rangeKm != nil && summary.odometerKm != nil
-    }
-
-    private func fleetSummaryBanner(vins: [String]) -> some View {
-        let allStates: [VehicleState] = vins.compactMap { vin in
-            fleet.snapshot(for: vin)
-        }
-
-        let summary = VehicleFleetSummary(states: allStates)
-        let totalChargingWatts = summary.chargingPowerWatts
-
-        return HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 4) {
-                    HisSymbol("gauge.with.needle")
-                        .hisType(.micro)
-                        .foregroundStyle(HisingenTheme.accent)
-                    Text(L10n.text("Fleet Range"))
-                        .hisType(.micro, weight: .medium)
-                        .foregroundStyle(.secondary)
-                }
-                Text(summary.rangeKm.map { Format.distance(km: $0, unit: prefs.distanceUnit) } ?? "--")
-                    .hisType(.body, weight: .bold, design: .rounded)
-                    .monospacedDigit()
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(7)
-            .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 0))
-
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 4) {
-                    HisSymbol(summary.chargingCount == 0 ? "bolt.slash" : "bolt")
-                        .hisType(.micro)
-                        .foregroundStyle(summary.chargingCount == 0 ? Color.secondary : HisingenTheme.semanticGood)
-                    Text(L10n.text("Charging"))
-                        .hisType(.micro, weight: .medium)
-                        .foregroundStyle(.secondary)
-                }
-                if summary.chargingCount == 0 {
-                    Text(summary.chargingCoverage == vins.count
-                         ? L10n.text("No active charging reported") : L10n.text("Incomplete readings"))
-                        .hisType(.label, weight: .semibold)
-                } else {
-                    HStack(spacing: 3) {
-                        Text(L10n.format("%d active", summary.chargingCount))
-                            .hisType(.label, weight: .bold, design: .rounded)
-                            .monospacedDigit()
-                            .foregroundStyle(HisingenTheme.semanticGood)
-                        if totalChargingWatts > 0 {
-                            Text("(\(Format.kilowatts(watts: totalChargingWatts)))")
-                                .hisType(.micro)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(7)
-            .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 0))
-
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 4) {
-                    HisSymbol("road.lanes")
-                        .hisType(.micro)
-                        .foregroundStyle(HisingenTheme.accent)
-                    Text(L10n.text("Fleet Mileage"))
-                        .hisType(.micro, weight: .medium)
-                        .foregroundStyle(.secondary)
-                }
-                Text(summary.odometerKm.map { Format.distance(km: $0, unit: prefs.distanceUnit) } ?? "--")
-                    .hisType(.body, weight: .bold, design: .rounded)
-                    .monospacedDigit()
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(7)
-            .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 0))
-        }
-        .padding(.bottom, 2)
-        .help(L10n.text("Totals include fresh readings only. Vehicles with missing or stale readings are excluded."))
     }
 }
 
@@ -235,7 +211,6 @@ struct SettingsFleetCard: View {
 struct SettingsFleetThumbnailView: View {
     let vin: String
     let brandIcon: String
-    let isActive: Bool
     let imageCache: CarImageCache
     @State private var artwork: VehicleArtworkStore.Artwork?
 
@@ -251,11 +226,11 @@ struct SettingsFleetThumbnailView: View {
             } else {
                 ZStack {
                     RoundedRectangle(cornerRadius: 0)
-                        .fill(isActive ? HisingenTheme.accent.opacity(0.12) : Color.primary.opacity(0.05))
+                        .fill(HisingenTheme.palette.studioFill)
                         .frame(width: 28, height: 28)
                     HisSymbol(brandIcon)
                         .hisType(.body)
-                        .foregroundStyle(isActive ? HisingenTheme.accent : Color.secondary)
+                        .foregroundStyle(HisingenTheme.inkMuted)
                 }
                 .transition(.opacity)
             }
@@ -273,199 +248,6 @@ struct SettingsFleetThumbnailView: View {
                     let decoded = await store.artwork(source: source, data: data, pixelBudget: budget)
                     withAnimation(Motion.resolveCrossfade(Motion.theme)) { artwork = decoded }
                 }
-            }
-        }
-    }
-}
-
-@MainActor
-struct FleetVehicleCardRow: View {
-    let vin: String
-    let isActive: Bool
-    let vehicleState: VehicleState?
-    let imageCache: CarImageCache
-    let onSettingsChanged: (SettingsChange) -> Void
-    @Environment(\.preferencesStore) private var preferences
-    @State private var isHovered = false
-
-    var body: some View {
-        let brand: VehicleBrand = vehicleState?.model.brand ?? (VehicleBrand.isVolvoVIN(vin) ? .volvo : .polestar)
-        let brandIcon = brand == .polestar ? "bolt.car" : "car"
-        let displayTitle = preferences.formattedVehicleTitle(
-            vin: vin,
-            modelName: vehicleState?.identity.modelName,
-            modelYear: vehicleState?.identity.modelYear,
-            registrationNo: vehicleState?.identity.registrationNo,
-            fallbackBrand: brand
-        )
-
-        VStack(alignment: .leading, spacing: 8) {
-            // Clickable header area
-            HStack(spacing: 8) {
-                SettingsFleetThumbnailView(vin: vin, brandIcon: brandIcon, isActive: isActive, imageCache: imageCache)
-
-                VStack(alignment: .leading, spacing: 1.5) {
-                    HStack(spacing: 6) {
-                        Text(displayTitle)
-                            .hisType(.label, weight: .semibold)
-                        if isActive {
-                            Text(L10n.text("Active"))
-                                .hisType(.nano, weight: .bold)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1.5)
-                                .background(HisingenTheme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 0))
-                                .foregroundStyle(HisingenTheme.accent)
-                                .transition(.hisPop)
-                        }
-                    }
-                    HStack(spacing: 4) {
-                        Text(preferences.displayVIN(vin))
-                            .hisType(.micro, design: .monospaced)
-                            .foregroundStyle(.secondary)
-                            .privacySensitive(preferences.privacyRedactionEnabled)
-                        if let vehicleState {
-                            Text("· " + vehicleState.freshnessDescription)
-                                .hisType(.micro)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-
-                Spacer()
-
-                if !isActive {
-                    Button {
-                        onSettingsChanged(.selectVehicle(vin))
-                    } label: {
-                        Text(L10n.text("Switch To"))
-                    }
-                    .buttonStyle(.hisSecondary)
-                    .controlSize(.small)
-                    .transition(.hisPop)
-                }
-            }
-            .contentShape(Rectangle())
-            // Row hosts a nested switch control, so it cannot be a Button; the hover
-            // wash is the pointer answer and the haptic confirms the vehicle switch.
-            .onHover { isHovered = $0 }
-            .background(
-                RoundedRectangle(cornerRadius: 0, style: .continuous)
-                    .fill(Color.primary.opacity(isHovered && !isActive ? 0.04 : 0))
-            )
-            .onTapGesture {
-                if !isActive {
-                    NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
-                    onSettingsChanged(.selectVehicle(vin))
-                }
-            }
-
-            if let vehicleState {
-                HStack(spacing: 12) {
-                    if let battery = vehicleState.energy.batteryPercentage {
-                        HStack(spacing: 4) {
-                            HisSymbol(vehicleState.isCharging ? "bolt" : "battery.100")
-                                .hisType(.micro)
-                                .foregroundStyle(HisingenTheme.fleetBatteryTint(level: vehicleState.batteryLevel))
-                            Text(String(format: "%.0f%%", locale: L10n.displayLocale, battery))
-                                .hisType(.caption, weight: .semibold, design: .rounded)
-                                .monospacedDigit()
-                            if vehicleState.isCharging, let power = vehicleState.energy.powerWatts, power > 0 {
-                                Text(Format.kilowatts(watts: power))
-                                    .hisType(.micro)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    } else if let fuel = vehicleState.fuelSystem.levelPercent {
-                        HStack(spacing: 4) {
-                            HisSymbol("fuelpump")
-                                .hisType(.micro)
-                                .foregroundStyle(Color.secondary)
-                            Text(String(format: "%.0f%%", locale: L10n.displayLocale, fuel))
-                                .hisType(.caption, weight: .semibold, design: .rounded)
-                                .monospacedDigit()
-                        }
-                    }
-
-                    if let range = vehicleState.primaryRangeKm {
-                        HStack(spacing: 3) {
-                            HisSymbol("gauge.with.needle")
-                                .hisType(.micro)
-                                .foregroundStyle(.secondary)
-                            Text(Format.distance(km: range, unit: preferences.distanceUnit))
-                                .hisType(.caption, weight: .medium)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-
-                    if let isLocked = vehicleState.exteriorStatus?.isLocked {
-                        HStack(spacing: 3) {
-                            HisSymbol(isLocked ? "lock" : "lock.open")
-                                .hisType(.micro)
-                                .foregroundStyle(isLocked ? Color.secondary : HisingenTheme.semanticWarning)
-                            Text(isLocked ? L10n.text("Locked") : L10n.text("Unlocked"))
-                                .hisType(.caption, weight: .medium)
-                                .foregroundStyle(isLocked ? Color.secondary : HisingenTheme.semanticWarning)
-                        }
-                    }
-
-                    Spacer()
-                }
-                .padding(.leading, 6)
-            }
-
-            // Nickname & Theme Controls
-            HStack(spacing: 12) {
-                HStack(spacing: 4) {
-                    Text(L10n.text("Nickname:"))
-                        .hisType(.micro)
-                        .foregroundStyle(.secondary)
-
-                    HisTextField(L10n.text("Nickname"), text: Binding(
-                        get: { preferences.vehicleNickname(for: vin) },
-                        set: { preferences.setVehicleNickname($0, for: vin) }
-                    ))
-                    .onSubmit { onSettingsChanged(.presentation) }
-                    .controlSize(.mini)
-                    .frame(maxWidth: 110)
-                }
-
-                HStack(spacing: 4) {
-                    Text(L10n.text("Theme:"))
-                        .hisType(.micro)
-                        .foregroundStyle(.secondary)
-
-                    Picker(L10n.text("Theme"), selection: Binding<AppTheme?>(
-                        get: { preferences.vehicleThemeOverride(for: vin) },
-                        set: { newTheme in
-                            preferences.setVehicleTheme(newTheme, for: vin)
-                            onSettingsChanged(.presentation)
-                        }
-                    )) {
-                        Text(L10n.text("Use Brand Default")).tag(nil as AppTheme?)
-                        ForEach(AppTheme.allCases + CustomThemeStore.all().map(\.theme), id: \.self) { theme in
-                            Text(theme.title).tag(Optional(theme))
-                        }
-                    }
-                    .labelsHidden()
-                    .controlSize(.mini)
-                    .frame(maxWidth: 130)
-                }
-            }
-            .padding(.leading, 6)
-        }
-        .padding(9)
-        .background(
-            isActive ? HisingenTheme.accent.opacity(0.10)
-                     : Color.primary.opacity(isHovered ? 0.045 : 0.025),
-            in: RoundedRectangle(cornerRadius: 0)
-        )
-        // isActive flips from an app-level SettingsChange with no transaction of
-        // its own; this binding drives the badge/button swap and hover tint.
-        .hisAnimation(Motion.interaction, value: isHovered)
-        .hisAnimation(Motion.stateChange, value: isActive)
-        .onHover { hovering in
-            if !isActive {
-                isHovered = hovering
             }
         }
     }

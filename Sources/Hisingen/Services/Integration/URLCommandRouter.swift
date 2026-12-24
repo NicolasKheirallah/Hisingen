@@ -15,7 +15,8 @@ protocol URLCommandRouterContext: AnyObject {
     func handleOAuthCallback(_ url: URL)
     func selectVehicle(vin: String)
     func selectVehicleByIndex(_ index: Int)
-    func showSettings()
+    /// Opens Settings, on one page when `destination` names it.
+    func showSettings(destination: SettingsDestination?)
     func toggleSettings()
     func togglePopover()
     func refreshNow()
@@ -113,7 +114,11 @@ final class URLCommandRouter: NSObject {
             context.refreshNow()
 
         case "settings", "preferences":
-            context.showSettings()
+            context.showSettings(destination: nil)
+
+        case let page where page.hasPrefix("settings/"):
+            // A page this version does not have still opens Settings.
+            context.showSettings(destination: SettingsDestination(linkName: String(page.dropFirst("settings/".count))))
 
         case "toggle-settings":
             context.toggleSettings()

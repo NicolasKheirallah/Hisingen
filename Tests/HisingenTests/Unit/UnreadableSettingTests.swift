@@ -60,9 +60,10 @@ struct UnreadableSettingTests {
         #expect(scoped.defaults.object(forKey: copyKey) == nil)
     }
 
-    /// The copy can hold a saved place or a car, so it stays out of an exported file.
+    /// The copy can hold a saved place or a car, so it stays out of an exported file and goes when
+    /// the reader resets everything.
     @Test
-    func theCopyIsNotExported() throws {
+    func theCopyIsNotExportedAndIsRemovedByAFullReset() throws {
         let scoped = ScopedPreferences(label: "unreadable-reset")
         let key = PreferencesStore.locationTriggersKey
         let copyKey = PreferencesStore.unreadableCopyKey(for: key)
@@ -73,5 +74,8 @@ struct UnreadableSettingTests {
         let exported = try PropertyListSerialization.propertyList(
             from: scoped.store.exportSettingsPropertyList(), format: nil) as? [String: Any]
         #expect(exported?[copyKey] == nil)
+
+        scoped.store.resetAllSettings()
+        #expect(scoped.defaults.object(forKey: copyKey) == nil)
     }
 }

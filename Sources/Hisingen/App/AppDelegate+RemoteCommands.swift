@@ -1,3 +1,4 @@
+import SwiftUI
 @testable import HisingenDomain
 @testable import HisingenSupport
 
@@ -66,13 +67,19 @@ extension AppDelegate: CommandExecutionContext {
             let nick = preferences.vehicleNickname(for: state.identity.vin)
             return nick.isEmpty ? state.model.brand.displayName : nick
         }
-        // Inline banner in the Controls tab first – it is visible regardless of the system
-        // notification permission – then the notification for when the panel is closed.
-        lastRemoteCommandFeedback = RemoteCommandFeedback(
+        // The panel's own notice first, which needs no notification permission, then the system
+        // notification for when the panel is closed.
+        showCommandResult(RemoteCommandFeedback(
             title: title, message: message, success: success, remedy: remedy, followUp: followUp,
-            commandIdentifier: command.identifier, targetVIN: target?.vin ?? vehicleSession.latest?.identity.vin)
-        render()
+            commandIdentifier: command.identifier, targetVIN: target?.vin ?? vehicleSession.latest?.identity.vin))
         resultPresenter.present(title: title, message: message, success: success, subtitle: subtitle)
+    }
+    /// The notice in the panel closes by itself, so VoiceOver is told once here. With no panel open
+    /// the system notification is what gets read.
+    func showCommandResult(_ feedback: RemoteCommandFeedback) {
+        lastRemoteCommandFeedback = feedback
+        render()
+        if statusController.isPanelOnScreen { AccessibilityNotification.Announcement(feedback.spoken).post() }
     }
     func beginCommandConfirmation(
         _ receipt: CommandReceipt,

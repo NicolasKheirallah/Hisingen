@@ -12,7 +12,8 @@ Polestar, Volvo Cars, Apple and the other services Hisingen contacts have their 
 | SQLite: `~/Library/Application Support/Hisingen/hisingen.sqlite3`, with `-wal` and `-shm` files | Vehicle state and history |
 | `~/Library/Application Support/Hisingen/api-diagnostics.json` and `api-diagnostics.journal` | Redacted log of recent requests |
 | `~/Library/Caches/Hisingen/` | House-meter hours and ENTSO-E prices |
-| `UserDefaults` | Preferences and home charging configuration |
+| `~/Library/Application Support/Hisingen/Receipts/` | Receipts you attached to charging sessions, in one folder per vehicle named by a digest |
+| `UserDefaults` | Preferences, home charging configuration and Log setup |
 | Memory | Addresses, provider capability results and short-lived request state |
 
 ## Retention periods
@@ -38,6 +39,8 @@ Polestar, Volvo Cars, Apple and the other services Hisingen contacts have their 
 | House-meter hours and ENTSO-E prices | `~/Library/Caches/Hisingen/` (`0600`) | Up to 64 days of hourly house use. macOS can remove the cache sooner |
 | Request log | `api-diagnostics.json` and `api-diagnostics.journal` | 24 hours, with a limit of 10,000 rows and 8 MB per vehicle and 30,000 rows and 32 MB in total |
 | Credentials | Keychain | Until you sign out, disconnect, replace or erase them |
+| Receipts on charging sessions | `~/Library/Application Support/Hisingen/Receipts/` (`0600`) | Until you remove them, delete the session or erase the vehicle's data. They outlive a session that expires |
+| Log setup per vehicle: budget, lease, petrol and plan figures, trip rules, named places with their coordinates, tolls | `UserDefaults` | Until you change them or erase the vehicle's data. Clearing saved locations removes the named places |
 | Preferences | `UserDefaults` | Until you change or reset them |
 | Addresses from reverse geocoding | Memory | Until Hisingen quits. Addresses looked up in the Mileage Log are stored with their trips |
 | Exports and backups | A location you choose | Until you delete them |
@@ -98,13 +101,15 @@ When the configured account changes, Hisingen clears the vehicle state so that o
 
 ## Erase
 
-**Erase This Vehicle's Local Data** removes one VIN's rows from every history table, with its images and request log. **Erase All Local Vehicle Data** does so for every vehicle, and also removes saved accounts and home charging credentials. Both ask for confirmation and wait for the database transaction before they report success.
+**Erase This Vehicle's Local Data** removes one VIN's rows from every history table, with its images, attached receipts, Log setup and request log. **Erase All Local Vehicle Data** does so for every vehicle, and also removes saved accounts and home charging credentials. Both ask for confirmation and wait for the database transaction before they report success.
 
 If the Keychain refuses a deletion, Hisingen reports it. The vehicle data has already been removed at that point, and you can run the erase again.
 
 ## Exports and backups
 
 Erasing data in Hisingen does not touch copies outside it, including Time Machine backups, APFS snapshots and disk images.
+
+Monthly reports saved to a folder you chose also stay there.
 
 **History exports** can contain VINs, times, charging history and, if enabled, locations. **Settings archives** contain only appearance, feature, update, tariff and notification preferences.
 

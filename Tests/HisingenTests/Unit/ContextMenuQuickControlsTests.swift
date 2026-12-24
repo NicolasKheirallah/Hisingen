@@ -54,7 +54,7 @@ struct ContextMenuQuickControlsTests {
 
         #expect(titles(of: menu) == [
             "Lock Doors", "Open Tailgate", "Unlock Trunk", "<separator>",
-            "Vent Windows", "Resume Schedule", "Start Pre-cleaning", "<climate>",
+            "Vent Windows", "Resume Schedule", "Start Air Cleaning", "<climate>",
             "Flash Lights", "Honk & Flash",
         ])
         #expect(menu.items[7].title.hasPrefix("Start Climate ("))

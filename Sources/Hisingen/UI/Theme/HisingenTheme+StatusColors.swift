@@ -11,6 +11,9 @@ extension HisingenTheme {
     static var chartInfo: Color { palette.chartInfo }
     static var chartAttention: Color { palette.chartAttention }
     static var chartHealth: Color { palette.chartHealth }
+    /// A chart that draws one series, or highlights one mark against grey, takes the theme's
+    /// colour. Charts that tell series apart keep the data colours above.
+    static var chartPrimary: Color { palette.activeFill }
 
     // MARK: - Semantic Status Colors
     //

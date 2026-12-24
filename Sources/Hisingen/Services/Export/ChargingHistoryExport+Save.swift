@@ -22,8 +22,10 @@ extension ChargingHistoryExport {
         save(data, type: .json, filename: filename(vin: vin, extension: "json"))
     }
 
-    private static func filename(vin: String, extension fileExtension: String) -> String {
-        "charging_history_\(vin.prefix(8)).\(fileExtension)"
+    @MainActor
+    static func filename(vin: String, extension fileExtension: String,
+                         preferences: PreferencesStore = .shared) -> String {
+        "charging_history_\(preferences.exportVINComponent(vin)).\(fileExtension)"
     }
 
     @MainActor

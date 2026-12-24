@@ -4,174 +4,107 @@ import UniformTypeIdentifiers
 @testable import HisingenDomain
 @testable import HisingenSupport
 
-/// The vehicle capability matrix in Settings → Features: a filterable list of what the
-/// selected vehicle supports, plus CSV export. Renders nothing when there is no vehicle.
-/// Extracted from `SettingsView` (which previously returned it as an `AnyView`).
+/// Settings → Data & Controls: a filterable list of what the selected car can do, with CSV export.
 @MainActor
 struct SettingsCapabilityMatrixCard: View {
     let state: VehicleState?
     @Environment(\.preferencesStore) private var preferences
     @State private var capabilityFilter = CapabilityFilter.all
+    /// The list is a reference, not something to set, so the page opens on the count.
+    @State private var isListed = false
     @State private var exportFeedback: (message: String, isError: Bool)?
 
     @ViewBuilder
     var body: some View {
-        if state == nil {
-            // The card rendered nothing at all with no vehicle, so searching "capability" scrolled
-            // to a heading with an absent card under it, and the reader was left to guess whether
-            // the section was missing, broken or empty. §16: a dead end says what happened.
-            UnavailableFeatureCard(
-                symbol: "checklist",
-                title: L10n.text("Vehicle Capability Matrix"),
-                color: HisingenTheme.semanticActive,
-                badge: L10n.text("No vehicle selected"),
-                message: L10n.text("Choose a vehicle or sign in to see which capabilities this account can reach. The matrix is read from the vehicle itself, so it cannot be built without one."),
-                state: .unavailable
-            )
-        } else if let state {
-            let profile = state.capabilityProfile
-            let items = VehicleCapability.displayed.filter { capabilityFilter.matches(profile.support(for: $0)) }
-            Card {
-                VStack(alignment: .leading, spacing: 10) {
-                    CardHeader(symbol: "checklist", title: L10n.text("Vehicle Capability Matrix"), color: HisingenTheme.semanticActive)
-                    // This card printed the raw VIN, and named its export after it, on the screen
-                    // most likely to be screenshotted — defeating the setting whose own promise is
-                    // that it blurs the VIN "across the app".
-                    Text(L10n.format("Capability assessment for %@ (%@)", state.identity.modelName ?? L10n.text("Vehicle"), preferences.displayVIN(state.identity.vin)))
-                        .hisType(.caption)
-                        .foregroundStyle(.secondary)
-                        .privacySensitive(preferences.privacyRedactionEnabled)
-
-                    HStack(spacing: 8) {
-                        Picker(L10n.text("Capability filter"), selection: $capabilityFilter) {
-                            ForEach(CapabilityFilter.allCases) { filter in
-                                Text(filter.title).tag(filter)
-                            }
-                        }
-                        .labelsHidden()
-                        .controlSize(.small)
-                        .accessibilityLabel(L10n.text("Capability filter"))
-
-                        Spacer()
-
-                        Button {
-                            exportCapabilities(state: state)
-                        } label: {
-                            Label(L10n.text("Export Matrix"), systemImage: "square.and.arrow.up")
-                        }
-                        .controlSize(.small)
-                    }
-
-                    if let exportFeedback {
-                        Label(exportFeedback.message, systemImage: exportFeedback.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                            .hisType(.micro, weight: .medium)
-                            .foregroundStyle(exportFeedback.isError ? HisingenTheme.semanticCritical : HisingenTheme.semanticGood)
-                    }
-
-                    // A degraded dashboard should explain itself here rather than only in the
-                    // unified log – the cached snapshot keeps very little telemetry, so cards
-                    // going quiet is otherwise indistinguishable from an unsupported vehicle.
-                    if state.freshness.isCached {
-                        degradedNotice(
-                            symbol: "internaldrive",
-                            text: L10n.text("Showing the last saved snapshot. Most live telemetry is unavailable until the next successful refresh.")
-                        )
-                    } else if !state.freshness.unavailableFeatures.isEmpty {
-                        degradedNotice(
-                            symbol: "exclamationmark.arrow.triangle.2.circlepath",
-                            text: L10n.format(
-                                "The last refresh could not read: %@",
-                                state.freshness.unavailableFeatures.map(\.title).sorted().joined(separator: ", ")
-                            )
-                        )
-                    }
-
-                    VStack(spacing: 6) {
-                        ForEach(items, id: \.self) { cap in
-                            let support = profile.support(for: cap)
-                            HStack {
-                                Text(cap.title)
-                                    .hisType(.label, weight: .medium)
-                                    .foregroundStyle(HisingenTheme.ink)
-                                Spacer()
-                                let color: Color = {
-                                    switch support {
-                                    case .supported: return HisingenTheme.semanticGood
-                                    case .vehicleManaged: return HisingenTheme.semanticActive
-                                    case .unavailable: return HisingenTheme.semanticWarning
-                                    case .backendDependent: return .secondary
-                                    }
-                                }()
-                                Pill(text: support.displayName, color: color, symbol: support.symbolName)
-                            }
-                            .padding(.vertical, 2)
-                        }
-                    }
-
-                    if items.isEmpty {
-                        Text(L10n.text("No capabilities match this filter."))
-                            .hisType(.caption)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .center)
-                            .padding(.vertical, 8)
-                    }
-
-                    // Volvo answers a per-VIN `/commands` list. The app still refuses anything
-                    // outside its catalog, so this read-only diagnostic names what the car offers
-                    // beyond what Hisingen can send — the evidence needed before adding a command
-                    // such as sunroof or window control.
-                    let reported = state.probedCapabilities?.reportedCommandNames ?? []
-                    let commandListIsStale = state.probedCapabilities?.commandListIsStale == true
-                    if !reported.isEmpty || commandListIsStale {
-                        Divider().opacity(HisingenTheme.dividerOpacity)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(L10n.text("Commands Reported by the Vehicle"))
-                                .hisType(.label, weight: .semibold)
-                            if !reported.isEmpty {
-                                Text(reported.joined(separator: ", "))
-                                    .hisType(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .textSelection(.enabled)
-                            }
-                            // The list is what dims or offers a control, so a list that could not
-                            // be refreshed says so rather than quietly standing in for a current
-                            // answer.
-                            if commandListIsStale {
-                                Text(L10n.text("The vehicle's command list could not be refreshed. Capability answers may be out of date."))
-                                    .hisType(.micro)
-                                    .foregroundStyle(.secondary)
-                                    .hisCaptionLeading()
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-
-                    Text(L10n.text("\"Direct tyre-pressure values\" means numeric kPa readings. Many vehicles report a warning level per tyre instead (indirect TPMS); those warnings still appear on the vehicle overview and in notifications."))
-                        .hisType(.micro)
-                        .foregroundStyle(.secondary)
-                        .hisCaptionLeading()
-                        .hisCaptionLeading()
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
+        if let state {
+            card(state)
+        } else {
+            SettingsCard(L10n.text("What Your Car Supports"), note: L10n.text("Choose a car or sign in first. The list is read from the car itself.")) {}
         }
     }
 
-    private func degradedNotice(symbol: String, text: String) -> some View {
-        HStack(alignment: .top, spacing: 6) {
-            HisSymbol(symbol)
-                .hisType(.caption)
-                .foregroundStyle(HisingenTheme.semanticWarning)
-            Text(text)
-                .hisType(.micro)
-                .foregroundStyle(.secondary)
-            Spacer(minLength: 0)
+    private func card(_ state: VehicleState) -> some View {
+        let profile = state.capabilityProfile
+        let items = VehicleCapability.displayed.filter { capabilityFilter.matches(profile.support(for: $0)) }
+        let supported = VehicleCapability.displayed.filter { profile.support(for: $0) != .unavailable }.count
+        return SettingsCard(L10n.text("What Your Car Supports"), accessory: {
+            Button(L10n.text("Export…")) { exportCapabilities(state: state) }
+                .buttonStyle(.hisSecondary)
+                .controlSize(.small)
+        }, content: {
+            // The VIN goes through the privacy setting: this page is likely to be screenshotted.
+            Text(L10n.format("%@ (%@)", state.identity.modelName ?? L10n.text("Vehicle"), preferences.displayVIN(state.identity.vin)))
+                .hisType(.label)
+                .foregroundStyle(HisingenTheme.inkMuted)
+                .privacySensitive(preferences.privacyRedactionEnabled)
+            if let exportFeedback {
+                SettingsFeedbackLine(message: exportFeedback.message, isError: exportFeedback.isError)
+            }
+            // The cached snapshot keeps little telemetry, so quiet cards would otherwise look unsupported.
+            if state.freshness.isCached {
+                SettingsNotice(symbol: "internaldrive", title: L10n.text("Showing the last saved snapshot. Most live telemetry is unavailable until the next successful refresh."))
+                    .padding(.vertical, 8)
+            } else if !state.freshness.unavailableFeatures.isEmpty {
+                SettingsNotice(symbol: "exclamationmark.arrow.triangle.2.circlepath", title: L10n.format(
+                    "The last refresh could not read: %@",
+                    state.freshness.unavailableFeatures.map(\.title).sorted().joined(separator: ", ")))
+                    .padding(.vertical, 8)
+            }
+            DisclosureGroup(isExpanded: $isListed) {
+                list(items, profile)
+                reportedCommands(state)
+                SettingsNote(L10n.text("\"Direct tyre-pressure values\" means numeric kPa readings. Many vehicles report a warning level per tyre instead (indirect TPMS); those warnings still appear on the vehicle overview and in notifications."))
+                    .padding(.top, 12)
+            } label: {
+                Text(L10n.format("%d of %d supported", supported, VehicleCapability.displayed.count))
+                    .hisType(.body)
+                    .foregroundStyle(HisingenTheme.ink)
+                    .padding(.vertical, SettingsMetrics.rowPadding)
+            }
+            .overlay(alignment: .bottom) { if !isListed { PanelRule() } }
+        })
+    }
+
+    @ViewBuilder
+    private func list(_ items: [VehicleCapability], _ profile: VehicleCapabilityProfile) -> some View {
+        SettingsPickerRow(L10n.text("Show"), selection: $capabilityFilter, options: CapabilityFilter.allCases) { $0.title }
+        ForEach(items, id: \.self) { capability in
+            let support = profile.support(for: capability)
+            SettingsRow(capability.title) {
+                Label(support.displayName, systemImage: support.symbolName)
+                    .hisType(.label)
+                    .foregroundStyle(color(support))
+            }
+            .accessibilityElement(children: .combine)
         }
-        .padding(.vertical, 4)
-        .padding(.horizontal, 6)
-        .background(HisingenTheme.semanticWarning.opacity(0.08),
-                    in: RoundedRectangle(cornerRadius: 0, style: .continuous))
+        if items.isEmpty {
+            SettingsNote(L10n.text("No capabilities match this filter.")).padding(.vertical, 10)
+        }
+    }
+
+    private func color(_ support: VehicleCapabilitySupport) -> Color {
+        switch support {
+        case .supported: HisingenTheme.semanticGood
+        case .vehicleManaged, .backendDependent: HisingenTheme.inkMuted
+        case .unavailable: HisingenTheme.semanticWarning
+        }
+    }
+
+    /// Volvo answers a list of commands per car. Hisingen sends only the ones in its own catalog, so
+    /// this names what the car offers beyond that.
+    @ViewBuilder
+    private func reportedCommands(_ state: VehicleState) -> some View {
+        let reported = state.probedCapabilities?.reportedCommandNames ?? []
+        let isStale = state.probedCapabilities?.commandListIsStale == true
+        if !reported.isEmpty || isStale {
+            SettingsGroupHeading(L10n.text("Commands Reported by the Vehicle"))
+            if !reported.isEmpty {
+                SettingsNote(reported.joined(separator: ", ")).textSelection(.enabled)
+            }
+            if isStale {
+                SettingsNote(L10n.text("The vehicle's command list could not be refreshed. Capability answers may be out of date."))
+            }
+        }
     }
 
     private func exportCapabilities(state: VehicleState) {
@@ -184,7 +117,7 @@ struct SettingsCapabilityMatrixCard: View {
             if let error {
                 exportFeedback = (L10n.format("Export failed: %@", error.localizedDescription), true)
             } else {
-                exportFeedback = (L10n.text("Capability matrix exported."), false)
+                exportFeedback = (L10n.text("List exported."), false)
             }
         }
     }

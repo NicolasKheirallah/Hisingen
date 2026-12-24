@@ -4,161 +4,173 @@ import SwiftUI
 @testable import HisingenDomain
 @testable import HisingenSupport
 
-/// Settings section for customizing Hisingen's global and in-app keyboard shortcuts.
+/// Settings → General → Keyboard Shortcuts.
 @MainActor
 struct SettingsHotkeysSection: View {
     let binder: PreferenceBinder
 
-    @State private var hotkeys: GlobalHotkeySet = .default
-    @State private var accessibilityTrusted: Bool = AXIsProcessTrusted()
-    private var preferences: PreferencesStore { binder.preferences }
+    @State private var accessibilityTrusted = AXIsProcessTrusted()
+    @State private var problem: (path: Path, message: String)?
 
-    private static let keyOptions: [String] = ["p", "h", "d", "k", "g", "v", "c", "[", "]"]
-    private static let modifierPresets: [(label: String, value: GlobalHotkeyBinding.Modifiers)] = [
-        ("⌃⌥", [.control, .option]),
-        ("⌃⌥⇧", [.control, .option, .shift]),
-        ("⌘⇧", [.command, .shift]),
-        ("⌘⌥", [.command, .option]),
-        ("⌘", [.command])
-    ]
+    typealias Path = WritableKeyPath<GlobalHotkeySet, GlobalHotkeyBinding>
+
+    private var hotkeys: GlobalHotkeySet { binder.preferences.globalHotkeys }
+
+    static func title(_ path: Path) -> String {
+        switch path {
+        case \.togglePanel: L10n.text("Toggle Panel")
+        case \.detachDashboard: L10n.text("Open Dashboard Window")
+        case \.commandPalette: L10n.text("Command Palette")
+        case \.previousVehicle: L10n.text("Previous Vehicle")
+        default: L10n.text("Next Vehicle")
+        }
+    }
+
+    /// Why these keys cannot be used for `path`, or nil when they can.
+    static func objection(to binding: GlobalHotkeyBinding, for path: Path, in set: GlobalHotkeySet) -> String? {
+        if binding.isOff { return nil }
+        let isLocal = path == \.commandPalette
+        guard isLocal ? binding.isValidLocal : binding.isValidGlobal else {
+            return isLocal
+                ? L10n.text("Add Command, Control or Option.")
+                : L10n.text("Use Command or Control together with another modifier, so it does not clash with typing in other apps.")
+        }
+        if let digit = binding.key.first?.wholeNumberValue, (1...9).contains(digit),
+           binding.modifiers.isSuperset(of: [.control, .option]) {
+            return L10n.text("Control-Option and a number already picks a vehicle.")
+        }
+        return set.conflict(with: binding, excluding: path).map {
+            L10n.format("%@ already uses these keys.", title($0))
+        }
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(L10n.text("Keyboard Shortcuts"))
-                    .hisType(.label, weight: .semibold)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                if hotkeys != .default {
-                    Button(L10n.text("Reset")) {
-                        hotkeys = .default
-                        save()
-                    }
+        SettingsCard(L10n.text("Keyboard Shortcuts"),
+                     note: L10n.text("Press a shortcut to record new keys. Delete turns it off, Escape keeps it."),
+                     accessory: {
+            if hotkeys != .default {
+                Button(L10n.text("Reset")) { save(.default) }
                     .buttonStyle(.hisSecondary)
                     .controlSize(.small)
+                    .accessibilityLabel(L10n.text("Reset keyboard shortcuts"))
+            }
+        }, content: {
+            // Global monitors only work once macOS trusts Hisingen for Accessibility. Without it the
+            // shortcuts below do nothing in other apps, and nothing else would say why.
+            if !accessibilityTrusted {
+                SettingsNotice(
+                    symbol: "exclamationmark.triangle", title: L10n.text("Accessibility permission not granted"),
+                    detail: L10n.text("Global shortcuts only work while Hisingen is active until macOS grants Accessibility permission in System Settings."),
+                    button: L10n.text("Open Accessibility Settings"), action: openAccessibilitySettings)
+                    .padding(.bottom, 6)
+            }
+            ForEach(GlobalHotkeySet.all, id: \.self) { path in
+                let title = Self.title(path)
+                SettingsRow(title, detail: path == \.commandPalette ? L10n.text("Works while Hisingen is in front.") : nil) {
+                    HotkeyRecorder(title: title, binding: hotkeys[keyPath: path]) { record($0, for: path) }
+                }
+                if let problem, problem.path == path {
+                    InlineValidationLabel(message: problem.message).padding(.vertical, 4)
                 }
             }
-            trustStatusRow
-            hotkeyRow(
-                title: L10n.text("Toggle Panel"),
-                binding: $hotkeys.togglePanel,
-                requireGlobalSafe: true
-            )
-            hotkeyRow(
-                title: L10n.text("Open Dashboard Window"),
-                binding: $hotkeys.detachDashboard,
-                requireGlobalSafe: true
-            )
-            hotkeyRow(
-                title: L10n.text("Command Palette"),
-                binding: $hotkeys.commandPalette,
-                requireGlobalSafe: false
-            )
-            hotkeyRow(
-                title: L10n.text("Previous Vehicle"),
-                binding: $hotkeys.previousVehicle,
-                requireGlobalSafe: true
-            )
-            hotkeyRow(
-                title: L10n.text("Next Vehicle"),
-                binding: $hotkeys.nextVehicle,
-                requireGlobalSafe: true
-            )
-        }
-        .onAppear {
-            hotkeys = preferences.globalHotkeys
+        })
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             accessibilityTrusted = AXIsProcessTrusted()
         }
     }
 
-    /// Global monitors install only when macOS trusts this process for Accessibility.
-    /// Without the grant the bindings below silently do nothing outside the panel, so
-    /// the section states the trust up front and links to the setting that grants it.
-    private var trustStatusRow: some View {
-        HStack(alignment: .top, spacing: 6) {
-            Image(systemName: accessibilityTrusted ? "checkmark.circle" : "exclamationmark.triangle")
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(L10n.text(accessibilityTrusted
-                    ? "Accessibility permission granted"
-                    : "Accessibility permission not granted"))
-                    .hisType(.body, weight: .medium)
-                Text(L10n.text(accessibilityTrusted
-                    ? "Global shortcuts work in other apps."
-                    : "Global shortcuts only work while Hisingen is active until macOS grants Accessibility permission in System Settings."))
-                    .hisType(.caption)
-                    .hisCaptionLeading()
-                    .fixedSize(horizontal: false, vertical: true)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            if !accessibilityTrusted {
-                Button(L10n.text("Open Accessibility Settings")) {
-                    openAccessibilitySettings()
-                }
-                .buttonStyle(.hisSecondary)
-                .controlSize(.small)
-            }
+    private func record(_ binding: GlobalHotkeyBinding, for path: Path) {
+        if let message = Self.objection(to: binding, for: path, in: hotkeys) {
+            problem = (path, message)
+            return
         }
+        problem = nil
+        var updated = hotkeys
+        updated[keyPath: path] = binding
+        save(updated)
+    }
+
+    private func save(_ updated: GlobalHotkeySet) {
+        binder.preferences.globalHotkeys = updated
+        problem = nil
+        binder.bump()
     }
 
     private func openAccessibilitySettings() {
-        accessibilityTrusted = AXIsProcessTrusted()
         guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") else { return }
         NSWorkspace.shared.open(url)
     }
+}
 
-    private func hotkeyRow(
-        title: String,
-        binding: Binding<GlobalHotkeyBinding>,
-        requireGlobalSafe: Bool
-    ) -> some View {
-        let presets = requireGlobalSafe
-            ? Self.modifierPresets.filter { $0.value.isSafeForGlobalMonitor }
-            : Self.modifierPresets
-        return HStack(spacing: 6) {
-            Text(title)
-                .hisType(.body)
-                .lineLimit(nil)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            Picker("", selection: Binding(
-                get: { binding.wrappedValue.modifiers.rawValue },
-                set: { raw in
-                    binding.wrappedValue.modifiers = GlobalHotkeyBinding.Modifiers(rawValue: raw)
-                    save()
-                }
-            )) {
-                ForEach(presets, id: \.value.rawValue) { preset in
-                    Text(preset.label).tag(preset.value.rawValue)
-                }
-            }
-            .labelsHidden()
-            .controlSize(.small)
-            .frame(width: 72)
-            .accessibilityLabel(L10n.format("%@, modifier keys", title))
+/// Shows a shortcut and, once pressed, takes the next key combination as the new one.
+@MainActor
+struct HotkeyRecorder: View {
+    /// True while any recorder listens. The app's own shortcut monitor stands back meanwhile, or
+    /// recording the keys already in use would trigger them.
+    static private(set) var isRecording = false
 
-            Picker("", selection: Binding(
-                get: { binding.wrappedValue.key },
-                set: { key in
-                    binding.wrappedValue.key = key
-                    save()
-                }
-            )) {
-                ForEach(Self.keyOptions, id: \.self) { key in
-                    Text(key.uppercased()).tag(key)
-                }
-            }
-            .labelsHidden()
-            .controlSize(.small)
-            .frame(width: 54)
-            .accessibilityLabel(L10n.format("%@, key", title))
+    let title: String
+    let binding: GlobalHotkeyBinding
+    let onRecord: (GlobalHotkeyBinding) -> Void
+
+    @State private var monitor: Any?
+
+    var body: some View {
+        Button { monitor == nil ? start() : stop() } label: {
+            Text(monitor != nil ? L10n.text("Press keys…") : binding.isOff ? L10n.text("Off") : binding.displayLabel)
+                .monospacedDigit()
+                .frame(minWidth: 74)
+        }
+        .buttonStyle(.hisSecondary(monitor != nil ? HisingenTheme.accent : nil))
+        .controlSize(.small)
+        .fixedSize()
+        .accessibilityLabel(title)
+        .accessibilityValue(monitor != nil ? L10n.text("Press keys…") : binding.isOff ? L10n.text("Off") : binding.displayLabel)
+        .accessibilityHint(L10n.text("Press a shortcut to record new keys. Delete turns it off, Escape keeps it."))
+        .onDisappear(perform: stop)
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in stop() }
+    }
+
+    private func start() {
+        guard !Self.isRecording else { return }
+        Self.isRecording = true
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            handle(event)
+            return nil
         }
     }
 
-    private func save() {
-        preferences.globalHotkeys = hotkeys
-        binder.bump()
+    private func stop() {
+        guard let monitor else { return }
+        NSEvent.removeMonitor(monitor)
+        self.monitor = nil
+        Self.isRecording = false
+    }
+
+    private func handle(_ event: NSEvent) {
+        let modifiers = Self.modifiers(event.modifierFlags)
+        defer { stop() }
+        switch (event.keyCode, modifiers.isEmpty) {
+        case (53, true): return
+        case (51, true), (117, true): onRecord(.off)
+        default:
+            guard let key = event.charactersIgnoringModifiers?.lowercased(), key.count == 1,
+                  let scalar = key.unicodeScalars.first,
+                  !CharacterSet.controlCharacters.contains(scalar), !(0xF700...0xF8FF).contains(scalar.value),
+                  !CharacterSet.whitespacesAndNewlines.contains(scalar) else {
+                NSSound.beep()
+                return
+            }
+            onRecord(GlobalHotkeyBinding(key: key, modifiers: modifiers))
+        }
+    }
+
+    static func modifiers(_ flags: NSEvent.ModifierFlags) -> GlobalHotkeyBinding.Modifiers {
+        var result: GlobalHotkeyBinding.Modifiers = []
+        if flags.contains(.control) { result.insert(.control) }
+        if flags.contains(.option) { result.insert(.option) }
+        if flags.contains(.shift) { result.insert(.shift) }
+        if flags.contains(.command) { result.insert(.command) }
+        return result
     }
 }

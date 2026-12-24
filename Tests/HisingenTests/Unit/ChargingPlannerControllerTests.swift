@@ -893,7 +893,7 @@ private final class FakeSleeper: SleepPreventing {
 private final class FakeNotifier: ChargingPlannerNotifying {
     private(set) var notices: [(title: String, body: String)] = []
 
-    func notifyCommandNotice(title: String, body: String, subtitle: String?) {
+    func notifyPlanner(_ kind: AlertKind, title: String, body: String) {
         notices.append((title, body))
     }
 }

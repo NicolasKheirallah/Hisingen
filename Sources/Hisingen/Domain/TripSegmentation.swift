@@ -41,9 +41,8 @@ enum TripSegmentation {
                     id: "\(start.id)-\(end.id)", vin: vin,
                     startedAt: start.timestamp, endedAt: end.timestamp,
                     distanceKm: segmentDistance,
-                    // The ledger's consumption column carries the vehicle's long-term average,
-                    // never a per-trip measurement; keep per-trip consumption nil until true
-                    // per-trip energy delta is recorded.
+                    // The telemetry row's consumption is the vehicle's long-term average, never this
+                    // trip's. `ConsumptionEstimate` fills this in from the energy readings.
                     averageConsumption: nil,
                     ambientTemperatureCelsius: temperatureCount > 0 ? temperatureTotal / Double(temperatureCount) : nil,
                     startLatitude: start.latitude, startLongitude: start.longitude,

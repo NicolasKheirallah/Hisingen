@@ -51,6 +51,8 @@ private struct StoredChartSwitcher<Standard: View, Alternative: View>: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.visible)
             .fixedSize()
+            // A borderless menu insets its label; this puts it back on the card's text edge.
+            .padding(.leading, -3)
             .help(L10n.text("Chart view"))
             .accessibilityLabel(L10n.text("Chart view"))
             .accessibilityValue(current.title)

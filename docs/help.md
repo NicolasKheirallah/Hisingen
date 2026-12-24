@@ -44,7 +44,7 @@ A parked car can stop reporting. Hisingen keeps the last reading and shows its a
 
 ### A feature or control is missing
 
-1. Check that the feature is on under **Settings → Features**, and its card under **Settings → Tabs & Cards**.
+1. Check that the feature is on under **Settings → Data & Controls**, and its card under **Settings → Tabs & Cards**.
 2. Open the capabilities card on the **Car** tab to see whether the car supports it.
 3. For a remote control, check the [authorization steps](remote-controls.md#authorize-commands) for your brand.
 

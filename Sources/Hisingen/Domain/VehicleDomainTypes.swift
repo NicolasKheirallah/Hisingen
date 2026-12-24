@@ -323,12 +323,12 @@ struct ChargeLocationSnapshot: Codable, Equatable, Identifiable, Sendable {
     let alias: String
     let latitude: Double?
     let longitude: Double?
-    /// Per-location amperage limit (0 = not set / vehicle default).
-    let ampLimit: Int
-    /// Minimum state of charge the car maintains at this location (0 = unset).
-    let minimumSoc: Int
-    /// Smart/price-optimised charging enabled for this location.
-    let optimisedChargingEnabled: Bool
+    /// Per-location amperage limit (0 = not set / vehicle default, nil = not reported).
+    let ampLimit: Int?
+    /// Minimum state of charge the car maintains at this location (0 = unset, nil = not reported).
+    let minimumSoc: Int?
+    /// Smart/price-optimised charging enabled for this location, nil when not reported.
+    let optimisedChargingEnabled: Bool?
     /// Backend mode for optimised charging: 0 unavailable, 1 intelligent timer, 2 price-optimised.
     let optimisedChargingMode: Int
     /// 1 = recent, 2 = saved, 3 = saved third-party.
@@ -344,6 +344,14 @@ struct ChargeLocationSnapshot: Codable, Equatable, Identifiable, Sendable {
     var isSavedLocation: Bool { locationKind?.isSaved == true }
 
     var optimisedChargingModeName: String? { optimisedChargingKind?.displayName }
+
+    /// The limit in words: a value, the vehicle's own default, or nothing reported.
+    var ampLimitText: String {
+        guard let ampLimit else { return L10n.text("Not reported") }
+        return ampLimit > 0 ? Format.amps(ampLimit) : L10n.text("Vehicle default")
+    }
+    /// The limit as a number to start from, when the car has one of its own.
+    var setAmpLimit: Int? { ampLimit.flatMap { $0 > 0 ? $0 : nil } }
 }
 
 struct VehicleBackendIdentity: Codable, Equatable, Sendable {

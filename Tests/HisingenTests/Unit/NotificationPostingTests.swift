@@ -12,9 +12,12 @@ final class FakeNotificationDispatcher: NotificationDispatching {
     var removedAllDelivered = 0
     var removedAllPending = 0
 
+    var pending: [UNNotificationRequest] = []
+
     func add(_ request: UNNotificationRequest) async throws {
         added.append(request)
     }
+    func pendingNotificationRequests() async -> [UNNotificationRequest] { pending }
     func removeDeliveredNotifications(withIdentifiers identifiers: [String]) {
         removedIdentifiers.append(identifiers)
     }
@@ -367,16 +370,16 @@ struct NotificationHelperTests {
     }
 
     @Test func quietHourWindowHandlesMidnightWrapAndDisabled() {
-        let calendar = Calendar.current
-        func date(hour: Int) -> Date {
-            calendar.date(bySettingHour: hour, minute: 0, second: 0, of: Date())!
+        func holds(at hour: Int, from start: Int, to end: Int) -> Bool {
+            let date = Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: Date())!
+            return QuietHours(startMinute: start * 60, endMinute: end * 60).end(covering: date) != nil
         }
-        #expect(Notifier.isQuietHour(now: date(hour: 23), startHour: 22, endHour: 7))
-        #expect(Notifier.isQuietHour(now: date(hour: 5), startHour: 22, endHour: 7))
-        #expect(!(Notifier.isQuietHour(now: date(hour: 12), startHour: 22, endHour: 7)))
-        #expect(Notifier.isQuietHour(now: date(hour: 13), startHour: 9, endHour: 17))
-        #expect(!(Notifier.isQuietHour(now: date(hour: 8), startHour: 9, endHour: 17)))
-        #expect(!(Notifier.isQuietHour(now: date(hour: 12), startHour: 12, endHour: 12)), "equal hours must disable the window, not silence all day")
+        #expect(holds(at: 23, from: 22, to: 7))
+        #expect(holds(at: 5, from: 22, to: 7))
+        #expect(!holds(at: 12, from: 22, to: 7))
+        #expect(holds(at: 13, from: 9, to: 17))
+        #expect(!holds(at: 8, from: 9, to: 17))
+        #expect(!holds(at: 12, from: 12, to: 12), "equal hours must disable the window, not silence all day")
     }
 }
 

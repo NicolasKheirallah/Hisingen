@@ -161,7 +161,7 @@ struct VehicleEquipment: Codable, Equatable, Sendable {
         flag("Automatic Battery Preconditioning", automaticBatteryPreconditioning)
         text("Fast-Charge Preconditioning Duration",
              fastChargePreconditioningMinutes.map { L10n.format("%d min", $0) })
-        text("Pre-clean Runtime", airCleaningRuntimeMinutes.map { L10n.format("%d min", $0) })
+        text("Air Cleaning Runtime", airCleaningRuntimeMinutes.map { L10n.format("%d min", $0) })
         flag("Internal Air Measurement", internalAirMeasurement)
         flag("External Air Measurement", externalAirMeasurement)
         text("Trip Reporting", tripReporting.map { $0.map(L10n.text).joined(separator: ", ") })

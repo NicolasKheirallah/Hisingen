@@ -31,20 +31,20 @@ struct JourneyLogImport: Equatable, Sendable {
 
         var names: [String] {
             switch self {
-            case .start: ["startdate", "started", "starttime", "startedat", "start"]
-            case .end: ["enddate", "stopped", "ended", "endtime", "endedat", "stopdate", "end"]
-            case .distance: ["distanceinkm", "distancekm", "distanceinmiles", "distancemiles", "distancemi", "distance"]
-            case .startPlace: ["startaddress", "startlocation", "from"]
-            case .endPlace: ["endaddress", "stopaddress", "endlocation", "to"]
-            case .category: ["category", "purpose", "type"]
+            case .start: ["startdate", "started", "starttime", "startedat", "startdatetime", "tripstart", "departuretime", "departure", "start"]
+            case .end: ["enddate", "stopped", "ended", "endtime", "endedat", "enddatetime", "tripend", "arrivaltime", "arrival", "stopdate", "end"]
+            case .distance: ["distanceinkm", "distancekm", "distanceinmiles", "distancemiles", "distancemi", "tripdistance", "distancedriven", "distance"]
+            case .startPlace: ["startaddress", "startlocation", "startplace", "origin", "from"]
+            case .endPlace: ["endaddress", "stopaddress", "endlocation", "endplace", "destination", "to"]
+            case .category: ["category", "purpose", "triptype", "classification", "type"]
             case .startOdometer: ["startodometer", "startodometerkm", "startodometermiles", "startodometermi"]
             case .endOdometer: ["endodometer", "endodometerkm", "endodometermiles", "endodometermi"]
             case .startLatitude: ["startlatitude"]
             case .startLongitude: ["startlongitude"]
             case .endLatitude: ["endlatitude"]
             case .endLongitude: ["endlongitude"]
-            case .consumption: ["consumptioninkwh", "consumptionkwh"]
-            case .note: ["comments", "comment", "usernotes", "notes", "note"]
+            case .consumption: ["consumptioninkwh", "consumptionkwh", "energyusedkwh", "energykwh"]
+            case .note: ["comments", "comment", "usernotes", "notes", "note", "description", "reason"]
             }
         }
     }

@@ -12,13 +12,14 @@ enum HistoryTripSort: String, CaseIterable, Identifiable, Sendable {
 /// than once per computed-property access during SwiftUI body evaluation.
 struct HistoryPresentationSnapshot: Sendable {
     var efficiencyPoints: [HistoryInsights.EfficiencyPoint] = []
+    /// False when too few charge cycles are stored and the points are the car's long-term average instead.
+    var efficiencyIsBetweenCharges = false
     var combustionConsumptionPoints: [HistoryInsights.EfficiencyPoint] = []
     var odometerPoints: [HistoryInsights.OdometerPoint] = []
     var allTimeOdometerPoints: [HistoryInsights.OdometerPoint] = []
     var commandStatistics = HistoryInsights.CommandStatistics(
         totalCount: 0, successCount: 0, successRatePct: nil, mostUsedCommand: nil
     )
-    var mileageReports: [MonthlyMileageReport] = []
 
     static func build(
         dashboard: VehicleHistoryLedger.DashboardSnapshot,
@@ -26,17 +27,18 @@ struct HistoryPresentationSnapshot: Sendable {
         hasElectricRange: Bool,
         hasCombustionEngine: Bool
     ) -> HistoryPresentationSnapshot {
-        HistoryPresentationSnapshot(
-            efficiencyPoints: hasElectricRange
-                ? HistoryInsights.efficiencyTrend(from: dashboard.telemetryRecords) : [],
+        // On a hybrid part of the distance ran on fuel, so energy over distance would be too low.
+        let cycles = hasCombustionEngine ? [] : dashboard.consumptionBetweenCharges
+        let usesCycles = cycles.count >= 3
+        return HistoryPresentationSnapshot(
+            efficiencyPoints: !hasElectricRange ? []
+                : usesCycles ? cycles : HistoryInsights.efficiencyTrend(from: dashboard.telemetryRecords),
+            efficiencyIsBetweenCharges: usesCycles,
             combustionConsumptionPoints: hasCombustionEngine
                 ? HistoryInsights.combustionConsumptionTrend(from: dashboard.telemetryRecords) : [],
             odometerPoints: HistoryInsights.odometerTrend(from: dashboard.telemetryRecords),
             allTimeOdometerPoints: HistoryInsights.odometerTrend(from: lifetime.allTimeTelemetryRecords),
-            commandStatistics: HistoryInsights.commandStatistics(from: dashboard.commands),
-            mileageReports: MonthlyMileageReport.build(
-                from: dashboard.reportTrips, purposes: dashboard.tripPurposes
-            )
+            commandStatistics: HistoryInsights.commandStatistics(from: dashboard.commands)
         )
     }
 }
@@ -61,9 +63,12 @@ struct HistoryTripPresentation: Sendable {
     var weekdayWeekend = HistoryInsights.WeekdayWeekendSplit(
         weekdayKm: 0, weekendKm: 0, weekdayTripCount: 0, weekendTripCount: 0
     )
+    /// Every loaded month, whatever period is selected, without the trips the reader hid.
+    var mileageReports: [MonthlyMileageReport] = []
 
     static func build(
-        from source: [TripHistoryEntry], hidden: Set<String>, searchText: String,
+        from source: [TripHistoryEntry], reportTrips: [TripHistoryEntry] = [], purposes: [String: TripPurpose] = [:],
+        hidden: Set<String>, searchText: String,
         sort: HistoryTripSort, dateStrings: [String: String]
     ) -> HistoryTripPresentation {
         let base = hidden.isEmpty ? source : source.filter { !hidden.contains($0.id) }
@@ -80,7 +85,9 @@ struct HistoryTripPresentation: Sendable {
             trips: trips,
             aggregateTrips: base,
             hours: HistoryInsights.tripsByHourOfDay(from: base),
-            weekdayWeekend: HistoryInsights.weekdayWeekendDistance(from: base)
+            weekdayWeekend: HistoryInsights.weekdayWeekendDistance(from: base),
+            mileageReports: MonthlyMileageReport.build(
+                from: reportTrips.filter { !hidden.contains($0.id) }, purposes: purposes)
         )
     }
 }

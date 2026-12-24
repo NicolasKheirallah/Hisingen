@@ -38,11 +38,14 @@ final class DetachedDashboardWindowController: NSObject, NSWindowDelegate {
             defer: false
         )
         newWindow.title = L10n.text("Hisingen Dashboard")
-        newWindow.minSize = NSSize(width: 420, height: 580)
+        newWindow.minSize = NSSize(width: PanelLayout.minimumWidth, height: 580)
         newWindow.isReleasedWhenClosed = false
         newWindow.appearance = appearance
         // Setting the content resizes the window, so the saved frame is applied after it.
-        newWindow.contentViewController = NSHostingController(rootView: rootView)
+        let hosting = NSHostingController(rootView: rootView)
+        // The reader sizes this window; the content only says how small it may get.
+        hosting.sizingOptions = [.minSize]
+        newWindow.contentViewController = hosting
         if !newWindow.setFrameUsingName(Self.frameName) {
             newWindow.setContentSize(NSSize(width: 560, height: 780))
             newWindow.center()
@@ -57,6 +60,8 @@ final class DetachedDashboardWindowController: NSObject, NSWindowDelegate {
     func updateAppearance(_ appearance: NSAppearance?) {
         window?.appearance = appearance
     }
+
+    func owns(_ candidate: NSWindow?) -> Bool { candidate != nil && candidate === window }
 
     func close() {
         window?.close()

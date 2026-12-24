@@ -77,7 +77,7 @@ enum VehicleReportBuilder {
             row(L10n.text("Odometer"), Format.distance(km: odometer, grouped: true, unit: input.distanceUnit))
         }
         if let battery = input.batteryPercent {
-            row(L10n.text("Battery"), String(format: "%.0f%%", locale: L10n.displayLocale, battery))
+            row(L10n.text("Battery"), Format.percent(battery))
         }
         if let range = input.rangeKm {
             row(L10n.text("Range"), Format.distance(km: range, unit: input.distanceUnit))
@@ -89,7 +89,7 @@ enum VehicleReportBuilder {
                 if let note = input.chargeTargetNote {
                     value += " · " + note
                 }
-                row(L10n.text("Charge Target"), value)
+                row(L10n.text("Charge Limit"), value)
             }
         }
         row(L10n.text("Exterior Paint"), input.exteriorPaint)
@@ -110,10 +110,10 @@ enum VehicleReportBuilder {
 
         if let estimate = input.batteryEstimate {
             lines.append("")
-            row(L10n.text("Calculated SoH"), String(format: "%.1f%%", locale: L10n.displayLocale, estimate.stateOfHealthPercent))
+            row(L10n.text("Calculated SoH"), Format.percent(estimate.stateOfHealthPercent, decimals: 1))
             row(L10n.text("Calculation Method"), L10n.text("Full-charge range estimate"))
             row(L10n.text("Last 100% calculation"), Format.dateTimeFormatter.string(from: estimate.recordedAt))
-            row(L10n.text("Calculated Degradation"), String(format: "%.1f%%", locale: L10n.displayLocale, estimate.degradationPercent))
+            row(L10n.text("Calculated Degradation"), Format.percent(estimate.degradationPercent, decimals: 1))
         }
 
         if !input.redacted {

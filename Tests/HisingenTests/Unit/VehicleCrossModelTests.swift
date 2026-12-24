@@ -87,7 +87,7 @@ struct VehicleCrossModelTests {
         #expect(rl == HeatingLevel.unspecified)
         #expect(rr == HeatingLevel.unspecified)
         #expect(sw == HeatingLevel.unspecified)
-        #expect(adapted.title == "Start climate (automatic)")
+        #expect(adapted.title == "Start Climate (Automatic)")
     }
 
     @Test

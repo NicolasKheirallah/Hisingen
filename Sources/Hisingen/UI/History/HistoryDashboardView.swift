@@ -18,6 +18,8 @@ struct HistoryDashboardView: View {
     var layout: TabLayout = .everything
     var initialChargingSessionID: String? = nil
     var fleet = FleetSnapshot()
+    /// Opens on this page instead of the one the reader left.
+    var startPage: LogPage? = nil
 
     func draws(_ item: TabItemID) -> Bool { layout.draws(item) }
 
@@ -38,6 +40,30 @@ struct HistoryDashboardView: View {
     /// Which group of sections the tab shows. All by default, so a jump from another tab always
     /// lands on its section.
     @State var sectionGroup: HistorySectionGroup = .all
+    /// Which page the Log shows. A layout the reader arranged is one page and ignores it.
+    @State var page: LogPage = .timeline
+    @State var timelineFilter: TimelineFilter = .all
+    @State var logDerived = LogDerived()
+    /// Counts the loads that landed, so work built from the snapshot is redone when a row changed
+    /// without changing how many there are.
+    @State var snapshotRevision = 0
+    @State var reviewYear: Int?
+    @State var showsPlacesMap = false
+    @State var showExportSheet = false
+    @State var receiptRevision = 0
+    @State var receiptPendingRemoval: HistoricalChargingSession?
+    /// The one day the timeline shows after a search result or a chart opened it.
+    /// The one day the timeline shows, for the period it was chosen in.
+    @State var dayFocus: (day: Date, scope: String)?
+    /// What the reader set up for this car's Log: places, trip rules, budget, lease, plans.
+    @State var logSettings = LogSettings()
+    @State var showLogSetup = false
+    @State var bulkClassified: (ids: [String], purpose: TripPurpose)?
+    @State var placeBeingNamed: NamedPlace?
+    @State var placeDraft = ""
+    @State var tripBeingSplit: TripHistoryEntry?
+    /// A session the reader deleted that can still be brought back.
+    @State var sessionPendingDeletion: HistoricalChargingSession?
 
     @State var selectedSessionID: String?
 
@@ -83,6 +109,8 @@ struct HistoryDashboardView: View {
     /// One base value the whole dashboard scales from, so the OS "larger text" setting grows
     /// the charts and captions instead of being ignored by hard-coded point sizes.
     @State private var expandedCollections: Set<String> = []
+    /// Two columns in a dashboard window wide enough for them.
+    @State private var isWide = false
     @ScaledMetric(relativeTo: .body) var chartHeight: CGFloat = 112
 
     enum HistoryPeriod: String, CaseIterable, Identifiable {
@@ -214,7 +242,10 @@ struct HistoryDashboardView: View {
 
     var tripFilterText: String { tripSearchText.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    var chargingSessions: [HistoricalChargingSession] { snapshot.chargingSessions }
+    var chargingSessions: [HistoricalChargingSession] {
+        guard let sessionPendingDeletion else { return snapshot.chargingSessions }
+        return snapshot.chargingSessions.filter { $0.id != sessionPendingDeletion.id }
+    }
 
     var commands: [RemoteCommandAuditRecord] { snapshot.commands }
 
@@ -290,7 +321,7 @@ struct HistoryDashboardView: View {
             VStack(alignment: .leading, spacing: 8) {
                 HistorySectionHeading(symbol: "clock.arrow.circlepath", title: L10n.text("Observed Changes"), color: HisingenTheme.chartInfo)
                 PaginatedSection(items: snapshot.activities, pageSize: preferences.historyPageSize(for: .historyActivity),
-                                 resetKeys: [periodLoadKey],
+                                 resetKeys: [periodScopeKey],
                                  emptyMessage: L10n.text("No activity was recorded in this period.")) { visible, footer in
                     VehicleActivityList(events: Array(visible))
                     footer
@@ -316,7 +347,8 @@ struct HistoryDashboardView: View {
 
         func contains(_ sectionID: String) -> Bool {
             if self == .all || sectionID == "overview" { return true }
-            if sectionID == "month" { return self == .charging || self == .driving }
+            if ["month", "limits", "year-review"].contains(sectionID) { return self == .charging || self == .driving }
+            if sectionID == "timeline" { return self == .activity }
             return HistoryCollection.forSection(sectionID)?.group == self
         }
     }
@@ -350,7 +382,7 @@ struct HistoryDashboardView: View {
             switch id {
             case "charging-sessions", "charging-curve": return .sessions
             case "charging-history", "monthly-charging", "charge-locations": return .chargingSummary
-            case "trips", "driving-patterns", "distance", "monthly-mileage", "odometer": return .driving
+            case "trips", "driving-patterns", "distance", "routes", "monthly-mileage", "odometer": return .driving
             case "efficiency", "consumption", "fuel-economy", "recent-fills", "emissions", "reports": return .energy
             case "air-cleaning", "air-quality", "cabin-climate": return .cabin
             case "activity", "warnings", "automations": return .activity
@@ -395,16 +427,21 @@ struct HistoryDashboardView: View {
     var historySections: [HistorySection] {
         [
             HistorySection(id: "overview", title: L10n.text("Overview"), isVisible: true),
+            HistorySection(id: "timeline", title: L10n.text("Timeline"), isVisible: hasAnyDataInRange),
             HistorySection(id: "activity", title: L10n.text("Observed Changes"), isVisible: !snapshot.activities.isEmpty),
             HistorySection(id: "warnings", title: L10n.text("Warning Timeline"), isVisible: !warningEvents.isEmpty),
-            HistorySection(id: "month", title: L10n.text("Month Comparison"), isVisible: true),
+            HistorySection(id: "month", title: L10n.text("Month Comparison"), isVisible: hasMonthComparison),
+            HistorySection(id: "limits", title: L10n.text("Budget and Lease"), isVisible: hasAnyDataAtAll),
+            HistorySection(id: "routes", title: L10n.text("Places and Routes"), isVisible: showsRoutes),
+            HistorySection(id: "year-review", title: L10n.text("Year in Review"), isVisible: !logDerived.years.isEmpty),
             HistorySection(id: "air-cleaning", title: L10n.text("Air Cleaning"),
                            isVisible: snapshot.activities.contains(where: { $0.kind == .airCleaning })),
-            HistorySection(id: "emissions", title: L10n.text("Emissions"), isVisible: true),
-            HistorySection(id: "driving-patterns", title: L10n.text("Driving Patterns"), isVisible: !trips.isEmpty),
-            HistorySection(id: "distance", title: L10n.text("Distance"), isVisible: !trips.isEmpty),
-            HistorySection(id: "monthly-mileage", title: L10n.text("Monthly Mileage"), isVisible: !trips.isEmpty),
-            HistorySection(id: "trips", title: L10n.text("Trips"), isVisible: !trips.isEmpty),
+            HistorySection(id: "emissions", title: L10n.text("Emissions"), isVisible: emissionsComparison != nil),
+            HistorySection(id: "driving-patterns", title: L10n.text("Driving Patterns"), isVisible: !aggregateTrips.isEmpty),
+            HistorySection(id: "distance", title: L10n.text("Distance"), isVisible: !aggregateTrips.isEmpty),
+            HistorySection(id: "monthly-mileage", title: L10n.text("Monthly Mileage"), isVisible: !mileageReports.isEmpty),
+            HistorySection(id: "trips", title: L10n.text("Trips"),
+                           isVisible: !aggregateTrips.isEmpty || !hiddenTrips.isEmpty),
             HistorySection(id: "charging-sessions", title: L10n.text("Charging Sessions"),
                            isVisible: !chargingSessions.isEmpty),
             HistorySection(id: "charging-curve", title: L10n.text("Charging Curve"),
@@ -454,15 +491,39 @@ struct HistoryDashboardView: View {
         }
         // The reader's order, with the terminal states left where they are: they describe the
         // data, not the layout, and belong at the end whichever way the cards are arranged.
-        let group = draws(.historyPeriodPicker) ? sectionGroup : .all
-        let grouped = drawn.filter { $0.item == nil || group.contains($0.id) }
+        let grouped = drawn.filter { $0.item == nil || showsOnPage($0.id) }
         let cards = grouped.compactMap { section in section.item.map { (section: section, item: $0) } }
         return ordered(cards, by: \.item).map(\.section) + grouped.filter { $0.item == nil }
     }
 
     var showsChargingSummary: Bool {
-        guard draws(.historyChargingHistory), !chargingSessions.isEmpty else { return false }
-        return !draws(.historyPeriodPicker) || sectionGroup.contains("charging-history")
+        draws(.historyChargingHistory) && !chargingSessions.isEmpty && showsOnPage("charging-history")
+    }
+
+    /// The shipped layout is three pages. An arranged one is a single page in the reader's order.
+    var usesPages: Bool { layout.includesNewItems && draws(.historyPeriodPicker) }
+
+    private func showsOnPage(_ sectionID: String) -> Bool {
+        guard usesPages else { return !draws(.historyPeriodPicker) || sectionGroup.contains(sectionID) }
+        guard LogPage.holding(sectionID) == page else { return false }
+        switch page {
+        case .timeline: return timelineFilter.shows(sectionID)
+        case .trends: return sectionGroup.contains(sectionID)
+        case .reports: return true
+        }
+    }
+
+    /// The groups Trends can be narrowed to: activity has its place on the timeline.
+    var trendGroups: [HistorySectionGroup] { HistorySectionGroup.allCases.filter { !usesPages || $0 != .activity } }
+
+    /// Every section with something in it, whichever page it is on.
+    private var jumpDestinations: [HistorySection] {
+        guard usesPages else { return visibleHistorySections }
+        let cards = historySections.compactMap { section -> (section: HistorySection, item: TabItemID)? in
+            guard section.isVisible, section.id != "charging-curve", let item = section.item, draws(item) else { return nil }
+            return (section, item)
+        }
+        return ordered(cards, by: \.item).map(\.section)
     }
 
     var embedsChargingCurve: Bool {
@@ -470,11 +531,14 @@ struct HistoryDashboardView: View {
     }
 
     private var historyRuns: [HistoryRun] {
-        visibleHistorySections.reduce(into: []) { runs, section in
+        let pinned = pinnedOnThisPage
+        let sections = visibleHistorySections
+        return (sections.filter { pinned.contains($0.id) } + sections.filter { !pinned.contains($0.id) }).reduce(into: []) { runs, section in
             if embedsChargingCurve && section.id == "charging-curve" { return }
-            let collection = layout.includesNewItems ? HistoryCollection.forSection(section.id) : nil
-            if let collection, runs.last?.collection == collection {
-                runs[runs.count - 1].sections.append(section)
+            let collection = layout.includesNewItems && !pinned.contains(section.id) ? HistoryCollection.forSection(section.id) : nil
+            // One heading per group: a card joins its group wherever the first of them stands.
+            if let collection, let run = runs.firstIndex(where: { $0.collection == collection }) {
+                runs[run].sections.append(section)
             } else {
                 runs.append(HistoryRun(collection: collection, sections: [section]))
             }
@@ -482,20 +546,56 @@ struct HistoryDashboardView: View {
     }
 
     var dashboardContent: some View {
-        LazyVStack(spacing: HisingenTheme.sectionSpacing) {
-            ForEach(historyRuns) { run in
-                historyRun(run)
-                    .id(run.id)
+        let runs = historyRuns
+        return Group {
+            if isWide, runs.count > 1 {
+                let columns = wideColumns(runs)
+                HStack(alignment: .top, spacing: HisingenTheme.sectionSpacing) {
+                    historyColumn(columns.leading)
+                    historyColumn(columns.trailing)
+                }
+            } else {
+                historyColumn(runs)
+                    .frame(maxWidth: isWide ? LogColumns.singleWidth : .infinity)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .hisAnimation(Motion.cardChange, value: periodDataKey)
         .hisAnimation(Motion.layout, value: sessionCurveKey)
     }
 
+    private func historyColumn(_ runs: [HistoryRun]) -> some View {
+        LazyVStack(spacing: HisingenTheme.sectionSpacing) {
+            ForEach(runs) { run in
+                historyRun(run)
+                    .id(run.id)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// Timeline keeps its lists in one column and the period's summary beside them. The other pages
+    /// are independent cards, dealt out by size: a folded group counts as its one row even when
+    /// open, so opening it never moves another card across.
+    private func wideColumns(_ runs: [HistoryRun]) -> (leading: [HistoryRun], trailing: [HistoryRun]) {
+        if usesPages, page == .timeline {
+            let summary = runs.filter { $0.sections.first?.id == "overview" }
+            let lists = runs.filter { $0.sections.first?.id != "overview" }
+            if !summary.isEmpty, !lists.isEmpty { return (lists, summary) }
+        }
+        let columns = LogColumns.balanced(runs.map { run in
+            foldsToRow(run) ? 1 : run.sections.reduce(0) { $0 + LogColumns.weight(of: $1.id) }
+        })
+        return (columns.leading.map { runs[$0] }, columns.trailing.map { runs[$0] })
+    }
+
+    private func foldsToRow(_ run: HistoryRun) -> Bool {
+        run.collection?.isReference == true && sectionGroup == .all && draws(.historyPeriodPicker) && page != .reports
+    }
+
     @ViewBuilder
     private func historyRun(_ run: HistoryRun) -> some View {
-        if let collection = run.collection, collection.isReference, sectionGroup == .all,
-           draws(.historyPeriodPicker) {
+        if let collection = run.collection, foldsToRow(run) {
             ReferenceSection(
                 title: collection.title, contents: run.sections.map(\.title),
                 isExpanded: Binding(
@@ -551,13 +651,13 @@ struct HistoryDashboardView: View {
     private func historySectionContent(_ id: String) -> some View {
         switch id {
         case "overview":
-            if HisingenTheme.readingWidth >= 580 && !state.powertrain.hasCombustionEngine {
-                awardHistoryOverview
-            } else {
-                overviewCard
-            }
+            logOverview
+        case "timeline": timelineCard
         case "activity": observedChangesCard
         case "month": monthComparisonCard
+        case "limits": limitsCard
+        case "routes": routesCard
+        case "year-review": yearReviewCard
         case "air-cleaning": airCleaningCyclesCard
         case "emissions": emissionsCard
         case "driving-patterns": drivingPatternsCard
@@ -565,7 +665,8 @@ struct HistoryDashboardView: View {
         case "monthly-mileage": monthlyMileageReportCard
         case "reports":
             PeriodReportCard(history: history, state: state, fleet: fleet,
-                             revision: "\(refreshToken)_\(dataToken)", memory: reportMemory)
+                             revision: "\(refreshToken)_\(dataToken)", memory: reportMemory,
+                             onPeriodChange: { mileageReportMonthStart = Calendar.current.dateInterval(of: .month, for: $0.start)?.start })
                 .defaultAppStorage(preferences.d)
         case "trips": tripListCard
         case "charging-sessions": chargingSessionsCard
@@ -596,13 +697,19 @@ struct HistoryDashboardView: View {
     var logMenu: some View {
         Menu {
             Menu(L10n.text("Jump to section")) {
-                ForEach(visibleHistorySections) { section in
+                ForEach(jumpDestinations) { section in
                     Button(section.title) { requestHistoryJump(section.id) }
                 }
             }
-            exportMenu
+            if usesPages { pinnedChartsMenu }
+            Divider()
+            Button(L10n.text("Export…")) { showExportSheet = true }
+                .disabled(storeUnreadable || isLoading)
+            Button(L10n.text("Copy Summary")) { copySummary() }
+                .disabled(storeUnreadable || isLoading)
             Divider()
             tripEntryMenuItems
+            Button(L10n.text("Log Setup…")) { showLogSetup = true }
         } label: {
             HeaderIcon(symbol: "ellipsis.circle")
         }
@@ -619,7 +726,12 @@ struct HistoryDashboardView: View {
         draws(.historyPeriodPicker) || initialSection == "export"
     }
 
+    // In parts, because the compiler gives up on one chain this long.
     var body: some View {
+        lifecycle(logDialogs(loading(entryDialogs(scrollingLog))))
+    }
+
+    private var scrollingLog: some View {
         ScrollViewReader { proxy in
             VStack(spacing: HisingenTheme.sectionSpacing) {
                 if draws(.historyPeriodPicker) {
@@ -627,7 +739,7 @@ struct HistoryDashboardView: View {
                 } else if showsHistoryExportHeader {
                     HStack {
                         Spacer()
-                        exportMenu
+                        exportButton
                     }
                     .padding(.horizontal, HisingenTheme.cardPadding)
                     .id("history-export")
@@ -641,6 +753,10 @@ struct HistoryDashboardView: View {
                         .transition(.opacity)
                 }
             }
+            .frame(maxWidth: .infinity)
+            .onGeometryChange(for: Bool.self) { [textScale = preferences.textSize.scale] geometry in
+                LogColumns.fits(geometry.size.width, textScale: textScale)
+            } action: { isWide = $0 }
             .hisAnimation(Motion.entrance, value: didInitialLoad)
             .task(id: didInitialLoad) {
                 guard didInitialLoad else { return }
@@ -661,7 +777,11 @@ struct HistoryDashboardView: View {
                 if !Task.isCancelled, self.requestedSection == requestedSection { self.requestedSection = nil }
             }
         }
+    }
 
+    private func entryDialogs(_ content: some View) -> some View {
+        content
+        .background(exportAndReceiptDialogs)
         .sheet(isPresented: $showFuelSheet) { fuelEntrySheet }
         .sheet(isPresented: $showChargingSessionSheet) { chargingSessionEntrySheet }
         .sheet(item: $tripEntry) { tripEntrySheet($0) }
@@ -692,8 +812,14 @@ struct HistoryDashboardView: View {
         } message: {
             Text(exportError ?? "")
         }
-        .overlay(alignment: .bottom) { exportNoticeView }
+        .overlay(alignment: .bottom) {
+            VStack(spacing: 6) {
+                sessionDeletionNotice
+                exportNoticeView
+            }
+        }
         .hisAnimation(Motion.stateChange, value: exportNotice)
+        .hisAnimation(Motion.stateChange, value: sessionPendingDeletion?.id)
         .confirmationDialog(
             L10n.text("Delete this fill-up?"),
             isPresented: Binding(get: { fuelEntryPendingDeletion != nil },
@@ -711,9 +837,14 @@ struct HistoryDashboardView: View {
                              Format.dateFormatter.string(from: entry.date),
                              Format.fuelVolume(liters: entry.liters, unit: preferences.fuelVolumeUnit)))
         }
+    }
+
+    private func loading(_ content: some View) -> some View {
+        content
         .task(id: periodLoadKey) { await loadDashboardData() }
         .task(id: spotCostKey) { await backfillSpotCosts() }
         .task(id: tripPresentationKey) { await loadTripPresentation() }
+        .task(id: derivedKey) { await loadDerived() }
         .task(id: sessionPresentationKey) { await loadSessionPresentation() }
         .task(id: sessionCurveLoadKey) { await loadSessionCurves() }
         .task(id: selectedSession?.id) { await loadSessionPrices() }
@@ -729,18 +860,63 @@ struct HistoryDashboardView: View {
         .onChange(of: selectedSessionID) { _, newValue in
             preferences.setSelectedHistorySession(newValue, for: state.identity.vin)
         }
+    }
+
+    private func logDialogs(_ content: some View) -> some View {
+        content
+        .sheet(item: $tripBeingSplit) { trip in
+            TripSplitSheet(trip: trip, unit: preferences.distanceUnit) { split(trip, at: $0, firstKm: $1) }
+        }
+        .alert(L10n.text("Name this place"), isPresented: Binding(
+            get: { placeBeingNamed != nil }, set: { if !$0 { placeBeingNamed = nil } }
+        )) {
+            TextField(L10n.text("Name"), text: $placeDraft)
+            Button(L10n.text("Save")) { saveNamedPlace() }
+            Button(L10n.text("Cancel"), role: .cancel) { placeBeingNamed = nil }
+        } message: {
+            Text(L10n.text("Every trip that starts or ends here shows this name. It stays on this Mac."))
+        }
+        .task(id: sessionPendingDeletion?.id) { await expireSessionDeletion() }
+        .onDisappear { commitSessionDeletion() }
+        .sheet(isPresented: $showLogSetup) {
+            LogSetupSheet(settings: logSettings, places: knownPlaces, preferences: preferences,
+                          odometerKm: state.maintenance.odometerKm.map(Double.init),
+                          showsElectric: state.powertrain.hasElectricRange) { edited in
+                if logSettings.tripsInSpotlight, !edited.tripsInSpotlight { TripSpotlight.remove(vin: state.identity.vin) }
+                updateLogSettings { $0 = edited }
+                applyTripRules()
+                refreshSearchLabels()
+            }
+        }
+    }
+
+    private func lifecycle(_ content: some View) -> some View {
+        content
+        .task(id: spotlightKey) { publishTripsToSpotlight() }
+        .onChange(of: LogDayRequest.shared.target) { _, _ in openRequestedDay() }
+        .onChange(of: page) { _, page in preferences.logPage = page.rawValue }
+        .onChange(of: period) { _, period in
+            if period != .custom { preferences.logPeriod = period.rawValue }
+        }
         .onAppear {
+            logSettings = preferences.logSettings(for: state.identity.vin)
+            page = startPage ?? preferences.logPage.flatMap(LogPage.init) ?? .timeline
+            if !didInitialLoad, let stored = preferences.logPeriod.flatMap(HistoryPeriod.init) { period = stored }
             if selectedSessionID == nil && initialChargingSessionID == nil {
                 selectedSessionID = preferences.selectedHistorySession(for: state.identity.vin)
             }
+            openRequestedDay()
         }
+        .onChange(of: state.identity.vin) { _, _ in openRequestedDay() }
     }
 
     private func openInitialSection(_ id: String) {
         if id == "export" {
             requestHistoryJump(id)
+            showExportSheet = !storeUnreadable
             return
         }
+        showPage(holding: id)
         let sections = visibleHistorySections
         let activityDestination = id == "activity" ? sections.first(where: { HistoryCollection.forSection($0.id) == .activity }) : nil
         if let destination = sections.first(where: { $0.id == id }) ?? activityDestination ?? sections.first {
@@ -748,11 +924,43 @@ struct HistoryDashboardView: View {
         }
     }
 
+    // MARK: - Pinned charts
+
+    /// Charts the reader keeps on top of Trends, each on its own instead of inside its group.
+    private var pinnedOnThisPage: Set<String> {
+        usesPages && page == .trends && sectionGroup == .all ? Set(logSettings.pinnedSections) : []
+    }
+
+    private var pinnedChartsMenu: some View {
+        Menu(L10n.text("Keep on Top of Trends")) {
+            ForEach(jumpDestinations.filter { LogPage.holding($0.id) == .trends }) { section in
+                Toggle(section.title, isOn: Binding(
+                    get: { logSettings.pinnedSections.contains(section.id) },
+                    set: { pinned in
+                        updateLogSettings { settings in
+                            settings.pinnedSections.removeAll { $0 == section.id }
+                            if pinned { settings.pinnedSections.append(section.id) }
+                        }
+                    }
+                ))
+            }
+        }
+    }
+
     func requestHistoryJump(_ id: String) {
+        showPage(holding: id)
         let collection = HistoryCollection.forSection(id)
         if collection == .activity { activityFilter = .all }
         if let collection, collection.isReference { expandedCollections.insert(collection.rawValue) }
         requestedSection = id
+    }
+
+    /// Puts the page and filter where a section is, so a jump to it never lands on nothing.
+    private func showPage(holding id: String) {
+        guard usesPages, id != "export" else { return }
+        page = LogPage.holding(id)
+        if page == .timeline, !timelineFilter.shows(id) { timelineFilter = .holding(id) }
+        if page == .trends, !sectionGroup.contains(id) { sectionGroup = .all }
     }
 
     private func scrollHistory(to id: String, with proxy: ScrollViewProxy) async {
@@ -816,11 +1024,22 @@ struct HistoryDashboardView: View {
         .accessibilityLabel(L10n.text("Loading history"))
     }
 
+    /// A card that has nothing to draw yet: its name and the one thing that would fill it.
+    func emptyLine(symbol: String, title: String, text: String) -> some View {
+        HistoryCardSurface {
+            VStack(alignment: .leading, spacing: 4) {
+                HistorySectionHeading(symbol: symbol, title: title, color: HisingenTheme.ink)
+                Text(text).hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
     func footnote(_ symbol: String, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 4) {
-            HisSymbol(symbol).hisType(.nano)
+            HisSymbol(symbol).hisType(.caption)
             .hisCaptionLeading()
-            Text(text).hisType(.micro).fixedSize(horizontal: false, vertical: true)
+            Text(text).hisType(.label).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .foregroundStyle(.secondary)
@@ -915,12 +1134,12 @@ struct HistoryDashboardView: View {
 
     func searchField(_ prompt: String, text: Binding<String>, count: Int, total: Int) -> some View {
         HStack(spacing: 4) {
-            Image(systemName: "magnifyingglass").hisType(.micro).foregroundStyle(.tertiary)
+            Image(systemName: "magnifyingglass").hisType(.label).foregroundStyle(.tertiary)
             TextField(prompt, text: text)
-                .textFieldStyle(.plain).hisType(.micro)
+                .textFieldStyle(.plain).hisType(.label)
             if !text.wrappedValue.isEmpty {
-                Text("\(count)/\(total)").hisType(.nano).foregroundStyle(.secondary)
-                Button { text.wrappedValue = "" } label: { Image(systemName: "xmark.circle.fill").hisType(.micro) }
+                Text("\(count)/\(total)").hisType(.caption).foregroundStyle(.secondary)
+                Button { text.wrappedValue = "" } label: { Image(systemName: "xmark.circle.fill").hisType(.label) }
                     .buttonStyle(.pressable).accessibilityLabel(L10n.text("Clear search"))
             }
         }
@@ -940,7 +1159,7 @@ struct HistoryDashboardView: View {
                     .hisType(.body)
                 if let reason {
                     Text(reason)
-                        .hisType(.micro, weight: .semibold)
+                        .hisType(.label, weight: .semibold)
                         .foregroundStyle(HisingenTheme.semanticCritical)
                 }
             }

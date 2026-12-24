@@ -17,7 +17,7 @@ struct PanelInspectionTests {
         let suite = TestDefaults.suite("io.kheirallah.hisingen.tests.panel.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let keychain = KeychainStore(service: suite)
+        let keychain = KeychainStore(service: "io.kheirallah.hisingen.tests.\(UUID())")
         let preferences = PreferencesStore(defaults: defaults, keychain: keychain)
         preferences.hasSeenFirstLaunchWelcome = true
         preferences.activeBrand = .polestar
@@ -199,12 +199,23 @@ struct PanelInspectionTests {
                     host.layoutSubtreeIfNeeded()
                     // Let startup transitions and history/art tasks settle on the AppKit run loop.
                     try await Task.sleep(for: .milliseconds(title.hasPrefix("now") || title == "log" ? 900 : 420))
-                    host.layoutSubtreeIfNeeded()
-                    let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: frame))
-                    appearance.performAsCurrentDrawingAppearance {
-                        host.cacheDisplay(in: frame, to: bitmap)
+                    func draw() throws -> NSBitmapImageRep {
+                        host.layoutSubtreeIfNeeded()
+                        let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: frame))
+                        appearance.performAsCurrentDrawingAppearance {
+                            host.cacheDisplay(in: frame, to: bitmap)
+                        }
+                        return bitmap
                     }
-                    #expect(bitmap.colorAt(x: 4, y: 4)?.alphaComponent == 1, "\(title)-\(name) rendered blank")
+                    var bitmap = try draw()
+                    // The panel fades in, which a slow machine can still be doing after the wait.
+                    let limit = ContinuousClock.now + .seconds(10)
+                    while bitmap.colorAt(x: 4, y: 4)?.alphaComponent != 1, ContinuousClock.now < limit {
+                        try await Task.sleep(for: .milliseconds(200))
+                        bitmap = try draw()
+                    }
+                    #expect(bitmap.colorAt(x: 4, y: 4)?.alphaComponent == 1, "\(title)-\(name) has no background")
+                    #expect(Self.drawnBands(bitmap) >= 3, "\(title)-\(name) drew little or nothing below its header")
                     let data = try #require(bitmap.representation(using: .png, properties: [:]))
                     try data.write(to: output.appendingPathComponent("\(title)-\(name)-\(dark ? "dark" : "light").png"))
                     if title == "now", name == "standard" { nowRenders.append(data) }
@@ -223,12 +234,13 @@ struct PanelInspectionTests {
         preferences.tabComposition = Self.fullCardComposition()
         let fullNow = VehicleTabView(
             layout: TabLayout.resolve(preferences.tabComposition, for: .vehicle),
-            state: reading, cars: [], activeVin: vin, brand: .polestar,
-            remoteCommandInProgress: false, inFlightCommandID: nil,
-            onRemoteCommand: { _ in }, onSelectCar: { _ in }, onDismissCommandReceipt: { _ in },
-            error: nil, history: history, reverseGeocoder: ReverseGeocoder(),
-            imageCache: cache, onRefresh: {}, onOpenPlan: { _ in }, onOpenCar: { _ in },
-            onOpenSession: { _ in }
+            context: CardContext(
+                state: reading, preferences: preferences, history: history, reverseGeocoder: ReverseGeocoder(),
+                imageCache: cache, brand: .polestar, cars: [], activeVin: vin, error: nil,
+                remoteCommandInProgress: false, inFlightCommandID: nil, onRefresh: {},
+                onRemoteCommand: { _ in }, onSelectCar: { _ in }, onDismissCommandReceipt: { _ in },
+                onOpenPlan: { _ in }, onOpenCar: { _ in }, onOpenSession: { _ in }
+            )
         )
         .frame(width: 620)
         .background(HisingenTheme.canvas)
@@ -280,7 +292,8 @@ struct PanelInspectionTests {
             window.appearance = appearance
             let card = SettingsAppearanceCard(
                 state: reading, imageCache: cache,
-                binder: PreferenceBinder(preferences: preferences, notify: { _ in }, bump: {})
+                binder: PreferenceBinder(preferences: preferences, notify: { _ in }, bump: {}),
+                group: .themes
             )
             .frame(width: 520)
             .environment(\.preferencesStore, preferences)
@@ -323,6 +336,22 @@ struct PanelInspectionTests {
             let data = try #require(bitmap.representation(using: .png, properties: [:]))
             try data.write(to: output.appendingPathComponent("theme-editor-\(dark ? "dark" : "light").png"))
         }
+    }
+
+    /// How many of ten horizontal bands under the header hold more than flat background, so a tab whose
+    /// cards fail to draw is caught without comparing pictures pixel by pixel.
+    private static func drawnBands(_ bitmap: NSBitmapImageRep) -> Int {
+        let top = bitmap.pixelsHigh / 6, band = (bitmap.pixelsHigh - top) / 10
+        return (0..<10).filter { index in
+            var shades = Set<Int>()
+            for y in stride(from: top + index * band, to: top + (index + 1) * band, by: 3) {
+                for x in stride(from: 8, to: bitmap.pixelsWide - 8, by: 5) {
+                    guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                    shades.insert(Int((color.redComponent + color.greenComponent + color.blueComponent) * 20))
+                }
+            }
+            return shades.count > 3
+        }.count
     }
 
     /// The shipped Now with every card that has two forms set to Full. The shipped order stays

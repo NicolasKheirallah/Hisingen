@@ -34,7 +34,7 @@ struct SetupPassView: View {
                             .hisType(.body, weight: .medium)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    Text(L10n.text("You can change this later in Settings → Features."))
+                    Text(L10n.text("You can change this later in Settings → Data & Controls."))
                         .hisType(.label)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

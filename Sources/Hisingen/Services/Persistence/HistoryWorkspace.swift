@@ -58,10 +58,11 @@ final class HistoryWorkspace {
                    keeping existing: VehicleHistoryLedger.LifetimeSnapshot) async -> HistoryDashboardLoadResult {
         let database = database
         return await detached {
-            let dashboard = database.history.dashboard(
+            var dashboard = database.history.dashboard(
                 vin: query.vin, range: query.range, rowCap: query.rowCap,
                 tripLimit: query.tripCap, chargingCapacity: query.capacityKwh
             )
+            dashboard.tyreWork = database.maintenanceEntries(for: query.vin).filter { $0.kind == .tyres }.map(\.date)
             let lifetime = loadLifetime && !Task.isCancelled
                 ? database.history.lifetime(vin: query.vin, hasCombustionEngine: query.hasCombustionEngine,
                                             ratePolicy: query.ratePolicy)
@@ -163,6 +164,10 @@ final class HistoryWorkspace {
             place: place, energyKwh: energyKwh, totalCost: totalCost,
             pricePerKwh: pricePerKwh, currencySymbol: preferences.currencySymbol
         )
+    }
+
+    func deleteChargingSession(id: String, vin: String) {
+        database.charging.deleteChargingSession(id: id, vin: vin)
     }
 
     func updateChargingSession(
@@ -423,6 +428,7 @@ extension HistoryWorkspace {
         let currencySymbol = preferences.currencySymbol
         let distanceUnit = preferences.distanceUnit
         let zone = preferences.electricityPriceZone
+        let hidden = preferences.hiddenTripIDs(for: vin)
         let database = database
 
         return await detached {
@@ -433,22 +439,37 @@ extension HistoryWorkspace {
             let records = database.history.recentTelemetry(
                 for: vin, limit: 100_001, since: period.start.addingTimeInterval(-86_400),
                 before: period.end.addingTimeInterval(86_400))
-            let journeys = TripSegmentation.trips(
-                from: Array(records.reversed()), vin: vin, limit: records.count, includeReconciledGaps: true)
+            // The Log's own list: logged trips merged in, and the ones the reader hid left out.
             let sessions = database.charging.recentChargingSessions(
                 for: vin, limit: 10_001, since: period.start, before: period.end)
+            let journeys = database.history.trips(
+                from: Array(records.reversed()), vin: vin, limit: Int.max,
+                since: period.start.addingTimeInterval(-86_400),
+                capacityKwh: sessions.compactMap(\.usableCapacityKwh).first ?? 0
+            ).filter { !hidden.contains($0.id) }
             let price = ReportPricing.retailPricePerKwh(
                 policy: policy, fallbackPricePerKwh: fallbackPricePerKwh,
                 averageSpotSekPerKwh: spotAverage)
+            let paid: PaidEnergyPrices
+            if let first = Calendar.current.dateInterval(of: .month, for: period.start),
+               let last = Calendar.current.dateInterval(of: .month, for: period.end.addingTimeInterval(-1)) {
+                paid = PaidEnergyPrices(database.charging.recentChargingSessions(
+                    for: vin, limit: 10_001, since: first.start, before: last.end).map {
+                        PeriodReportCharge.recorded($0, policy: policy, currency: currencySymbol, market: market)
+                    })
+            } else {
+                paid = PaidEnergyPrices()
+            }
             let trips = journeys.filter { period.contains($0.endedAt) }.map { trip -> PeriodReportTrip in
+                let paidPrice = paid.price(at: trip.endedAt)
                 let energy = TripCost.energyKwh(
                     distanceKm: trip.distanceKm, consumptionKwhPer100Km: trip.averageConsumption)
                 return PeriodReportTrip(
                     endedAt: trip.endedAt,
                     distanceKm: trip.distanceKm,
                     energyKwh: energy,
-                    cost: TripCost.cost(energyKwh: energy, pricePerKwh: price.price),
-                    priceUsedFallback: price.usedFallback)
+                    cost: TripCost.cost(energyKwh: energy, pricePerKwh: paidPrice ?? price.price),
+                    priceUsedFallback: paidPrice == nil && price.usedFallback)
             }
             let charges = sessions.map {
                 PeriodReportCharge.recorded($0, policy: policy, currency: currencySymbol, market: market)

@@ -157,7 +157,7 @@ enum MenuBarQuickControls {
 
     /// Saved locations whose optimised-charging switch the car reports.
     ///
-    /// A location that reports mode 0 has no optimised charging to switch, so it is left out
+    /// A location that reports mode 0, or no state for it, has nothing to switch, so it is left out
     /// rather than listed as a permanently inert row.
     static func locationRows(for state: VehicleState, gate: ControlsCommandGate) -> [LocationRow] {
         guard gate.features.contains(.chargeLocations) else { return [] }
@@ -165,9 +165,10 @@ enum MenuBarQuickControls {
             // Mode 0 is `.unavailable`, so the mode name is the car's own answer to "is there
             // an optimised-charging switch here?"; the card draws its mode row from the same
             // value.
-            guard location.optimisedChargingModeName != nil else { return nil }
+            guard location.optimisedChargingModeName != nil,
+                  let isOn = location.optimisedChargingEnabled else { return nil }
             let command = RemoteCommand.setChargeLocationOptimisedCharging(
-                id: location.id, enabled: !location.optimisedChargingEnabled
+                id: location.id, enabled: !isOn
             )
             let availability = gate.availability(command)
             guard offersRow(availability) else { return nil }
@@ -180,7 +181,7 @@ enum MenuBarQuickControls {
                 title: L10n.text("Optimised charging") + " · " + name,
                 command: command,
                 availability: availability,
-                isOn: location.optimisedChargingEnabled
+                isOn: isOn
             )
         }
     }

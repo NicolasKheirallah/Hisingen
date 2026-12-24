@@ -17,6 +17,7 @@ struct SettingsHouseMeterCard: View {
     @State private var account = ""
     @State private var password = ""
     @State private var isSigningIn = false
+    @State private var confirmsDisconnect = false
     @State private var failure: String?
     @State private var found: [HouseMeter]?
     @State private var selection = ""
@@ -24,7 +25,6 @@ struct SettingsHouseMeterCard: View {
     var body: some View {
         SettingsConnectedServiceCard(
             title: "House Meter",
-            symbol: "gauge",
             detail: meter.meter?.isEqualizer == true || (meter.meter == nil && meter.easee != nil)
                 ? (meter.meter == nil ? "Not connected" : "Easee Equalizer")
                 : "Optional. Reads your home's electricity use from a Perific monitor, so charging can be shown against the whole house. Hisingen only reads it. Perific keeps balancing the charger."
@@ -60,12 +60,13 @@ struct SettingsHouseMeterCard: View {
                     Text(L10n.text("This account has no meter that Hisingen can read. Check that it is the owner account in the Perific app."))
                         .hisType(.label).foregroundStyle(HisingenTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
                 } else {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(L10n.text("Meter")).hisType(.body, weight: .medium).foregroundStyle(HisingenTheme.ink)
+                    SettingsRow(L10n.text("Meter")) {
                         Picker("", selection: $selection) {
                             ForEach(found) { Text($0.name).tag($0.id) }
                         }
                         .labelsHidden()
+                        .controlSize(.small)
+                        .fixedSize()
                         .accessibilityLabel(L10n.text("Meter"))
                     }
                     Button { use(found) } label: { Text(L10n.text("Use this meter")).frame(minHeight: 24) }
@@ -110,19 +111,29 @@ struct SettingsHouseMeterCard: View {
                 .disabled(isSigningIn || !credentials.isComplete)
             }
             failureView
-            Button {
-                do {
-                    try meter.disconnect()
-                    password = ""
-                    found = nil
-                    failure = nil
-                } catch { failure = CredentialEraseError().localizedDescription }
-            } label: {
-                Text(chosen.isEqualizer ? L10n.text("Remove") : L10n.text("Disconnect Perific")).frame(minHeight: 24)
+            Button { confirmsDisconnect = true } label: {
+                Text(disconnectTitle(chosen)).frame(minHeight: 24)
             }
             .buttonStyle(.hisSecondary(HisingenTheme.semanticCritical))
+            .confirmationDialog(L10n.format("Disconnect %@?", chosen.name), isPresented: $confirmsDisconnect, titleVisibility: .visible) {
+                Button(disconnectTitle(chosen), role: .destructive) {
+                    do {
+                        try meter.disconnect()
+                        password = ""
+                        found = nil
+                        failure = nil
+                    } catch { failure = CredentialEraseError().localizedDescription }
+                }
+                Button(L10n.text("Cancel"), role: .cancel) {}
+            } message: {
+                Text(L10n.text("Live house power and the car's share stop. Readings already in the history stay."))
+            }
         }
         .task { await fillSavedAccount() }
+    }
+
+    private func disconnectTitle(_ chosen: HouseMeter) -> String {
+        chosen.isEqualizer ? L10n.text("Remove") : L10n.text("Disconnect Perific")
     }
 
     private var statusText: String {
@@ -149,17 +160,14 @@ struct SettingsHouseMeterCard: View {
     private var credentials: DirectChargerCredentials { DirectChargerCredentials(username: account, password: password) }
 
     private func signInFields(detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(L10n.text("Perific account email")).hisType(.body, weight: .medium).foregroundStyle(HisingenTheme.ink)
-                Text(detail).hisType(.caption).foregroundStyle(HisingenTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 10) {
+            SettingsEntryField(L10n.text("Perific account email"), detail: detail) {
                 TextField("", text: $account)
                     .hisField()
                     .autocorrectionDisabled()
                     .accessibilityLabel(L10n.text("Perific account email"))
             }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(L10n.text("Password")).hisType(.body, weight: .medium).foregroundStyle(HisingenTheme.ink)
+            SettingsEntryField(L10n.text("Password")) {
                 SecureField("", text: $password)
                     .hisField()
                     .accessibilityLabel(L10n.text("Password"))

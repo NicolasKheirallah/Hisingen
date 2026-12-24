@@ -41,11 +41,11 @@ struct ReadingConfidenceTests {
         func assessment() -> VehicleReadiness.DepartureAssessment {
             VehicleReadiness.assessDeparture(car, departure: departure, now: now)
         }
-        #expect(assessment().missingInputs == [VehicleReading.battery.title, L10n.text("Charge target")])
+        #expect(assessment().missingInputs == [VehicleReading.battery.title, L10n.text("Charge limit")])
         car.energy.targetPercentage = 90
         car.freshness.readingDates[.battery] = now
         car.energy.targetPercentageReportedAt = now.addingTimeInterval(-7200)
-        #expect(assessment().missingInputs == [L10n.text("Charge target")])
+        #expect(assessment().missingInputs == [L10n.text("Charge limit")])
         car.energy.targetPercentageReportedAt = now
         #expect(assessment().missingInputs == [VehicleReading.charging.title])
         car.freshness.readingDates[.charging] = now.addingTimeInterval(-60)
@@ -71,10 +71,10 @@ struct ReadingConfidenceTests {
         #expect(missing() == [VehicleReading.battery.title])
         car.freshness.readingObservations = nil
         car.freshness.commandObservations = [.chargeTarget: .init(fetchedAt: now, source: .polestarGraphQL, isCached: true)]
-        #expect(missing() == [L10n.text("Charge target")])
+        #expect(missing() == [L10n.text("Charge limit")])
         car.freshness.commandObservations = nil
         car.energy.targetPercentage = 0
-        #expect(missing() == [L10n.text("Charge target")])
+        #expect(missing() == [L10n.text("Charge limit")])
         car.energy.targetPercentage = 60
         car.energy.batteryPercentage = 101
         #expect(missing() == [VehicleReading.battery.title])
@@ -88,11 +88,11 @@ struct ReadingConfidenceTests {
         func missing() -> [String] {
             VehicleReadiness.assessDeparture(car, departure: departure, now: now).missingInputs
         }
-        #expect(missing() == [L10n.text("Charge target")])
+        #expect(missing() == [L10n.text("Charge limit")])
         car.freshness.commandObservations = [.chargeTarget: .init(fetchedAt: now, source: .polestarGraphQL)]
         #expect(missing().isEmpty)
         RemoteCommand.setChargeTarget(65).descriptor.optimisticPatch(&car, now, .polestar)
-        #expect(missing() == [L10n.text("Charge target")])
+        #expect(missing() == [L10n.text("Charge limit")])
     }
 
     @Test func partialWindowReportsNeverClaimClosure() {

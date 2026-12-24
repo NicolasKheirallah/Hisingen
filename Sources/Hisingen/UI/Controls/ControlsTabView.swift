@@ -9,7 +9,6 @@ struct ControlsTabView: View {
     let brand: VehicleBrand
     let remoteCommandInProgress: Bool
     var inFlightCommandID: String? = nil
-    var feedback: RemoteCommandFeedback? = nil
     var imageCache: CarImageCache = .shared
     let onRemoteCommand: (RemoteCommand) -> Void
     var onRefresh: () -> Void = {}
@@ -21,8 +20,6 @@ struct ControlsTabView: View {
     /// green "Command sent" banner that auto-dismisses after six seconds, which is a statement
     /// about the request, not about the car.
     var onDismissCommandReceipt: (UUID) -> Void = { _ in }
-    /// Runs the remote-command authorization step when a refused command's banner offers it.
-    var onAuthorizeRemoteCommands: (() -> Void)? = nil
 
     /// The reader's layout for this tab: what to draw, and in what order. The default draws
     /// everything exactly as designed.
@@ -128,8 +125,8 @@ struct ControlsTabView: View {
                     AnyView(ClimateControlCard(
                         state: state,
                         gate: gate,
-                        onShowSchedule: showScheduleEditor(for:),
-                        settingsOnly: true
+                        onShowSchedule: nil,
+                        isOnPlan: true
                     ))
                 }
             ),
@@ -222,18 +219,7 @@ struct ControlsTabView: View {
         VStack(spacing: HisingenTheme.sectionSpacing) {
             if layout.includesNewItems { scheduleOverview }
 
-            if draws(.controlsBanners) {
-                ControlsBanners(
-                    state: state,
-                    feedback: feedback,
-                    features: features,
-                    isBrandVolvo: isBrandVolvo,
-                    showRestrictedNotice: !controls.isEmpty,
-                    showsCommandReceipts: draws(.vehicleReceipts),
-                    onAuthorizeRemoteCommands: onAuthorizeRemoteCommands,
-                    onFollowUp: onRemoteCommand
-                )
-            }
+            if draws(.controlsBanners) { VehicleOfflineNotice(state: state) }
 
             if receiptsLead {
                 planCard(.vehicleReceipts, controls: controls)
@@ -248,6 +234,7 @@ struct ControlsTabView: View {
             if !controls.isEmpty {
                 if anyCardDimmed || state.probedCapabilities == nil {
                     ControlsReprobeButton(onRefresh: onRefresh)
+                        .padding(.horizontal, HisingenTheme.cardPadding)
                 }
                 RemoteControlsFootnote(features: features, isBrandVolvo: isBrandVolvo)
                     .padding(.horizontal, HisingenTheme.cardPadding)
@@ -352,14 +339,19 @@ struct ControlsTabView: View {
 
     private var automation: some View {
         VStack(alignment: .leading, spacing: HisingenTheme.sectionSpacing) {
-            Text(L10n.text("Automation"))
-                .hisType(.displaySmall)
-                .accessibilityAddTraits(.isHeader)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, HisingenTheme.cardPadding)
+            // The calendar and routines sections name themselves. Only the planner's switch needs a
+            // heading, and only while no section stands above it.
+            if canSetPlannerAutoStart, !canSetCalendarPreconditioning, onSettingsChanged != nil {
+                Text(L10n.text("Automation"))
+                    .hisType(.displaySmall)
+                    .accessibilityAddTraits(.isHeader)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, HisingenTheme.cardPadding)
+            }
             if onSettingsChanged != nil {
                 if canSetCalendarPreconditioning {
                     CalendarPreconditioningSettingsCard(binder: preferenceBinder, fleet: fleet)
+                        .padding(.horizontal, HisingenTheme.cardPadding)
                 }
                 if canSetPlannerAutoStart {
                     Card {
@@ -444,17 +436,25 @@ struct ControlsTabView: View {
         }
     }
 
+    /// Nothing to draw, for one of two reasons with different cures: every control is switched off,
+    /// or the controls are on and the reader's layout hides their cards.
     private var noControlsEnabledCard: some View {
-        Card {
+        let hiddenByLayout = !cards.filter(\.isVisible).isEmpty
+        return Card {
             VStack(alignment: .leading, spacing: 8) {
-                Text(L10n.text("No Remote Controls Enabled"))
+                Text(L10n.text(hiddenByLayout ? "Every Card on This Tab Is Hidden" : "No Remote Controls Enabled"))
                     .hisType(.heading, weight: .semibold)
                     .accessibilityAddTraits(.isHeader)
-                Text(L10n.text("Enable remote controls in Settings → Features."))
+                Text(L10n.text(hiddenByLayout ? "The controls are switched on. Choose which cards to show here."
+                               : "Enable remote controls in Settings → Data & Controls."))
                     .hisType(.label)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(HisingenTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
-                if state.probedCapabilities == nil {
+                if let onNavigateToSettings {
+                    let destination: SettingsDestination = hiddenByLayout ? .tabLayout : .remoteFeatures
+                    NavigationRow(title: destination.title) { onNavigateToSettings(destination) }
+                }
+                if !hiddenByLayout, state.probedCapabilities == nil {
                     ControlsReprobeButton(onRefresh: onRefresh)
                 }
             }

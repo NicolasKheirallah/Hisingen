@@ -64,14 +64,14 @@ struct TabItemPickerSheet: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(L10n.format("Add cards to %@", composition.title(for: tab)))
-                    .hisType(.heading, weight: .semibold)
+                    .hisType(.displaySmall)
+                    .foregroundStyle(HisingenTheme.ink)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button(L10n.text("Done"), action: onDone)
-                    .keyboardShortcut(.defaultAction)
             }
             Text(L10n.text("Pick cards from any tab. They keep working exactly as they do where they came from."))
-                .hisType(.micro)
-                .foregroundStyle(.secondary)
+                .hisType(.caption)
+                .foregroundStyle(HisingenTheme.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 6) {
@@ -91,12 +91,8 @@ struct TabItemPickerSheet: View {
             .padding(.vertical, 5)
             .background(Color.primary.opacity(HisingenTheme.tintedWashOpacity(0.04, increasedContrast: contrast == .increased)), in: RoundedRectangle(cornerRadius: 0, style: .continuous))
 
-            Picker("", selection: $filter) {
-                ForEach(Filter.allCases) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .accessibilityLabel(L10n.text("Card filter"))
+            UnderlineSegments(options: Filter.allCases.map { (value: $0, title: $0.title) },
+                              selection: $filter, accessibilityLabel: L10n.text("Card filter"))
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
@@ -105,9 +101,9 @@ struct TabItemPickerSheet: View {
                         if !entries.isEmpty {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(source.title)
-                                    .hisType(.caption, weight: .bold)
-                                    .foregroundStyle(.secondary)
-                                    .textCase(.uppercase)
+                                    .hisType(.heading)
+                                    .foregroundStyle(HisingenTheme.ink)
+                                    .accessibilityAddTraits(.isHeader)
                                 ForEach(entries) { entry in
                                     row(entry)
                                 }
@@ -130,18 +126,21 @@ struct TabItemPickerSheet: View {
                     .hisType(.micro)
                     .foregroundStyle(.secondary)
                 Spacer()
+                Button(L10n.text("Close"), action: onDone)
+                    .buttonStyle(.hisSecondary)
+                    .keyboardShortcut(.cancelAction)
                 Button(L10n.text("Add Selected")) {
                     for item in selected.sorted(by: { $0.rawValue < $1.rawValue }) { onAdd(item) }
                     selected.removeAll()
                 }
                 .buttonStyle(.hisProminent)
+                .keyboardShortcut(.defaultAction)
                 .disabled(selected.isEmpty)
-                Button(L10n.text("Close"), action: onDone)
-                    .keyboardShortcut(.cancelAction)
             }
         }
-        .padding(16)
-        .frame(width: 380)
+        .padding(20)
+        .frame(width: 420)
+        .background(HisingenTheme.canvas)
     }
 
     private func row(_ entry: TabItem) -> some View {
@@ -151,7 +150,7 @@ struct TabItemPickerSheet: View {
             if selected.contains(entry.id) { selected.remove(entry.id) } else { selected.insert(entry.id) }
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: selected.contains(entry.id) ? "checkmark.circle.fill" : "circle")
+                Image(systemName: selected.contains(entry.id) ? "checkmark.square.fill" : "square")
                     .hisType(.body)
                     .foregroundStyle(selected.contains(entry.id) ? AnyShapeStyle(HisingenTheme.accent) : AnyShapeStyle(.tertiary))
                 HisSymbol(entry.symbol)
@@ -172,9 +171,9 @@ struct TabItemPickerSheet: View {
                         }
                     }
                     Text(entry.detail)
-                        .hisType(.nano)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .hisType(.caption)
+                        .foregroundStyle(HisingenTheme.inkMuted)
+                        .lineLimit(2)
                 }
                 Spacer(minLength: 0)
             }
@@ -182,13 +181,13 @@ struct TabItemPickerSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
-        .opacity(isPlaced ? 0.6 : 1.0)
+        .accessibilityAddTraits(selected.contains(entry.id) ? .isSelected : [])
         .help(entry.detail)
     }
 
     private func tag(_ text: String) -> some View {
         Text(text)
-            .hisType(.nano, weight: .semibold)
+            .hisType(.micro, weight: .semibold)
             .padding(.horizontal, 4)
             .padding(.vertical, 1)
             .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 0))

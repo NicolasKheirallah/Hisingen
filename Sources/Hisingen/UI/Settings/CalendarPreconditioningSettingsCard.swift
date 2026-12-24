@@ -29,7 +29,6 @@ struct CalendarPreconditioningSettingsCard: View {
                 if enabled { Task { await enable() } }
                 else {
                     preferences.calendarPreconditioningEnabled = false
-                    NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
                     binder.notify(.automation)
                     binder.bump()
                 }
@@ -38,121 +37,71 @@ struct CalendarPreconditioningSettingsCard: View {
     }
 
     var body: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    CardHeader(symbol: "calendar.badge.clock",
-                               title: L10n.text("Calendar Preconditioning"), color: HisingenTheme.chartAttention)
-                    Spacer()
-                    if requestingAccess {
-                        ProgressView().controlSize(.small)
-                            .transition(.opacity)
-                    }
-                    Toggle("", isOn: enabledBinding)
-                        .labelsHidden().toggleStyle(.switch).controlSize(.mini)
-                        .accessibilityLabel(L10n.text("Calendar preconditioning"))
-                }
-                Text(L10n.text("Start climate before timed events in calendars you choose."))
-                    .hisType(.micro).foregroundStyle(.secondary)
-                    .hisCaptionLeading()
-                    .fixedSize(horizontal: false, vertical: true)
-
-                AutomationVehiclePicker(
-                    fleet: fleet,
-                    targetVIN: Binding(
-                        get: { preferences.calendarPreconditioningTargetVIN },
-                        set: { vin in
-                            preferences.calendarPreconditioningTargetVIN = vin
+        SettingsCard(L10n.text("Calendar Preconditioning"), note: L10n.text("Only timed events count, and only in the calendars you choose.")) {
+            SettingsToggleRow(
+                L10n.text("Start climate before calendar events"),
+                detail: preferences.requireBiometricsForRemoteControls
+                    ? L10n.text("Because you require device-owner authentication for remote controls, calendar-triggered climate starts run without that prompt, because nobody is present to answer it when they fire.")
+                    : nil,
+                isOn: enabledBinding
+            ) {
+                if requestingAccess { ProgressView().controlSize(.small).transition(.opacity) }
+            }
+            if permissionDenied {
+                SettingsNotice(symbol: "lock", title: L10n.text("Calendar access is denied. Allow Hisingen in System Settings → Privacy & Security → Calendars."),
+                               tint: HisingenTheme.semanticWarning)
+                    .padding(.vertical, 6)
+                    .transition(.opacity)
+            }
+            if preferences.calendarPreconditioningEnabled, CalendarPreconditioningController.hasCalendarAccess {
+                Group {
+                    AutomationVehiclePicker(
+                        fleet: fleet,
+                        targetVIN: Binding(
+                            get: { preferences.calendarPreconditioningTargetVIN },
+                            set: { vin in
+                                preferences.calendarPreconditioningTargetVIN = vin
+                                binder.notify(.automation)
+                                binder.bump()
+                            }))
+                    SettingsPickerRow(L10n.text("Lead Time"), detail: previewText, isDependent: true, selection: Binding(
+                        get: { preferences.calendarPreconditioningLeadTimeMinutes },
+                        set: { value in
+                            preferences.calendarPreconditioningLeadTimeMinutes = value
                             binder.notify(.automation)
                             binder.bump()
-                        }
-                    )
-                )
-
-                if preferences.requireBiometricsForRemoteControls {
-                    Label(L10n.text("Because you require device-owner authentication for remote controls, calendar-triggered climate starts run without that prompt, because nobody is present to answer it when they fire."),
-                          systemImage: "info.circle")
-                        .hisType(.micro).foregroundStyle(.secondary)
-                        .hisCaptionLeading()
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                if permissionDenied {
-                    Label(L10n.text("Calendar access is denied. Allow Hisingen in System Settings → Privacy & Security → Calendars."),
-                          systemImage: "lock.trianglebadge.exclamationmark")
-                        .hisType(.micro).foregroundStyle(HisingenTheme.semanticWarning)
-                        .transition(.opacity)
-                }
-
-                if CalendarPreconditioningController.hasCalendarAccess {
-                    Group {
-                        HStack {
-                            Text(L10n.text("Lead Time")).hisType(.caption, weight: .medium)
-                            Spacer()
-                            Picker("", selection: Binding(
-                                get: { preferences.calendarPreconditioningLeadTimeMinutes },
-                                set: { value in
-                                    preferences.calendarPreconditioningLeadTimeMinutes = value
-                                    binder.notify(.automation); binder.bump()
-                                    refreshPreview()
-                                }
-                            )) {
-                                ForEach([5, 10, 15, 20, 30, 45, 60], id: \.self) { value in
-                                    Text(L10n.format("%d minutes", value)).tag(value)
-                                }
-                            }
-                            .accessibilityLabel(L10n.text("Lead Time"))
-                            .labelsHidden().controlSize(.small).frame(width: 120)
-                        }
-
-                        if preferences.calendarPreconditioningEnabled, targetVIN != nil, let nextPreview {
-                            Label(
-                                L10n.format("Next: %@ at %@, climate starts %@",
-                                            nextPreview.title, Format.shortTime(date: nextPreview.eventStart),
-                                            Format.shortTime(date: nextPreview.fireAt)),
-                                systemImage: "clock.arrow.circlepath"
-                            )
-                                .hisType(.micro).foregroundStyle(HisingenTheme.accent)
-                                .hisCaptionLeading()
-                                .hisCaptionLeading()
-                                .fixedSize(horizontal: false, vertical: true)
-                                .transition(.opacity)
-                        }
-
-                        Divider().opacity(HisingenTheme.dividerOpacity)
-                        Text(L10n.text("Selected calendars"))
-                            .hisType(.caption, weight: .semibold).foregroundStyle(.secondary)
-                        if calendars.isEmpty {
-                            Text(L10n.text("No event calendars are available."))
-                                .hisType(.micro).foregroundStyle(.secondary)
-                        } else {
-                            ForEach(calendars, id: \.calendarIdentifier) { calendar in
-                                Toggle(isOn: calendarBinding(calendar.calendarIdentifier)) {
-                                    HStack(spacing: 7) {
-                                        Circle().fill(Color(nsColor: calendar.color))
-                                            .frame(width: 8, height: 8)
-                                        Text(calendar.title).hisType(.caption)
-                                        Spacer()
-                                        Text(calendar.source.title)
-                                            .hisType(.micro).foregroundStyle(.secondary)
-                                    }
-                                }
-                                .toggleStyle(.checkbox)
-                            }
+                            refreshPreview()
+                        }), options: [5, 10, 15, 20, 30, 45, 60]) { L10n.format("%d minutes", $0) }
+                    SettingsGroupHeading(L10n.text("Selected calendars"))
+                    if calendars.isEmpty {
+                        SettingsNote(L10n.text("No event calendars are available."))
+                    }
+                    ForEach(calendars, id: \.calendarIdentifier) { calendar in
+                        SettingsToggleRow(calendar.title, detail: calendar.source.title,
+                                          isOn: calendarBinding(calendar.calendarIdentifier)) {
+                            Rectangle().fill(Color(nsColor: calendar.color))
+                                .frame(width: 8, height: 8)
+                                .accessibilityHidden(true)
                         }
                     }
-                    .transition(.hisDrop)
                 }
+                .transition(.hisDrop)
             }
-            // State writers here run from Task continuations and EventKit callbacks
-            // outside any transaction; these bindings power their reveals.
-            .hisAnimation(Motion.stateChange, value: requestingAccess)
-            .hisAnimation(Motion.stateChange, value: permissionDenied)
-            .hisAnimation(Motion.stateChange, value: nextPreview?.fireAt)
-            .hisAnimation(Motion.cardChange, value: preferences.calendarPreconditioningEnabled)
         }
+        // State writers here run from Task continuations and EventKit callbacks
+        // outside any transaction; these bindings power their reveals.
+        .hisAnimation(Motion.stateChange, value: requestingAccess)
+        .hisAnimation(Motion.stateChange, value: permissionDenied)
+        .hisAnimation(Motion.stateChange, value: nextPreview?.fireAt)
+        .hisAnimation(Motion.cardChange, value: preferences.calendarPreconditioningEnabled)
         .task { loadCalendars(); refreshPreview() }
         .onChange(of: targetVIN) { _, _ in refreshPreview() }
+    }
+
+    private var previewText: String? {
+        guard targetVIN != nil, let nextPreview else { return nil }
+        return L10n.format("Next: %@ at %@, climate starts %@", nextPreview.title,
+                           Format.shortTime(date: nextPreview.eventStart), Format.shortTime(date: nextPreview.fireAt))
     }
 
     private func calendarBinding(_ identifier: String) -> Binding<Bool> {
@@ -162,7 +111,6 @@ struct CalendarPreconditioningSettingsCard: View {
                 var ids = preferences.calendarPreconditioningCalendarIDs
                 if selected { ids.insert(identifier) } else { ids.remove(identifier) }
                 preferences.calendarPreconditioningCalendarIDs = ids
-                NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
                 binder.notify(.automation)
                 binder.bump()
                 refreshPreview()

@@ -47,12 +47,12 @@ extension HistoryDashboardView {
         placeColumns(
             name: VStack(alignment: .leading, spacing: 1) {
                 Text(row.name).foregroundStyle(HisingenTheme.ink).lineLimit(1).truncationMode(.tail)
-                Text(L10n.format("%d sessions", row.sessionCount)).hisType(.micro).foregroundStyle(HisingenTheme.inkMuted)
+                Text(L10n.format("%d sessions", row.sessionCount)).hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
             },
             energy: GeometryReader { geometry in
                 let label: CGFloat = 62
                 HStack(spacing: 6) {
-                    Rectangle().fill(highlighted ? HisingenTheme.chartAttention : HisingenTheme.inkMuted.opacity(0.6))
+                    Rectangle().fill(highlighted ? HisingenTheme.chartPrimary : HisingenTheme.inkMuted.opacity(0.6))
                         .frame(width: max(2, (geometry.size.width - label) * row.energyKwh / largest), height: 9)
                     Text(Format.energyKwh(row.energyKwh)).foregroundStyle(HisingenTheme.inkMuted).fixedSize()
                 }
@@ -199,7 +199,7 @@ extension HistoryDashboardView {
                     PointMark(x: .value(L10n.text("Distance"), unit.convert(km: record.odometerKm)),
                               y: .value(L10n.text("State of Health"), record.stateOfHealthPct))
                         .symbolSize(record.id == latest?.id ? 60 : 20)
-                        .foregroundStyle(record.id == latest?.id ? HisingenTheme.chartAttention : HisingenTheme.inkMuted)
+                        .foregroundStyle(record.id == latest?.id ? HisingenTheme.chartPrimary : HisingenTheme.inkMuted)
                 }
             }
             .chartXScale(domain: unit.convert(km: forecast.fromKm)...unit.convert(km: end))
@@ -224,7 +224,7 @@ extension HistoryDashboardView {
                 series: [.init(name: L10n.text("State of Health"),
                                points: ordered.map { (unit.convert(km: $0.odometerKm), $0.stateOfHealthPct) })]))
             HStack(spacing: 12) {
-                HistoryChartLegendItem(color: HisingenTheme.chartAttention, label: L10n.text("Latest estimate"), band: true)
+                HistoryChartLegendItem(color: HisingenTheme.chartPrimary, label: L10n.text("Latest estimate"), band: true)
                 if forecast.untilKm != nil {
                     HistoryChartLegendItem(color: HisingenTheme.inkMuted, label: L10n.text("Projected"), dashed: true)
                 }

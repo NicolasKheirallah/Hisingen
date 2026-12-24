@@ -12,7 +12,7 @@ enum NowQuickControl: String, CaseIterable, Sendable {
         switch self {
         case .locks: return L10n.text("Locks")
         case .climate: return L10n.text("Climate")
-        case .charging: return L10n.text("Charging")
+        case .charging: return L10n.text("heading.charging")
         case .chargeLimit: return L10n.text("Charge Limit")
         case .currentLimit: return L10n.text("Current Limit")
         case .airCleaning: return L10n.text("Air Cleaning")

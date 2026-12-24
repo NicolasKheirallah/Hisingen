@@ -201,6 +201,19 @@ struct VehicleClimateStatus: Codable, Equatable, Sendable {
 
     /// Reader label for a `WarningType` token. A token outside the decoded set returns nil so
     /// it stays out of the card rather than being shown as a guessed name.
+    /// Nil for a token that is not a fault. A fault this version does not know keeps its token, so it
+    /// is never drawn as a healthy cabin.
+    static func climateErrorName(_ token: String) -> String? {
+        switch token.replacingOccurrences(of: "ERROR_TYPE_", with: "") {
+        case "", "UNSPECIFIED", "NO_START_NEEDED": return nil
+        case "INTERRUPTED": return L10n.text("Climate Interrupted")
+        case "BATTERY_LOW": return L10n.text("Battery too low")
+        case "NOT_CONNECTED_TO_POWER": return L10n.text("Not connected to power")
+        case "SERVICE_REQUIRED": return L10n.text("Service required")
+        default: return L10n.format("Unknown fault (%@)", token)
+        }
+    }
+
     static func climateWarningName(_ token: String) -> String? {
         switch token {
         case "BATTERY_LOW": return L10n.text("Battery level low")

@@ -37,7 +37,7 @@ struct ChargeLocationTests {
         #expect(abs((loc.latitude ?? 0) - 57.71) < 0.0001)
         #expect(loc.ampLimit == 16)
         #expect(loc.minimumSoc == 40)
-        #expect(loc.optimisedChargingEnabled)
+        #expect(loc.optimisedChargingEnabled == true)
         #expect(loc.kind == 2)
         #expect(loc.isSavedLocation)
     }

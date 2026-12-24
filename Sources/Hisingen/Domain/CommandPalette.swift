@@ -15,6 +15,10 @@ struct CommandPaletteItem: Identifiable, Equatable, Sendable {
     let category: CommandPaletteCategory
     let shortcutHint: String?
     let keywords: [String]
+    /// False for a command that cannot be sent right now; the subtitle says why.
+    let isEnabled: Bool
+    /// Left out until the reader types something, for rows too many to list.
+    let searchOnly: Bool
 
     init(
         id: String,
@@ -23,7 +27,9 @@ struct CommandPaletteItem: Identifiable, Equatable, Sendable {
         symbol: String,
         category: CommandPaletteCategory,
         shortcutHint: String? = nil,
-        keywords: [String] = []
+        keywords: [String] = [],
+        isEnabled: Bool = true,
+        searchOnly: Bool = false
     ) {
         self.id = id
         self.title = title
@@ -32,6 +38,8 @@ struct CommandPaletteItem: Identifiable, Equatable, Sendable {
         self.category = category
         self.shortcutHint = shortcutHint
         self.keywords = keywords
+        self.isEnabled = isEnabled
+        self.searchOnly = searchOnly
     }
 }
 
@@ -39,9 +47,8 @@ struct CommandPaletteItem: Identifiable, Equatable, Sendable {
 enum CommandPaletteSearch {
     static func filter(_ items: [CommandPaletteItem], query: String) -> [CommandPaletteItem] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !trimmed.isEmpty else { return items }
+        guard !trimmed.isEmpty else { return items.filter { !$0.searchOnly } }
         let tokens = trimmed.split(whereSeparator: \.isWhitespace).map(String.init)
-        guard !tokens.isEmpty else { return items }
 
         let scored: [(item: CommandPaletteItem, score: Int, index: Int)] = items.enumerated().compactMap { idx, item in
             let title = item.title.lowercased()

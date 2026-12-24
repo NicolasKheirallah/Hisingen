@@ -11,28 +11,10 @@ struct VehicleTabView: View {
 
     func draws(_ item: TabItemID) -> Bool { layout.draws(item) }
 
-    let state: VehicleState
-    let cars: [CarSummary]
-    let activeVin: String?
-    let brand: VehicleBrand
-    let remoteCommandInProgress: Bool
-    let inFlightCommandID: String?
-    var feedback: RemoteCommandFeedback? = nil
-    var onAuthorizeRemoteCommands: (() -> Void)? = nil
-    let onRemoteCommand: (RemoteCommand) -> Void
-    let onSelectCar: (String) -> Void
-    let onDismissCommandReceipt: (UUID) -> Void
-    /// Re-reads the vehicle so an acknowledged command receipt can settle against fresh
-    /// telemetry. Optional: tabs without a refresh action simply omit the Verify button.
-    var onVerifyReceipt: ((UUID) -> Void)? = nil
-    let error: String?
-    let history: HistoryWorkspace
-    let reverseGeocoder: ReverseGeocoder
-    let imageCache: CarImageCache
-    var onRefresh: (() -> Void)? = nil
-    var onOpenPlan: ((TabItemID) -> Void)? = nil
-    var onOpenCar: ((TabItemID) -> Void)? = nil
-    var onOpenSession: ((String) -> Void)? = nil
+    let context: CardContext
+
+    private var state: VehicleState { context.state }
+    private var error: String? { context.error }
 
     @Environment(\.preferencesStore) private var preferences
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -59,7 +41,7 @@ struct VehicleTabView: View {
     private var displayedStateSummary: VehicleStateSummary {
         if let software = state.softwareInfo, software.hasActionableFailure(),
            dismissedSoftwareEventIdentifier == software.eventIdentifier,
-           state.stateSummary.message == L10n.text("Software update failed") {
+           state.stateSummary.kind == .softwareFailure {
             return VehicleStateSummary(message: L10n.text("Software event dismissed locally"), severity: .neutral)
         }
         return state.stateSummary
@@ -201,24 +183,15 @@ struct VehicleTabView: View {
         case .vehicleWeather where draws(.vehicleHero):
             EmptyView()
         default:
-            ComposableCards.view(
-                item, state: state, preferences: preferences, history: history,
-                reverseGeocoder: reverseGeocoder, imageCache: imageCache, brand: brand,
-                cars: cars, activeVin: activeVin, error: error,
-                remoteCommandInProgress: remoteCommandInProgress, inFlightCommandID: inFlightCommandID,
-                onRefresh: onRefresh, onRemoteCommand: onRemoteCommand, onSelectCar: onSelectCar,
-                onDismissCommandReceipt: onDismissCommandReceipt, onVerifyReceipt: onVerifyReceipt,
-                feedback: feedback, onAuthorizeRemoteCommands: onAuthorizeRemoteCommands,
-                onOpenPlan: onOpenPlan, onOpenCar: onOpenCar, onOpenSession: onOpenSession,
+            ComposableCard(item: item, context: context, presentation: CardPresentation(
                 viewType: layout.viewType(for: item),
                 showsHomePlan: !draws(.vehicleHomeCharger),
                 repeatsDisconnectedStatus: !draws(.vehicleHero),
                 showsExceptions: item == .vehicleHero ? draws(.vehicleExceptions) : combinesAttention,
-                showsCommandReceipts: draws(.vehicleReceipts),
                 showsWeatherIcon: draws(.vehicleWeather),
                 usesCompactNow: usesCompactNow,
                 dismissedSoftwareEventIdentifier: dismissedSoftwareEventIdentifier
-            )
+            ))
             .transition(cardTransition)
         }
     }

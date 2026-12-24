@@ -81,11 +81,11 @@ It needs Accessibility permission, under **System Settings → Privacy & Securit
 | Report | Explanation |
 |---|---|
 | Tyre pressure is missing | Some cars report only a warning level. See the [capability matrix](../domain/capability-matrix.md). |
-| Text is hidden behind bars | Screenshot Privacy Mode is on, under Settings → Appearance |
+| Text is hidden behind bars | Screenshot Privacy Mode is on, under Settings → Privacy & Data |
 | Imported settings contain no account or car | Settings archives leave out credentials, VINs, nicknames and history |
-| The floating charging panel does not appear | It must be turned on under Settings → Appearance, and the car must be charging |
+| The floating charging panel does not appear | It must be turned on under Settings → Menu Bar & Panel, and the car must be charging |
 | The parked address is unavailable | Apple returned no address. The coordinates are still shown. |
-| Database maintenance failed | Settings shows the SQLite error. Check that Hisingen can write to Application Support, then try Vacuum & Checkpoint before pruning. |
+| Database maintenance failed | Settings shows the SQLite error. Check that Hisingen can write to Application Support, then try **Compact history file** before removing old readings. |
 
 ## Provider changes
 

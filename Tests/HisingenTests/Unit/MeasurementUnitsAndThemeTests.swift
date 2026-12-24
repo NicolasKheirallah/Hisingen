@@ -237,7 +237,7 @@ struct MeasurementUnitsAndThemeTests {
 
     @Test
     func testMenuBarStyleOptionsAndFormatting() {
-        #expect(MenuBarStyle.allCases.count == 8)
+        #expect(MenuBarStyle.allCases.count == 9)
         let sample = VehicleState(
             batteryPercentage: 85, rangeKm: 350, chargingState: .idle,
             estimatedChargingTimeToFullMinutes: nil, chargeTargetPercentage: 90,

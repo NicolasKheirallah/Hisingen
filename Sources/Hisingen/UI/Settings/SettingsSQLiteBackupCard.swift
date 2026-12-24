@@ -26,30 +26,17 @@ struct SettingsSQLiteBackupCard: View {
     }
 
     var body: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 8) {
-                CardHeader(symbol: "cylinder.split.1x2", title: L10n.text("Database Backup"), color: .secondary)
-                Text(L10n.text("Exports may contain vehicle identifiers and telemetry. Review files before sharing them."))
-                    .hisType(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 8) {
-                    Button(L10n.text("Export Database Backup")) { exportBackup() }
-                    Button(L10n.text("Restore from Backup…")) { chooseBackup() }
-                    if isWorking { ProgressView().controlSize(.small) }
-                }
-                .buttonStyle(.hisSecondary)
-                .controlSize(.small)
-                .disabled(isWorking || !database.storageAvailable)
-
-                if let feedback {
-                    Label(feedback.message, systemImage: feedback.isError
-                          ? "exclamationmark.triangle" : "checkmark.circle")
-                        .hisType(.micro)
-                        .foregroundStyle(feedback.isError ? HisingenTheme.semanticCritical : HisingenTheme.semanticGood)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+        SettingsCard(L10n.text("History Backup"),
+                     note: L10n.text("Exports may contain vehicle identifiers and telemetry. Review files before sharing them.")) {
+            Group {
+                SettingsActionRow(title: L10n.text("Save a copy of your history"), button: L10n.text("Export…"), action: exportBackup)
+                SettingsActionRow(title: L10n.text("Restore history from a copy"),
+                                  detail: L10n.text("Replaces the history on this Mac."),
+                                  button: L10n.text("Restore from Backup…"), action: chooseBackup)
             }
+            .disabled(isWorking || !database.storageAvailable)
+            if isWorking { ProgressView().controlSize(.small).padding(.vertical, 8) }
+            if let feedback { SettingsFeedbackLine(message: feedback.message, isError: feedback.isError) }
         }
         .confirmationDialog(
             L10n.text("Restore this database backup?"), isPresented: $confirmingRestore,

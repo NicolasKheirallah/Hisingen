@@ -99,7 +99,7 @@ struct RemoteCommandTests {
         #expect(RemoteCommand.startClimate(temperatureCelsius: 22, frontLeftSeat: .off,
                                        frontRightSeat: .off, rearLeftSeat: .off,
                                        rearRightSeat: .off, steeringWheel: .off).outcomeDescription == "AC turned on at 22 °C")
-        #expect(RemoteCommand.setChargeTarget(80).outcomeDescription == L10n.format("Charge target set to %d%%", 80))
+        #expect(RemoteCommand.setChargeTarget(80).outcomeDescription == L10n.format("Charge limit set to %d%%", 80))
     }
 
     @Test

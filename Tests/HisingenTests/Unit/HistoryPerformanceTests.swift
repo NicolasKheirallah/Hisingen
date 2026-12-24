@@ -26,7 +26,8 @@ struct HistoryPerformanceTests {
     func tripTelemetryBudget() {
         #expect(VehicleHistoryLedger.telemetryRowLimit(forTripLimit: 1) == 2_000)
         #expect(VehicleHistoryLedger.telemetryRowLimit(forTripLimit: 3_000) == 12_000)
-        #expect(VehicleHistoryLedger.telemetryRowLimit(forTripLimit: 10_000) == 12_000)
+        #expect(VehicleHistoryLedger.telemetryRowLimit(forTripLimit: 10_000) == 40_000)
+        #expect(VehicleHistoryLedger.telemetryRowLimit(forTripLimit: 1_000_000) == 40_000)
     }
 
     @Test("Disk databases use an independent WAL read connection")

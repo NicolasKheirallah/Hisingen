@@ -27,11 +27,11 @@ struct SettingsTibberCard: View {
     @State var selection = ""
     @State private var failure: String?
     @State private var removalFailure: String?
+    @State private var confirmsDisconnect = false
 
     var body: some View {
         SettingsConnectedServiceCard(
             title: "Electricity Supplier",
-            symbol: "bolt",
             detail: "Optional. Connects Tibber to plan charging and price sessions from its own 15-minute prices, without Home Assistant."
         ) {
             if let home = model.tibberHome {
@@ -44,16 +44,29 @@ struct SettingsTibberCard: View {
                 setupView
             }
         }
+        .confirmationDialog(L10n.text("Disconnect Tibber?"), isPresented: $confirmsDisconnect, titleVisibility: .visible) {
+            Button(L10n.text("Disconnect Tibber"), role: .destructive) {
+                do {
+                    try model.disconnectTibber()
+                    isReplacingToken = false
+                    clearDraft()
+                    removalFailure = nil
+                } catch { removalFailure = CredentialEraseError().localizedDescription }
+            }
+            Button(L10n.text("Cancel"), role: .cancel) {}
+        } message: {
+            Text(L10n.text("The saved token is deleted. The planner and new sessions use market prices until you connect again."))
+        }
     }
 
     // MARK: Setup
 
     private var setupView: some View {
         VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(L10n.text("Tibber access token")).hisType(.body, weight: .medium).foregroundStyle(HisingenTheme.ink)
-                Text(L10n.text("Create it at developer.tibber.com. It is stored in the macOS Keychain and never exported."))
-                    .hisType(.caption).foregroundStyle(HisingenTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
+            SettingsEntryField(
+                L10n.text("Tibber access token"),
+                detail: L10n.text("Create it at developer.tibber.com. It is stored in the macOS Keychain and never exported.")
+            ) {
                 SecureField("", text: $token)
                     .hisField()
                     .accessibilityLabel(L10n.text("Tibber access token"))
@@ -76,12 +89,13 @@ struct SettingsTibberCard: View {
                     Text(L10n.text("This token has no Tibber home that Hisingen can read."))
                         .hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
                 } else {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(L10n.text("Home")).hisType(.body, weight: .medium).foregroundStyle(HisingenTheme.ink)
+                    SettingsRow(L10n.text("Home")) {
                         Picker("", selection: $selection) {
                             ForEach(homes) { Text($0.name).tag($0.id) }
                         }
                         .labelsHidden()
+                        .controlSize(.small)
+                        .fixedSize()
                         .accessibilityLabel(L10n.text("Home"))
                     }
                     Button { save(homes) } label: { Text(L10n.text("Use this home")).frame(minHeight: 24) }
@@ -111,7 +125,7 @@ struct SettingsTibberCard: View {
                       info: L10n.text("Tibber streams live power from a Pulse or Watty reader paired to the home. The charging card then shows the live house load, and production while the home is producing. Hourly prices and meter readings work without one."))
             }
             Text(L10n.text("Tibber's price includes energy, taxes and its markup but not the grid fee. Set the grid tariff under Electricity. A paired charger can use its own tariff."))
-                .hisType(.caption).foregroundStyle(HisingenTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
+                .hisType(.label).foregroundStyle(HisingenTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
             PanelRule()
             TibberEnergySection(model: energy, currency: home.currency ?? "")
             HStack(spacing: 8) {
@@ -122,16 +136,7 @@ struct SettingsTibberCard: View {
                 .buttonStyle(.hisSecondary)
                 .disabled(isConnecting)
 
-                Button {
-                    do {
-                        try model.disconnectTibber()
-                        isReplacingToken = false
-                        clearDraft()
-                        removalFailure = nil
-                    } catch { removalFailure = CredentialEraseError().localizedDescription }
-                } label: {
-                    Text(L10n.text("Disconnect Tibber"))
-                }
+                Button(L10n.text("Disconnect Tibber")) { confirmsDisconnect = true }
                 .buttonStyle(.hisSecondary(HisingenTheme.semanticCritical))
                 .disabled(isConnecting)
             }
@@ -200,10 +205,20 @@ struct TibberEnergySection: View {
 
     @ScaledMetric(relativeTo: .body) private var chartHeight: CGFloat = 112
     @ScaledMetric(relativeTo: .body) private var levelChartHeight: CGFloat = 80
+    @AppStorage("settingsHouseEnergyShown") private var isShown = false
 
+    /// Folded: the page is for the connection, and the charts are a reading.
     var body: some View {
+        DisclosureGroup(isExpanded: $isShown) {
+            charts.padding(.top, 10)
+        } label: {
+            Text(L10n.text("House Energy")).hisType(.body).foregroundStyle(HisingenTheme.ink)
+        }
+        .padding(.vertical, 8)
+    }
+
+    private var charts: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(L10n.text("House Energy")).hisType(.subhead, weight: .medium).foregroundStyle(HisingenTheme.ink)
             if let problem = model.problem {
                 Text(problem)
                     .hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
@@ -226,7 +241,7 @@ struct TibberEnergySection: View {
                     }
                 }
                 if let cost = content.cost {
-                    KVRow(L10n.text("House Cost"), Format.currency(cost.amount, symbol: cost.currency, decimals: 0),
+                    KVRow(L10n.text("House cost"), Format.currency(cost.amount, symbol: cost.currency, decimals: 0),
                           info: L10n.text("What Tibber billed for these days of energy, taxes included. The grid fee is not in it."))
                 }
             }

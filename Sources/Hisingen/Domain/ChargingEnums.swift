@@ -197,8 +197,19 @@ enum VehicleStateSeverity: Equatable, Sendable {
 }
 
 struct VehicleStateSummary: Equatable, Sendable {
+    /// What the summary is about, for code that treats one kind differently. The message is
+    /// translated text and is only for reading.
+    enum Kind: Equatable, Sendable {
+        case alarm, lowBattery, lowFuel, openings, unlocked, chargingFault, service, fluid
+        case warning(VehicleWarning)
+        case tyrePressure, softwareFailure, unavailable, engineRunning, secured, quiet, other
+    }
+
     let message: String
     let severity: VehicleStateSeverity
+    var kind = Kind.other
+
+    var concernsTyres: Bool { kind == .tyrePressure || kind == .warning(.tyrePressure) }
 }
 
 /// How a state-of-charge reading should read at a glance, so every renderer agrees on where

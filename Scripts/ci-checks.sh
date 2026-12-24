@@ -33,6 +33,8 @@ macos_test() {
         printf '%s\n' '{"schemaVersion":"1.0.0","testRunner":{"path":"intel-runner"}}' > "$output/intel-toolset.json"
         set -- "$@" --toolset "$output/intel-toolset.json"
     fi
+    # Draws every panel tab, so a tab that draws nothing fails here; the pictures are kept with the run.
+    export HISINGEN_PANEL_RENDERS="$output/panel"
     sh Scripts/test.sh "$@" --force-resolved-versions --enable-code-coverage -Xswiftc -warnings-as-errors --skip Live --no-parallel 2>&1 | tee "$output/build-and-test.log"
     coverage_path=$(swift test "$@" --show-codecov-path)
     python3 Scripts/ci-summary.py coverage "$coverage_path" "$output"

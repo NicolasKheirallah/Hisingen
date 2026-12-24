@@ -196,10 +196,10 @@
     <value>Run the authorization the refused command asked for</value>
   </data>
   <data name="CommandReceiptAuthorizeButton.AutomationProperties.Name" xml:space="preserve">
-    <value>Authorize remote commands</value>
+    <value>Authorise Remote Commands</value>
   </data>
   <data name="CommandReceiptAuthorizeLabel.Text" xml:space="preserve">
-    <value>Authorize…</value>
+    <value>Authorise…</value>
   </data>
   <data name="CommandReceiptCardRoot.AutomationProperties.HelpText" xml:space="preserve">
     <value>Evidence for the last remote command</value>
@@ -289,7 +289,7 @@
     <value>Charger readings and plan, separate from the vehicle's own charging</value>
   </data>
   <data name="HomeChargerCardRoot.AutomationProperties.Name" xml:space="preserve">
-    <value>Home charger</value>
+    <value>Home Charger</value>
   </data>
   <data name="HomeChargerChargeNowButton.AutomationProperties.HelpText" xml:space="preserve">
     <value>Ask this charger to start charging</value>
@@ -616,7 +616,7 @@
     <value>Current limit</value>
   </data>
   <data name="NowControlHonkFlash.Text" xml:space="preserve">
-    <value>Honk and flash</value>
+    <value>Honk and Flash</value>
   </data>
   <data name="NowControlLocks.Text" xml:space="preserve">
     <value>Locks</value>
@@ -841,31 +841,31 @@
     <value>Start climate</value>
   </data>
   <data name="RemoteCommand.StopClimate" xml:space="preserve">
-    <value>Stop climate</value>
+    <value>Stop Climate</value>
   </data>
   <data name="RemoteCommand.StartPreCleaning" xml:space="preserve">
-    <value>Start air cleaning</value>
+    <value>Start Air Cleaning</value>
   </data>
   <data name="RemoteCommand.StopPreCleaning" xml:space="preserve">
-    <value>Stop air cleaning</value>
+    <value>Stop Air Cleaning</value>
   </data>
   <data name="RemoteCommand.Lock" xml:space="preserve">
     <value>Lock</value>
   </data>
   <data name="RemoteCommand.LockReducedGuard" xml:space="preserve">
-    <value>Lock with reduced guard</value>
+    <value>Lock with Reduced Guard</value>
   </data>
   <data name="RemoteCommand.Unlock" xml:space="preserve">
     <value>Unlock</value>
   </data>
   <data name="RemoteCommand.UnlockTrunk" xml:space="preserve">
-    <value>Unlock trunk</value>
+    <value>Unlock Trunk</value>
   </data>
   <data name="RemoteCommand.OpenTailgate" xml:space="preserve">
-    <value>Open tailgate</value>
+    <value>Open Tailgate</value>
   </data>
   <data name="RemoteCommand.CloseTailgate" xml:space="preserve">
-    <value>Close tailgate</value>
+    <value>Close Tailgate</value>
   </data>
   <data name="RemoteCommand.OpenWindows" xml:space="preserve">
     <value>Open windows</value>
@@ -874,16 +874,16 @@
     <value>Close windows</value>
   </data>
   <data name="RemoteCommand.FlashLights" xml:space="preserve">
-    <value>Flash lights</value>
+    <value>Flash Lights</value>
   </data>
   <data name="RemoteCommand.HonkAndFlash" xml:space="preserve">
-    <value>Honk and flash</value>
+    <value>Honk and Flash</value>
   </data>
   <data name="RemoteCommand.HonkHorn" xml:space="preserve">
-    <value>Honk horn</value>
+    <value>Honk Horn</value>
   </data>
   <data name="RemoteCommand.SetChargeTarget" xml:space="preserve">
-    <value>Set charge target</value>
+    <value>Set Charge Limit</value>
   </data>
   <data name="RemoteCommand.SetAmpLimit" xml:space="preserve">
     <value>Set amp limit</value>
@@ -1030,7 +1030,7 @@
     <value>Choose your car brand and the account you use.</value>
   </data>
   <data name="SignInTitle.Text" xml:space="preserve">
-    <value>Sign in</value>
+    <value>Sign In</value>
   </data>
   <data name="SignInVariantHeader.Text" xml:space="preserve">
     <value>Sign-in method</value>
@@ -1039,7 +1039,7 @@
     <value>Web loopback</value>
   </data>
   <data name="WelcomeAuthorizeRemoteButton.Content" xml:space="preserve">
-    <value>Authorize remote commands</value>
+    <value>Authorise Remote Commands</value>
   </data>
   <data name="WelcomeBrandHeader.Text" xml:space="preserve">
     <value>Choose a car brand</value>
@@ -1093,7 +1093,7 @@
     <value>Safe</value>
   </data>
   <data name="WelcomeSignInButton.Content" xml:space="preserve">
-    <value>Sign in</value>
+    <value>Sign In</value>
   </data>
   <data name="WelcomeSignInFailed.Text" xml:space="preserve">
     <value>Sign-in failed. Try again.</value>
@@ -1132,10 +1132,10 @@
     <value>Remote commands</value>
   </data>
   <data name="SetupPassPolestarHint.Text" xml:space="preserve">
-    <value>Polestar remote controls run through a separate one-time browser authorization.</value>
+    <value>Polestar remote controls run through a separate one-time browser authorisation.</value>
   </data>
   <data name="SetupPassAuthorize.Content" xml:space="preserve">
-    <value>Authorize Remote Commands</value>
+    <value>Authorise Remote Commands</value>
   </data>
   <data name="SetupPassDone.Content" xml:space="preserve">
     <value>Done</value>
@@ -1720,7 +1720,7 @@
     <value>Remote commands can't be allowed from here yet. You can allow them later in Settings.</value>
   </data>
   <data name="NowTargetLabel.Text" xml:space="preserve">
-    <value>Target {0}%</value>
+    <value>Limit {0}%</value>
   </data>
   <data name="NowReadingNotReported.Text" xml:space="preserve">
     <value>{0}, not reported</value>
@@ -2113,7 +2113,7 @@
     <value>An account action is already pending. Check its status before trying again.</value>
   </data>
   <data name="Settings.Account.ReSignIn" xml:space="preserve">
-    <value>Re-sign in</value>
+    <value>Sign In Again</value>
   </data>
   <data name="Settings.Account.ReSignInHelp" xml:space="preserve">
     <value>Open the sign-in window for this account without changing its saved cars.</value>
@@ -3874,7 +3874,7 @@
     <value>Central lock and unlock.</value>
   </data>
   <data name="Settings.RemoteFeatures.NeedsAuthorization" xml:space="preserve">
-    <value>Needs authorization</value>
+    <value>Needs authorisation</value>
   </data>
   <data name="Settings.RemoteFeatures.NotSupported" xml:space="preserve">
     <value>Not supported by vehicle</value>
@@ -3901,13 +3901,13 @@
     <value>Requires approval</value>
   </data>
   <data name="Settings.RemoteFeatures.Schedules" xml:space="preserve">
-    <value>Charging and climate timers</value>
+    <value>Charging &amp; climate timers</value>
   </data>
   <data name="Settings.RemoteFeatures.SchedulesNote" xml:space="preserve">
     <value>Create and edit charge windows and departure timers.</value>
   </data>
   <data name="Settings.RemoteFeatures.Software" xml:space="preserve">
-    <value>Vehicle software controls</value>
+    <value>Vehicle Software Controls</value>
   </data>
   <data name="Settings.RemoteFeatures.SoftwareNote" xml:space="preserve">
     <value>Install or cancel a pending software update.</value>
@@ -4312,13 +4312,13 @@
     <value>Continue without allowing remote commands.</value>
   </data>
   <data name="WelcomeAuthorizeRemoteButton.AutomationProperties.Name" xml:space="preserve">
-    <value>Authorize remote commands</value>
+    <value>Authorise Remote Commands</value>
   </data>
   <data name="WelcomeAuthorizeRemoteButton.AutomationProperties.HelpText" xml:space="preserve">
     <value>Open Settings to authorize remote commands.</value>
   </data>
   <data name="WelcomeSignInButton.AutomationProperties.Name" xml:space="preserve">
-    <value>Sign in</value>
+    <value>Sign In</value>
   </data>
   <data name="WelcomeSignInButton.AutomationProperties.HelpText" xml:space="preserve">
     <value>Continue to account sign-in with the chosen brand.</value>
@@ -4489,7 +4489,7 @@
     <value>Home Assistant could not be reached.</value>
   </data>
   <data name="Parity.HonkAndFlash" xml:space="preserve">
-    <value>Honk and flash</value>
+    <value>Honk and Flash</value>
   </data>
   <data name="Parity.InDays" xml:space="preserve">
     <value>in {0} days</value>
@@ -4615,13 +4615,13 @@
     <value>Install or cancel a pending software update.</value>
   </data>
   <data name="Parity.RemoteOtaTitle" xml:space="preserve">
-    <value>Vehicle software controls</value>
+    <value>Vehicle Software Controls</value>
   </data>
   <data name="Parity.RemoteSchedulesDetail" xml:space="preserve">
     <value>Create and edit charge windows and departure timers.</value>
   </data>
   <data name="Parity.RemoteSchedulesTitle" xml:space="preserve">
-    <value>Charging and climate timers</value>
+    <value>Charging &amp; climate timers</value>
   </data>
   <data name="Parity.RemoteWindowsDetail" xml:space="preserve">
     <value>Vent or close the windows.</value>
@@ -4675,7 +4675,7 @@
     <value>Start pre-cleaning</value>
   </data>
   <data name="Parity.StopClimate" xml:space="preserve">
-    <value>Stop climate</value>
+    <value>Stop Climate</value>
   </data>
   <data name="Parity.ThatBackupActionIsNotSupported" xml:space="preserve">
     <value>That backup action is not supported.</value>
@@ -4792,7 +4792,7 @@
     <value>Copy image</value>
   </data>
   <data name="ParityXaml.FlashLights.Content" xml:space="preserve">
-    <value>Flash lights</value>
+    <value>Flash Lights</value>
   </data>
   <data name="ParityXaml.HisingenMenu.AutomationProperties.Name" xml:space="preserve">
     <value>Hisingen menu</value>
@@ -4801,7 +4801,7 @@
     <value>Honk</value>
   </data>
   <data name="ParityXaml.HonkAndFlash.Content" xml:space="preserve">
-    <value>Honk and flash</value>
+    <value>Honk and Flash</value>
   </data>
   <data name="ParityXaml.In12h.Content" xml:space="preserve">
     <value>In 12 h</value>
@@ -4846,7 +4846,7 @@
     <value>Start climate</value>
   </data>
   <data name="ParityXaml.StopClimate.Content" xml:space="preserve">
-    <value>Stop climate</value>
+    <value>Stop Climate</value>
   </data>
   <data name="ParityXaml.TimerOn.Header" xml:space="preserve">
     <value>Timer on</value>
@@ -4855,13 +4855,13 @@
     <value>Unlock</value>
   </data>
   <data name="ParityXaml.UnlockTrunk.Content" xml:space="preserve">
-    <value>Unlock trunk</value>
+    <value>Unlock Trunk</value>
   </data>
   <data name="ParityXaml.ViewFullSize.Text" xml:space="preserve">
     <value>View full size</value>
   </data>
   <data name="ParityXaml.WindowsHonkFlash.Text" xml:space="preserve">
-    <value>Windows, honk &amp; flash</value>
+    <value>Windows, Honk &amp; Flash</value>
   </data>
   <data name="CommandNotice.Name" xml:space="preserve">
     <value>Command result</value>
@@ -5287,7 +5287,7 @@
     <value>Sign in to your car account to see battery, range and controls here.</value>
   </data>
   <data name="CompactFlyoutSignIn.Text" xml:space="preserve">
-    <value>Sign in</value>
+    <value>Sign In</value>
   </data>
   <data name="CompactFlyoutSignInDetail.Text" xml:space="preserve">
     <value>Opens Hisingen</value>
@@ -5638,7 +5638,7 @@
     <value>No power</value>
   </data>
   <data name="NowChargingPowerInitializing" xml:space="preserve">
-    <value>Initializing</value>
+    <value>Initialising</value>
   </data>
   <data name="NowChargingPowerAvailable" xml:space="preserve">
     <value>Available</value>
@@ -6379,7 +6379,7 @@
     <value>Set charge target to {0}%</value>
   </data>
   <data name="PlanRoutineStartClimate" xml:space="preserve">
-    <value>Start climate (automatic)</value>
+    <value>Start Climate (Automatic)</value>
   </data>
   <data name="PlanRoutineStartEngine" xml:space="preserve">
     <value>Start engine ({0} min)</value>
@@ -6622,7 +6622,7 @@
     <value>Start time</value>
   </data>
   <data name="PlanStopAirCleaning" xml:space="preserve">
-    <value>Stop air cleaning</value>
+    <value>Stop Air Cleaning</value>
   </data>
   <data name="PlanTimerSyncDiffers" xml:space="preserve">
     <value>The car's timers differ from this plan.</value>
@@ -8218,7 +8218,7 @@
     <value>No vehicle selected</value>
   </data>
   <data name="Car.Empty.SignIn" xml:space="preserve">
-    <value>Sign in</value>
+    <value>Sign In</value>
   </data>
   <data name="Car.Empty.Retry" xml:space="preserve">
     <value>Try again</value>
@@ -8398,7 +8398,7 @@
     <value>Remote unlock</value>
   </data>
   <data name="Settings.Capability.Row.reducedGuardLock" xml:space="preserve">
-    <value>Lock with reduced guard</value>
+    <value>Lock with Reduced Guard</value>
   </data>
   <data name="Settings.Capability.Row.trunk" xml:space="preserve">
     <value>Trunk and tailgate control</value>
@@ -8407,7 +8407,7 @@
     <value>Window control</value>
   </data>
   <data name="Settings.Capability.Row.honkAndFlash" xml:space="preserve">
-    <value>Honk and flash</value>
+    <value>Honk and Flash</value>
   </data>
   <data name="Settings.Capability.Row.exteriorStatus" xml:space="preserve">
     <value>Doors, windows, and lock status</value>
@@ -8902,22 +8902,22 @@
     <value>Settings</value>
   </data>
   <data name="Card.vehicle-hero.AccessibleName" xml:space="preserve">
-    <value>Vehicle hero</value>
+    <value>Vehicle Hero</value>
   </data>
   <data name="Card.vehicle-hero.HighContrast" xml:space="preserve">
-    <value>Vehicle hero</value>
+    <value>Vehicle Hero</value>
   </data>
   <data name="Card.vehicle-hero.AutomationProperties.Name" xml:space="preserve">
-    <value>Vehicle hero</value>
+    <value>Vehicle Hero</value>
   </data>
   <data name="Card.vehicle-receipts.AccessibleName" xml:space="preserve">
-    <value>Command receipts</value>
+    <value>Command Receipts</value>
   </data>
   <data name="Card.vehicle-receipts.HighContrast" xml:space="preserve">
-    <value>Command receipts</value>
+    <value>Command Receipts</value>
   </data>
   <data name="Card.vehicle-receipts.AutomationProperties.Name" xml:space="preserve">
-    <value>Command receipts</value>
+    <value>Command Receipts</value>
   </data>
   <data name="Card.vehicle-attention.AccessibleName" xml:space="preserve">
     <value>Attention</value>
@@ -8956,13 +8956,13 @@
     <value>Charging</value>
   </data>
   <data name="Card.vehicle-home-charger.AccessibleName" xml:space="preserve">
-    <value>Home charger</value>
+    <value>Home Charger</value>
   </data>
   <data name="Card.vehicle-home-charger.HighContrast" xml:space="preserve">
-    <value>Home charger</value>
+    <value>Home Charger</value>
   </data>
   <data name="Card.vehicle-home-charger.AutomationProperties.Name" xml:space="preserve">
-    <value>Home charger</value>
+    <value>Home Charger</value>
   </data>
   <data name="Card.vehicle-fuel-engine.AccessibleName" xml:space="preserve">
     <value>Fuel &amp; Engine</value>
@@ -8974,13 +8974,13 @@
     <value>Fuel &amp; Engine</value>
   </data>
   <data name="Card.vehicle-readiness.AccessibleName" xml:space="preserve">
-    <value>Vehicle readiness</value>
+    <value>Vehicle Readiness</value>
   </data>
   <data name="Card.vehicle-readiness.HighContrast" xml:space="preserve">
-    <value>Vehicle readiness</value>
+    <value>Vehicle Readiness</value>
   </data>
   <data name="Card.vehicle-readiness.AutomationProperties.Name" xml:space="preserve">
-    <value>Vehicle readiness</value>
+    <value>Vehicle Readiness</value>
   </data>
   <data name="Card.vehicle-openings.AccessibleName" xml:space="preserve">
     <value>Doors &amp; Openings</value>
@@ -9442,31 +9442,31 @@
     <value>Automations</value>
   </data>
   <data name="Card.controls-climate.AccessibleName" xml:space="preserve">
-    <value>Climate controls</value>
+    <value>Climate Controls</value>
   </data>
   <data name="Card.controls-climate.HighContrast" xml:space="preserve">
-    <value>Climate controls</value>
+    <value>Climate Controls</value>
   </data>
   <data name="Card.controls-climate.AutomationProperties.Name" xml:space="preserve">
-    <value>Climate controls</value>
+    <value>Climate Controls</value>
   </data>
   <data name="Card.controls-engine.AccessibleName" xml:space="preserve">
-    <value>Engine controls</value>
+    <value>Engine Controls</value>
   </data>
   <data name="Card.controls-engine.HighContrast" xml:space="preserve">
-    <value>Engine controls</value>
+    <value>Engine Controls</value>
   </data>
   <data name="Card.controls-engine.AutomationProperties.Name" xml:space="preserve">
-    <value>Engine controls</value>
+    <value>Engine Controls</value>
   </data>
   <data name="Card.controls-charging.AccessibleName" xml:space="preserve">
-    <value>Charging controls</value>
+    <value>Charging Controls</value>
   </data>
   <data name="Card.controls-charging.HighContrast" xml:space="preserve">
-    <value>Charging controls</value>
+    <value>Charging Controls</value>
   </data>
   <data name="Card.controls-charging.AutomationProperties.Name" xml:space="preserve">
-    <value>Charging controls</value>
+    <value>Charging Controls</value>
   </data>
   <data name="Card.controls-charging-planner.AccessibleName" xml:space="preserve">
     <value>Smart Charging Planner</value>
@@ -9478,31 +9478,31 @@
     <value>Smart Charging Planner</value>
   </data>
   <data name="Card.controls-access.AccessibleName" xml:space="preserve">
-    <value>Lock controls</value>
+    <value>Lock Controls</value>
   </data>
   <data name="Card.controls-access.HighContrast" xml:space="preserve">
-    <value>Lock controls</value>
+    <value>Lock Controls</value>
   </data>
   <data name="Card.controls-access.AutomationProperties.Name" xml:space="preserve">
-    <value>Lock controls</value>
+    <value>Lock Controls</value>
   </data>
   <data name="Card.controls-windows-locate.AccessibleName" xml:space="preserve">
-    <value>Windows, honk &amp; flash</value>
+    <value>Windows, Honk &amp; Flash</value>
   </data>
   <data name="Card.controls-windows-locate.HighContrast" xml:space="preserve">
-    <value>Windows, honk &amp; flash</value>
+    <value>Windows, Honk &amp; Flash</value>
   </data>
   <data name="Card.controls-windows-locate.AutomationProperties.Name" xml:space="preserve">
-    <value>Windows, honk &amp; flash</value>
+    <value>Windows, Honk &amp; Flash</value>
   </data>
   <data name="Card.controls-ota.AccessibleName" xml:space="preserve">
-    <value>Vehicle software controls</value>
+    <value>Vehicle Software Controls</value>
   </data>
   <data name="Card.controls-ota.HighContrast" xml:space="preserve">
-    <value>Vehicle software controls</value>
+    <value>Vehicle Software Controls</value>
   </data>
   <data name="Card.controls-ota.AutomationProperties.Name" xml:space="preserve">
-    <value>Vehicle software controls</value>
+    <value>Vehicle Software Controls</value>
   </data>
   <data name="Card.controls-routines.AccessibleName" xml:space="preserve">
     <value>Routines</value>
@@ -9532,21 +9532,21 @@
     <value>Vehicle switcher</value>
   </data>
   <data name="Card.info-nav-bar.AccessibleName" xml:space="preserve">
-    <value>Section jump bar</value>
+    <value>Section Jump Bar</value>
   </data>
   <data name="Card.info-nav-bar.HighContrast" xml:space="preserve">
-    <value>Section jump bar</value>
+    <value>Section Jump Bar</value>
   </data>
   <data name="Card.info-nav-bar.AutomationProperties.Name" xml:space="preserve">
-    <value>Section jump bar</value>
+    <value>Section Jump Bar</value>
   </data>
   <data name="Card.history-period-picker.AccessibleName" xml:space="preserve">
-    <value>Period picker</value>
+    <value>Period Picker</value>
   </data>
   <data name="Card.history-period-picker.HighContrast" xml:space="preserve">
-    <value>Period picker</value>
+    <value>Period Picker</value>
   </data>
   <data name="Card.history-period-picker.AutomationProperties.Name" xml:space="preserve">
-    <value>Period picker</value>
+    <value>Period Picker</value>
   </data>
 </root>

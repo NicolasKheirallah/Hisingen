@@ -7,8 +7,10 @@ extension Notifier {
     /// notification list silently; time-sensitive ones still surface.
     nonisolated static func presentationOptions(
         appIsActive: Bool,
-        interruptionLevel: UNNotificationInterruptionLevel?
+        interruptionLevel: UNNotificationInterruptionLevel?,
+        isTest: Bool = false
     ) -> UNNotificationPresentationOptions {
+        if isTest { return [.banner, .sound] }
         if appIsActive && interruptionLevel != .timeSensitive { return [.list] }
         return [.banner, .sound]
     }
@@ -79,13 +81,15 @@ extension Notifier {
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
         let interruptionLevel = notification.request.content.interruptionLevel
+        let isTest = notification.request.identifier == Self.testIdentifier
         let appIsActive = await MainActor.run {
             guard Bundle.main.bundleURL.pathExtension == "app" else { return false }
             return NSApp?.isActive ?? false
         }
         return Self.presentationOptions(
             appIsActive: appIsActive,
-            interruptionLevel: interruptionLevel
+            interruptionLevel: interruptionLevel,
+            isTest: isTest
         )
     }
 }

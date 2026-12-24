@@ -9,10 +9,10 @@ extension AccountCredentialsForm {
             if BuiltinVolvoSecrets.isConfigured && !showCustomVolvoApp {
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(L10n.text("Developer Access Ready"))
+                        Text(L10n.text("Ready to Sign In"))
                             .hisType(.body)
                             .foregroundStyle(HisingenTheme.ink)
-                        Text(L10n.text("Default developer application credentials configured."))
+                        Text(L10n.text("Hisingen already has the developer keys Volvo asks for."))
                             .hisType(.caption)
                             .foregroundStyle(HisingenTheme.inkMuted)
                     }
@@ -20,7 +20,7 @@ extension AccountCredentialsForm {
                     Button {
                         showCustomVolvoApp = true
                     } label: {
-                        Text(L10n.text("Custom App"))
+                        Text(L10n.text("Use My Own Keys"))
                             .hisType(.caption)
                     }
                     .buttonStyle(.pressable)
@@ -55,17 +55,17 @@ extension AccountCredentialsForm {
                     }
                 }
 
-                labeledField(L10n.text("Client ID")) {
+                SettingsEntryField(L10n.text("Client ID")) {
                     HisTextField("", text: model.binding(\.volvoClientID), label: L10n.text("Client ID"))
                 }
 
-                labeledField(L10n.text("Client Secret")) {
+                SettingsEntryField(L10n.text("Client Secret")) {
                     HisSecureField(model.hasResumableVolvoSession && model.draft.volvoClientSecret.isEmpty
                                    ? L10n.text("•••••••• (Saved in Keychain)") : "",
                                    text: model.binding(\.volvoClientSecret), label: L10n.text("Client Secret"))
                 }
 
-                labeledField(L10n.text("VCC API Key")) {
+                SettingsEntryField(L10n.text("VCC API Key")) {
                     HisSecureField(model.hasResumableVolvoSession && model.draft.volvoApiKey.isEmpty
                                    ? L10n.text("•••••••• (Saved in Keychain)") : "",
                                    text: model.binding(\.volvoApiKey), label: L10n.text("VCC API Key"))
@@ -73,7 +73,7 @@ extension AccountCredentialsForm {
             }
 
             if style != .welcoming {
-                labeledField(L10n.text("VIN (Optional, auto-detected)")) {
+                SettingsEntryField(L10n.text("VIN (Optional, auto-detected)")) {
                     HisTextField("YV1...", text: model.binding(\.volvoVIN))
                 }
                 if !model.draft.volvoVIN.isEmpty && !SettingsValidation.isValidOptionalVIN(model.draft.volvoVIN) {

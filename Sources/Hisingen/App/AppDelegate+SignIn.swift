@@ -92,9 +92,8 @@ extension AppDelegate: SignInCoordinatorContext {
     }
 
     func refreshSettingsSurface() {
-        guard settingsWindow?.isVisible == true else { return }
-        closeSettingsWindow()
-        showSettingsWindow()
+        settingsModel.accountRevision &+= 1
+        updateSettingsWindow()
     }
 
     func presentSignInNotice(title: String, body: String, subtitle: String?) {

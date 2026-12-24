@@ -25,32 +25,28 @@ struct PhoneAlertRows: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 0) {
             NotificationToggleRow(
-                symbol: "iphone", title: "Phone Alerts",
+                title: "Phone Alerts",
                 detail: "Also send these alerts to your phone. The text passes through the service you choose.",
                 isOn: Binding(get: { preferences.phoneAlertsEnabled }, set: { on in
                     preferences.phoneAlertsEnabled = on
                     binder.bump()
                 }))
             if preferences.phoneAlertsEnabled {
-                VStack(alignment: .leading, spacing: 8) {
-                    Picker(L10n.text("Service"), selection: $service) {
-                        Text("ntfy").tag(Service.ntfy)
-                        Text("Home Assistant").tag(Service.homeAssistant)
-                    }
-                    .pickerStyle(.segmented)
-                    .controlSize(.small)
+                VStack(alignment: .leading, spacing: 0) {
+                    SettingsPickerRow(L10n.text("Phone service"), isDependent: true, selection: $service,
+                                      options: [.ntfy, .homeAssistant]) { $0 == .ntfy ? "ntfy" : "Home Assistant" }
                     if service == .ntfy {
                         field(L10n.text("Server"), prompt: PhoneAlertTarget.defaultServer, text: $server)
-                        field(L10n.text("Topic"), prompt: "hisingen-4f9c2a", text: $topic)
-                        row(L10n.text("Access token (optional)")) {
-                            HisSecureField("", text: $token, label: L10n.text("Access token (optional)"))
+                        field(L10n.text("Topic"), detail: L10n.text("Anyone who knows the topic can read its alerts, so pick a name that is hard to guess. Subscribe to it in the ntfy app."),
+                              prompt: "hisingen-4f9c2a", text: $topic)
+                        SettingsRow(L10n.text("Access token (optional)"), isDependent: true) {
+                            HisSecureField("", text: $token, label: L10n.text("Access token (optional)")).frame(width: Self.fieldWidth)
                         }
-                        note(L10n.text("Anyone who knows the topic can read its alerts, so pick a name that is hard to guess. Subscribe to it in the ntfy app."))
                     } else {
-                        field(L10n.text("Action"), prompt: "notify.mobile_app_my_phone", text: $action)
-                        note(L10n.text("Uses the Home Assistant connection from Home Charging and the companion app on your phone."))
+                        field(L10n.text("Action"), detail: L10n.text("Uses the Home Assistant connection from Home Charging and the companion app on your phone."),
+                              prompt: "notify.mobile_app_my_phone", text: $action)
                     }
                     HStack(spacing: 8) {
                         Button(L10n.text("Save and Test")) { submit() }
@@ -65,30 +61,23 @@ struct PhoneAlertRows: View {
                         }
                         if busy { ProgressView().controlSize(.small) }
                     }
+                    .padding(.leading, SettingsMetrics.dependentInset)
+                    .padding(.vertical, SettingsMetrics.rowPadding)
                     if let message {
-                        if failed { InlineValidationLabel(message: message) } else { note(message) }
+                        SettingsFeedbackLine(message: message, isError: failed).padding(.leading, SettingsMetrics.dependentInset)
                     }
                 }
-                .padding(.leading, 24)
                 .task { await load() }
             }
         }
     }
 
-    private func field(_ title: String, prompt: String, text: Binding<String>) -> some View {
-        row(title) { HisTextField(prompt, text: text).accessibilityLabel(title) }
-    }
+    private static let fieldWidth: CGFloat = 230
 
-    private func row(_ title: String, @ViewBuilder control: () -> some View) -> some View {
-        HStack(spacing: 8) {
-            Text(title).hisType(.label).foregroundStyle(.secondary)
-            Spacer()
-            control().controlSize(.small).frame(maxWidth: 230)
+    private func field(_ title: String, detail: String? = nil, prompt: String, text: Binding<String>) -> some View {
+        SettingsRow(title, detail: detail, isDependent: true) {
+            HisTextField(prompt, text: text, label: title).frame(width: Self.fieldWidth)
         }
-    }
-
-    private func note(_ text: String) -> some View {
-        Text(text).hisType(.micro).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 
     private func load() async {
