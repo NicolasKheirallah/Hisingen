@@ -1,1 +1,0 @@
-- **A warning before the last start that meets Ready By.** It uses the power measured in recent home charging, repeats only when the time or target changes materially, and never changes a limit.

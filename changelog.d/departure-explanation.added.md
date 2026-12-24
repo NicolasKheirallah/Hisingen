@@ -1,1 +1,0 @@
-- **Plan Results explains a missed departure.** It lists what was seen in time order, such as a stopped charge, a low charge limit, a missed window or old readings, and names possible causes separately.

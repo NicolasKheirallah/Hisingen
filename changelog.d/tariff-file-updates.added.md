@@ -1,1 +1,0 @@
-- **Import new grid rates without an app update.** A tariff file applies from its start date, earlier days keep the rates they had, and a file that is unreadable, for another country or out of range changes nothing.

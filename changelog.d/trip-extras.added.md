@@ -1,1 +1,0 @@
-- **Trips can carry tolls, congestion charges and parking.** Each is entered once per trip in the currency paid, and period reports total them per currency.

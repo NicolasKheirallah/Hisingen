@@ -1,1 +1,0 @@
-- **Polestar charging checks now cover both timer states.** The hardware checklist separates command acceptance from measured charger power.

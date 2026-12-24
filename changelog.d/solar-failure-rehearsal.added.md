@@ -1,1 +1,0 @@
-- **Rehearse an overnight solar charging failure.** See what a silent meter, a Home Assistant restart or an unavailable charger would do and whether a lowered limit might stay on the charger. Nothing is sent to it.

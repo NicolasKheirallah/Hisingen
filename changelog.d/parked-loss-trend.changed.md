@@ -1,1 +1,0 @@
-- **Parked loss says how much it saw.** The Log now shows the observed parked hours, how much of that time has a temperature reading, and a weekly trend.

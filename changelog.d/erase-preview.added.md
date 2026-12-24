@@ -1,1 +1,0 @@
-- **Erasing now shows what it reaches first.** The confirmation lists the affected cars, stored history and recovery copies, and which backups and exported files are kept.

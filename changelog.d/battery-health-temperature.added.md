@@ -1,1 +1,0 @@
-- **Battery health can be read at a comparable temperature.** When a year of your car's own readings spans enough temperatures, the Log shows the figure at 20 °C beside the raw one; otherwise it says there is not enough data.

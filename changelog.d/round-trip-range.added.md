@@ -1,1 +1,0 @@
-- **Check the charge a round trip needs.** Enter the distances and reserve, or fill them from a calendar event that states one distance, and save the departure as a trip. The route and elevation are not included.

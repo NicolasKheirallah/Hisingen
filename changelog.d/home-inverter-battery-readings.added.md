@@ -1,1 +1,0 @@
-- **Read an inverter and home battery through Home Assistant.** Measured generation, grid export and battery discharge each come from their own power sensor and are shown in kW with the time of the reading. Old readings are marked, and nothing is written.

@@ -1,1 +1,0 @@
-- **Freezing mornings can finish close to departure.** When the forecast at departure is below freezing, the planner picks a window that ends near it and shows the extra cost.

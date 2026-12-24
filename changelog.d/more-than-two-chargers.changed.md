@@ -1,1 +1,0 @@
-- **Pair as many chargers as you have.** One holds the live connection and the others are read every five minutes, one after another, and their saved mappings carry over unchanged.

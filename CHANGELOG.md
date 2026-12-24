@@ -3,6 +3,544 @@
 All notable changes to Hisingen are documented in this file. The project follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.0.0] - 2026-12-24
+
+### Added
+
+- **AI tools can be given read-only access.** `hisingen cli mcp` serves your charging plans, command outcomes, trips, totals and prices to a Model Context Protocol client, without names, VINs, places or private trips and with no way to send a command; it stays closed until you allow it under Privacy.
+
+- **Each alert has its own delivery.** Choose whether it shows on the Mac, plays a sound, goes to
+  your phone and arrives during quiet hours, or pick a ready-made set. Quiet hours now take
+  minutes and days of the week, and alerts can be paused for an hour, four hours or until the
+  morning.
+
+- **You set the limits for three more alerts.** Slow charging takes a power and a time, service
+  reminders take days and a distance, and convenience mode takes a number of minutes.
+
+- **A desktop widget lists every car.** Each row shows the charge and how old the reading is, and marks readings older than a day.
+
+- **Rules can set a charge target or charging current.** Off until you allow it, limited to supported values and read back from the car like any other command.
+
+- **A rule can notify you, run a Shortcut or send a webhook instead of a command.** The webhook carries only the rule, the kind of start and the time, and each runs at most once in five minutes.
+
+- **Rules can start when charging starts or stops, or the car is unlocked.** Only a change between two known readings counts.
+
+- **Pause automations while you are away.** Settings, Automations can hold every rule, or the rules of one car, until a time you choose. Skipped actions are not run later, and rules you had switched off stay off.
+
+- **Rules can ask for more than one thing.** A battery, cable or price rule can also require a place, a plugged cable, a battery level or cold weather, and it stays quiet, saying why, when a reading is missing or old.
+
+- **Try your automation rules before you rely on them.** Check Your Rules plays the last day or month of stored readings against your rules without sending anything, and warns when two rules ask for opposite things at the same time.
+
+- **Add a ready-made rule.** Each shows its car, timing and what it needs, and is added switched off.
+
+- **A backup can be checked without restoring it.** Hisingen restores it into a temporary database, reads sample records, removes the temporary files and shows when a backup last passed.
+
+- **Restoring a backup shows a preview first.** It lists schema compatibility, cars, sessions, readings and date range for the backup and for what it would replace. Cancelling leaves your data untouched.
+
+- **Battery health can be read at a comparable temperature.** When a year of your car's own readings spans enough temperatures, the Log shows the figure at 20 °C beside the raw one; otherwise it says there is not enough data.
+
+- **Compare estimated battery health with promised capacity.** Only for battery terms you checked against your contract, and never as a judgement on a claim.
+
+- **Reconcile a bill with your charging.** History can import a CSV of your electricity bill with your own column mapping and duplicate detection, then list taxes, standing fees, missing intervals and energy with no charging session separately.
+
+- **Split a reconciled bill by car and guest.** Each car and the guests get the energy and cost their sessions account for, taxes and fees can follow the energy, the rest stays listed as unassigned, and the rounded shares add up to the bill.
+
+- **See when your car gains or loses a feature.** Vehicle Capabilities lists the changes and names the routines that use a feature the car no longer offers.
+
+- **A window saved in the car follows new prices.** When tomorrow's prices arrive before the window starts, the new hours are sent once, and a timer you changed is left alone.
+
+- **See how long the battery sits low, mid and high.** The battery health card shows time in each range from observed readings only, with how much of the period was observed.
+
+- **The charge line shows that energy is arriving.** A light runs along the filled part while the
+  car charges, and the line lights once when the charge finishes. VoiceOver announces the finish.
+
+- **See charger faults over time.** Home Charging settings list faults by charger and by the phases that carried current just before, and say when the phase is unknown. Only faults seen while Hisingen is running are recorded.
+
+- **Assign charger sessions that match no car.** Home Charging lists them with the cars that charged at the same time. Choose a car or mark the session as a guest’s, and undo it later. A new import keeps your choice.
+
+- **Check that the charger still holds your hours.** For Easee night schedules and NexBlue timers saved from Hisingen, the charger's timer is read back and compared after timezone or clock changes. Differences are only repaired after you confirm, and a timer that cannot be read is marked unverified.
+
+- **Set a monthly charging budget.** History shows recorded cost, estimates and a month-end projection from the planned departures apart, and notifies once when the budget is passed and once when the projection passes it.
+
+- **See what is lost between the wall and the battery.** Matched home sessions are totalled, with estimates kept apart and mismatched counters left out.
+
+- **Charging places have a map.** Charging by Location can show the places as pins with a table per place and currency; a place you keep off the map is left out of both, and privacy mode hides it all.
+
+- **Import public charging receipts.** History previews a CSV of receipts, matches them to sessions by time, energy and currency, asks you to choose between competing matches, and can undo a whole import without deleting the sessions you already had.
+
+- **Track what timed charging saved.** History compares each priced home charger session with a simulated charge of the same energy starting when the cable went in, by month, year and in total, and says how many sessions could be compared.
+
+- **The planner learns your charging speed.** After three home sessions at a charger it plans with the power measured there for each battery range, and falls back to the configured power when there are too few or the latest ones differ a lot.
+
+- **Make an employer charging statement.** History builds a CSV for one month with metered and estimated energy in separate columns, one row per rate that applied to a session, and totals that are the sum of the rows.
+
+- **Charts answer the keyboard.** Focus a History, house energy, price or solar chart to step through readings, jump between peaks and missing intervals or go to a date, and VoiceOver announces each value with its source and any gap before it.
+
+- **Mileage claims can be filed by period.** Rates are dated, submitted rows are frozen, and a second submission for the same month exports only corrections in the original distance unit.
+
+- **The command line prints a versioned snapshot.** `hisingen cli snapshot` returns plans, service health, command outcomes, trips, prices and week and month totals as JSON, with cars named by an opaque reference, explicit nulls and no location.
+
+- **Climate timer settings.** Plan lists the temperature, seats, steering wheel and battery preset that climate timers apply, from the Polestar Developer Portal.
+
+- **Freezing mornings can finish close to departure.** When the forecast at departure is below freezing, the planner picks a window that ends near it and shows the extra cost.
+
+- **History from two Macs can be combined.** **Combine from Another Mac…** under Database Backup
+  previews what a backup would add and where the two differ, keeps what was typed, moves trip notes
+  to the same drive, and adds nothing when the same file is combined again.
+
+- **Every remote command in the command palette.** ⌘K now offers climate, locks, windows, charging, limits and
+  more, finds tabs and commands in your language, says why a command cannot be sent, and sets a limit when you
+  type the number.
+
+- **Command timing is split in two.** History shows how long the vehicle service took to answer and how long until a reading showed the effect, with sample counts, median and 95th percentile. Commands the car cannot prove stay out of the confirmation rate.
+
+- **Check every connection at once.** Check Connections in Settings reads from your car accounts, charger, house meter and price source, and offers the one fix that fits each problem.
+
+- **The Log points out unusually high consumption.** When your newest trips, at least five and 100 km, use 15% more than earlier trips in similar temperatures, it says so without guessing at a cause.
+
+- **Battery and range now count to a new reading.** A charge that moves from 80% to 90% passes
+  through every number between, and the charge line fills at the same pace. Opening the panel
+  counts from the figures it showed last time, so the progress made while it was closed is
+  visible. Under Reduce Motion the new number fades in, and VoiceOver reads only the reported one.
+
+- **Dated electricity contracts.** Settings, Electricity can hold your old and new contract with their start days. A preview shows what each home charge would cost, including a charge that runs across midnight into a new contract, and applying it keeps the recorded and typed costs.
+
+- **You can try Hisingen without signing in.** Try with sample data on the sign-in screen shows an invented car; it raises no alerts, is never remembered as one of your cars, and Exit demo removes anything entered there.
+
+- **Plan Results explains a missed departure.** It lists what was seen in time order, such as a stopped charge, a low charge limit, a missed window or old readings, and names possible causes separately.
+
+- **See a diagnostic report before you save it.** Export Diagnostic Logs opens the exact contents, lets you choose the time range, and offers a version with field names only and no values. Nothing is uploaded.
+
+- **Inspection, insurance and vehicle tax have due dates.** Log, Period Report keeps one date per car and kind with a single reminder two weeks ahead; changing, renewing or removing a date replaces that reminder.
+
+- **Backups can be encrypted with a passphrase.** It covers the weekly copies and manual exports, opens on any Mac, and can convert existing weekly copies. Plain backups still restore.
+
+- **Erasing now shows what it reaches first.** The confirmation lists the affected cars, stored history and recovery copies, and which backups and exported files are kept.
+
+- **evcc status.** Settings can show the first charging point of an evcc on your local network. It is read only and off until you enter an address.
+
+- **Exceptions are one menu away.** Right-click the menu bar icon to see only new and cleared warnings, stalled charging plans and stale readings across your cars, with an all clear or unknown state and a way straight to each car.
+
+- **Compare two fast charges.** A fast charge can be overlaid on the previous fast charge, with average power in each shared 10% band, both peaks and both outside temperatures.
+
+- **Group sends now show each car's result.** The last group send lists every car as waiting, acknowledged, observed, not confirmed or unknown, even after you switch cars. An unknown send is never repeated.
+
+- **Göteborg Energi grid tariffs.** Presets for houses and apartments carry the 2026 and 2027 price lists, with the house tariff's three-peak power fee.
+
+- **Hiding a card now says what relies on its data.** When no other card shows a reading, Hisingen names the reports and rules that use it and lets you keep reading it or stop.
+
+- **You can ask your history a question.** Ask your history under History turns a question such as "how far did I drive last month" into a figure and a period, computes it on this Mac and lists the records behind it; the two pickers work without a question.
+
+- **A removal in history can be undone.** After deleting a logged trip, a fill-up, a maintenance
+  entry, a named place or an import, **Undo** puts it back once, with the notes and
+  classifications it had. Erasing history or locations cannot be undone.
+
+- **Hisingen can find Home Assistant on your network.** Press Find next to the address instead of
+  typing it. macOS asks for local network access the first time.
+
+- **Check and repair the Home Assistant charger mapping.** Home Charging settings now check each mapped entity's unit, value and age, report what the token is allowed to see, and suggest the new id of a renamed entity, all without operating a switch.
+
+- **Plan from a price sensor or fixed time bands in Home Assistant.** Plans no longer need Tibber: the component (1.2) reads timestamped prices or your own daily bands, handles negative prices and both clock changes, marks missing intervals as estimates and refuses a different currency.
+
+- **See what solar charging in Home Assistant is doing.** The charger card and settings show who controls the charger, the meter reading's age, the last requested current and how to lift a retained limit, with a warning when the report is old. Hisingen only reads it.
+
+- **Read an inverter and home battery through Home Assistant.** Measured generation, grid export and battery discharge each come from their own power sensor and are shown in kW with the time of the reading. Old readings are marked, and nothing is written.
+
+- **House Energy is now a card you can add to any tab.** It shows live house power from your meter and Tibber's energy use, prices and cost. Settings, Electricity still holds the connections.
+
+- **Fuel and electricity side by side for plug-in hybrids.** History adds both over the same whole months with the distance driven, and lists months without a fill-up as unknown fuel use instead of zero.
+
+- **A Journey Log import is reviewed before it is stored.** Each row is set against the inferred
+  trips and the trips already there, rows can be left out, a file whose dates read both ways asks
+  for the order, and **Imported Files…** removes the trips of one import.
+
+- **Last parked position.** With location history on, Car keeps showing the last recorded position when the car reports none.
+
+- **A warning before the last start that meets Ready By.** It uses the power measured in recent home charging, repeats only when the time or target changes materially, and never changes a limit.
+
+- **Departure times can be suggested from your trips.** Each weekday shows the morning departures behind its time, and nothing changes until you accept it.
+
+- **You can track a lease allowance.** Enter the contract dates, allowance and excess rate to see distance used, the projection with its reading date and the expected excess cost, also after an extension.
+
+- **See why live updates are not running.** Service Refresh names the cause, such as a sleeping car or repeated drops, and shows the next attempt and the next timed update.
+
+- **A period is compared with the one before it.** Log opens with the change in distance and energy when the log covers
+  both and there is enough to compare, and names what stands out: a thirsty drive, slow charges, loss while parked or a tyre losing air.
+
+- **Budget, lease and charging plans in one card.** Reports shows where you stand against your monthly charging budget,
+  your lease and a public charging plan, and where the pace leads.
+
+- **Places and routes.** Trends lists the drives you have made three times or more, with their usual distance, journey
+  time, energy and temperatures, and a map shows where the car stopped. The map loads only when you ask for it.
+
+- **Log opens on a day timeline.** Drives, charges, warnings, commands and changes stand together under each day, with
+  the day's totals. Trends and Reports are pages of their own, and Log remembers the page and period you left it on.
+
+- **Trip rules.** Classify trips by day, hour or named place, and classify the remaining ones together. A trip you
+  cleared yourself is left alone.
+
+- **Log uses a wide dashboard window.** Open the dashboard window with ⌃⌥D and drag it wider: Timeline puts the day list
+  beside the period's summary, and Trends and Reports stand in two columns. The other tabs stay centred at their own width.
+
+- **Year in review.** A square for each day of the year shows how far you drove, with the longest trip, busiest day and
+  coldest drive. Click a day to open it in the timeline, or save the year as a PDF.
+
+- **Add taxes and fees to ENTSO-E prices.** Enter markup, energy tax, grid fee and VAT per zone under Settings, Electricity, and the European planner card shows each part and uses the all-in price, without adding VAT again to a grid fee that includes it.
+
+- **The menu bar text can be built from your own list.** Choose the readings and their order,
+  separately for a parked and a charging car, with a preview of each state.
+
+- **The mileage log is checked before export.** It flags business trips without a reason,
+  overlapping trips and odometer breaks, opens the trip concerned, and lets a finding be accepted
+  as it is. Exporting with findings left open asks first.
+
+- **More European price zones.** Day-ahead prices cover 15 more bidding zones, from Estonia and Poland to Spain and Portugal, with your own ENTSO-E token.
+
+- **Add more grid rates by season and day.** A custom grid tariff can hold further rates for chosen months, hours and weekdays or weekends, and the first one that matches wins over the high-load window.
+
+- **Arrival and departure rules can watch a named place.** A position drifting at the edge does not fire the rule again, and removing the place turns the rule off.
+
+- **Places can be named.** Name a trip's start or end from its menu; every trip and the mileage
+  log inside that radius then read the name. **Named Places…** renames, resizes and removes them,
+  and removing one turns off the location rules that watch it.
+
+- **The charge limit can follow below-zero prices.** Choose a ceiling and Hisingen raises the limit while the total price with your network fee is negative, then puts it back.
+
+- **Octopus Agile prices.** Half-hour prices for the 14 Great Britain regions can drive the charging planner. No account or key is needed, and nothing is requested until you turn it on.
+
+- **Official mileage rates.** The mileage log can fill its rate from a dated tax-free rate for Sweden, Norway, Denmark, Finland or the United Kingdom, matched to the month you export. Your own rate stays until you choose one.
+
+- **Owners can report what works without identifying the car.** Copy owner report in the capability matrix copies model, year, connection and capabilities with no VIN, plate, name or position, and the vehicle guide lists owner reports separately from verified support.
+
+- **The parking card shows a map.** It marks the last reported position with its age; privacy mode hides the map and address and keeps the age in words.
+
+- **Compare with a petrol car you describe.** Enter its consumption and fuel price in History to see what the same recorded distance would have cost, marked as hypothetical and kept out of every cost total.
+
+- **The planned window can be kept by the car.** Save window in the car writes it to the car's charging timer, confirms it from the car's next reading, and puts your previous timer back afterwards unless you changed it. Split plans are not offered.
+
+- **Charging plans keep their results.** Plan Results shows the target, the charge level the car reported and what happened in each window. Windows missed while the Mac slept are explained and never run later.
+
+- **The planner can be tested on your own history.** Back-test the planner compares the last 90 days of charging with the cheapest window known at the time, counts sessions without enough data and sends nothing to the car.
+
+- **Choose which tools the Charging Planner card shows.** Under Settings, Tabs and Cards, **Show in card** turns trip planning, winter storage, price outlook and the other rows on or off. An active trip or storage limit stays visible.
+
+- **The Charging Planner can control the charger instead of the car.** Choose a charger paired with one car, including for a car Hisingen can only read. Commands go to one device, and an unconfirmed start is never repeated on the other.
+
+- **Pollen at the car.** The weather popover adds pollen in season and the hour the outdoor air values are for.
+
+- **Vehicle to load.** Log lists the stretches in which power was taken from the battery, apart from charging and parked drain.
+
+- **The planner counts power-peak fees.** A custom grid tariff can name a monthly fee per kW, and a cheap hour loses when the fee it would add makes it dearer in total.
+
+- **An outlook past the published prices.** The planner estimates the next day from the same hours of earlier days, labels it as an estimate and shows how far such estimates have been off.
+
+- **Phone alerts can be generic for each destination.** A preview shows the lock screen message, and a private destination receives no car name, place or identifier. Private notification details now covers phone alerts completely.
+
+- **Keep public charging prices by network and date.** A dated price plan for a named network applies to public sessions whose location name contains it, after the same preview as home contracts, and costs you typed or imported from a receipt stay as they are.
+
+- **Data Portal calls are now explained.** Settings → Accounts splits today's Polestar Developer Portal calls by car and cause and previews how many scheduled reads another cadence would displace within the daily allowance. The preview does not change the cadence.
+
+- **The parking map can show a range circle.** It draws the car's range estimate as a straight-line radius with a reserve you choose kept back, and says that roads are longer than that.
+
+- **See how far range estimates were off.** Saved departure estimates are compared with trips that started nearby, grouped by temperature and distance, with coverage shown and groups under three trips hidden.
+
+- **Reports can save themselves.** Choose a folder under Recurring Report and each finished week or month is saved as a PDF; if the folder cannot be reached you are told once and the missed reports are written when it returns.
+
+- **Check the charge a round trip needs.** Enter the distances and reserve, or fill them from a calendar event that states one distance, and save the departure as a trip. The route and elevation are not included.
+
+- **Routines check every step before the first one is sent.** If a later step cannot run, nothing is sent. A step can also wait until the car confirms the one before it.
+
+- **See what happened to each step of a routine.** Steps show as confirmed, sent, uncertain, not sent or skipped, and you can run the ones that never reached the car.
+
+- **Send the Charging Planner's times to Home Assistant.** Home Assistant runs the same split windows, deadline and minimum while the Mac sleeps, and the Mac sends no start or stop of its own for that car. It needs Hisingen component 1.3.
+
+- **See when each vehicle service last answered.** Service Refresh marks values kept from an earlier refresh and lists what the last refresh changed.
+
+- **Prepare a service visit sheet.** Pick warnings and maintenance entries, preview every line and save a PDF without location or VIN.
+
+- **Keep receipt files with a charging session.** Attach a PDF or image up to 10 MB, view it in the app and remove it again. The copy is part of the local history and full database backups, and is erased with it.
+
+- **A settings page can be opened directly.** Use ⌘K in the panel, the new Shortcuts action, or a
+  link such as `hisingen://settings/notifications`. A Focus can also apply one of your saved
+  layouts, and your own arrangement comes back when it ends.
+
+- **Settings opens on an overview.** It lists what needs your attention, what you changed since
+  Hisingen started, and the state of your alerts, automations, electricity rate, theme, backup and
+  connected services.
+
+- **Settings can be shared between Macs.** Pick the same iCloud Drive folder on each and Settings
+  shows when another Mac has different ones and what they would change. Themes and saved layouts can also be exported and
+  imported as files.
+
+- **Settings changes can be undone.** Undo the latest change from any page or pick an older one
+  under Recent Changes. Each page also lists the settings that differ from the default, with a
+  reset for each.
+
+- **Shortcuts and Siri list your cars.** Car actions have a Car field, cars that share a nickname are told apart by the end of their VIN, and saved shortcuts that type a name keep working.
+
+- **Simple mode for the panel.** A short set of cards with every warning, chosen under tabs and cards. Your own layout returns unchanged in Full mode.
+
+- **Siri shows the battery, status and charging answers as a card.** The spoken answer says the same figures and how old the reading is, and Privacy Mode leaves the car's name out.
+
+- **A slow tyre leak now comes with a time estimate.** When the rate is steady, Hisingen says about how many days until that tyre is 20% below the others; an erratic trend gets no estimate.
+
+- **Rehearse an overnight solar charging failure.** See what a silent meter, a Home Assistant restart or an unavailable charger would do and whether a lowered limit might stay on the charger. Nothing is sent to it.
+
+- **Compare solar and a home battery for the next day.** Grid only, solar, storage and both are shown with import, cost and load covered. It is read only.
+
+- **Trips and charges can be found in Spotlight.** Turn it on under Privacy to search their dates and figures, without places or notes. A result opens Log on that day; private trips stay out unless you include them, and deleted or hidden records leave the index.
+
+- **The household cap can come before Ready By.** With the cap first, the planner charges only inside it, also below the minimum charge, and shows the shortfall and the earliest finish. Ready By still comes first by default.
+
+- **See whether a charging subscription pays off.** A network plan can carry a monthly fee and the price without it, and the dated contracts sheet compares what you paid, fees included, with the same sessions at the standard price over complete months.
+
+- **Import new grid rates without an app update.** A tariff file applies from its start date, earlier days keep the rates they had, and a file that is unreadable, for another country or out of range changes nothing.
+
+- **Compare two electricity contracts on your own charging.** History replays recent months of home charging under fixed, hourly or 15-minute prices with their monthly fees, and leaves a day out of both when either cannot price it.
+
+- **Tibber can supply the grid fee and energy tax.** Add your own Tibber Data API client in Settings, Electricity, and planning and session costs use Tibber's figure instead of the grid tariff.
+
+- **Two fingers on a trackpad now change tab and pull to refresh.** Both gestures only answered a
+  held mouse button before. The page moves with the hand, keeps its speed when released, and
+  resists at the first and last tab. The swipe follows the "Swipe between pages" setting in macOS.
+
+- **A trip can replace Ready By once.** Give a departure and, if the car takes one, a higher charge limit; your usual limit returns afterwards unless you changed it.
+
+- **Trips can show their energy.** It comes from the car's energy counter around the trip or from an imported Journey Log. Trips with a reset counter, a charge in between or no close reading say so instead.
+
+- **Trips can carry tolls, congestion charges and parking.** Each is entered once per trip in the currency paid, and period reports total them per currency.
+
+- **Trips have a map.** It flags the two ends and dots only the positions that were recorded on the way, without drawing a route; the old Route button is now Directions, since it asks Apple Maps for a suggestion.
+
+- **Inferred trips can be split and joined.** **Split or Join…** on a trip cuts it at one of its
+  recorded readings or joins it with the trip before or after it, showing any stretch with no
+  trip recorded. Notes and classifications follow, the correction holds when trips are inferred
+  again, and it can be undone.
+
+- **Hisingen can suggest business trips.** Opt in under Log → Reports → Ownership records. Routes you have marked as business twice are listed with matching trips, you can exclude places, and nothing is classified until you accept it. Trip rules run first, and what a rule classified does not count as your own choice.
+
+- **Try two cars on one supply.** A simulation shows when each car would be done or how much it would be short, on separate plugs or with one cable you move. Nothing is sent to a car or charger.
+
+- **You can compare tyre sets.** Each set keeps its fittings, rotations, tread readings, storage place and rotation interval, and counts only the distance and trips driven while it was on the car.
+
+- **You can save groups of cars.** Settings → Automations reviews which cars in a group can take a command, names why others are left out, and sends only to the cars you reviewed. A car added to the group afterwards is not included.
+
+- **Warranty limits have deadlines.** Record time and distance limits by component. The earlier projected limit is shown, and your own notes are kept apart from terms you checked against the contract.
+
+- **Ready By can differ by weekday.** Each weekday can keep the daily time, use another or have no departure. An overnight window follows the day you leave, and existing daily times stay as they are.
+
+- **Windows can set the currency on old charging sessions that only say "kr".** Under Settings, Local data, preview them by month, choose SEK, NOK, DKK or ISK, and undo the latest change. Amounts are not converted, and sessions without any currency stay unchanged.
+
+- **Winter storage keeps a lower charge limit.** It pauses your minimum charge and puts your usual limit back when you end it, unless you changed the limit yourself.
+
+- **A year in review you can share.** **Export…** on the year card previews one year's distance, trips, charging and costs as text, names the months with no records, and leaves out car names, places and trip labels before you copy or save it.
+
+### Changed
+
+- **A condition alerts once until it recovers.** Repeats for the same car are combined into an open incident, listed under Notifications, and a fresh recurrence alerts again. Other cars are not affected.
+
+- **The app icon is redrawn.** One roofline over an amber charge line, with real transparent corners,
+  separate drawings for the smallest sizes, and dark, clear and tinted styles on macOS versions that
+  have them. The Windows icon follows.
+
+- **Charge Now status.** Where the service cannot read the override back, the charging card now says what the car has reported about charging since you pressed, or that it is unknown.
+
+- **Charging controls show where schedules run.** Auto-Start explains when the Mac must stay awake and why charging may continue. Car and NexBlue timer editors identify which device runs the timer.
+
+- **Times in Settings can be typed.** Enter 7, 730 or 07:30, step a quarter of an hour with the
+  arrow keys or pick a whole hour from the menu. The time counts as you type it, and the digits
+  now follow the text size.
+
+- **Accounts is now Connections.** Vehicle accounts, chargers, Tibber and the house meter are signed in on one page, with a status list that puts broken connections first.
+
+- **The planner skips the chart when the price never changes.** With one price all day it says charging can start
+  now, not that now is cheapest.
+
+- **Hisingen has its own icons.** Tabs, cards, controls, Settings, the command palette and the
+  widget share one drawn family: the line is the car or the object, and the solid part is what the
+  icon is about. Each door, window and lid has its own icon, and one action now looks the same
+  everywhere it appears.
+
+- **Log charts show the change.** Consumption, tyre and cabin charts no longer start at zero, software updates and tyre
+  work are marked on the consumption chart, and two readings are shown as figures. Keep the charts you use most on top of
+  Trends.
+
+- **Command history reads as words.** Commands use their names, the same command repeated in a day is one row with a
+  count, and a failure shows its reason under it.
+
+- **One export sheet for the Log.** Choose what, the format and the time in one place. Trips, charging sessions, the
+  period summary and a home charging statement for an expense claim can be saved as a PDF.
+
+- **Import trips from more logbook apps.** A CSV with departure and arrival, origin and destination or a classification
+  column is read like one from Journey Log.
+
+- **More to do with a charging session.** The curve opens under the session you click, with steps to the older and newer
+  one and a comparison with similar charges. A session your home charger did not measure can be deleted, with undo.
+
+- **The menu bar icon shows the charge level and says its state by shape.** The line under the car
+  fills with the battery, or with the tank on a car without one. Charging, plugged in, climate,
+  full, warning and offline each have their own silhouette, so they can be told apart without colour.
+
+- **Pair as many chargers as you have.** One holds the live connection and the others are read every five minutes, one after another, and their saved mappings carry over unchanged.
+
+- **Motion across the panel is quicker and more consistent.** Tabs move the way the row was
+  travelled, the refresh arrow turns until the refresh has finished, limits and temperature keep
+  up with repeated clicks, reorderable cards show their handle on hover, and the floating charging
+  panel resizes smoothly.
+
+- **Cleaner layout on every tab.** Cards share one left edge and keep the same right edge while you scroll, tab
+  headings stand out from card headings, and an empty Plan tab says whether controls are switched off or
+  their cards are hidden.
+
+- **One name for each thing.** Charge target is now charge limit and cabin cleaning is now air cleaning, in the
+  panel, Shortcuts and exports. Climate faults and unconfirmed timers read as words, not codes.
+  German, Dutch, Portuguese and Chinese address you the same way throughout, and every command that sets the car's current
+  is called current limit.
+
+- **Parked loss says how much it saw.** The Log now shows the observed parked hours, how much of that time has a temperature reading, and a weekly trend.
+
+- **Moving the planner to another device waits until it is safe.** The new device is read back first, a running window ends where it started, and you decide if it takes too long. After sleeping past a window end, no new start goes out until the car reports that it stopped or you confirm it.
+
+- **Polestar charging checks now cover both timer states.** The hardware checklist separates command acceptance from measured charger power.
+
+- **Refused commands.** A command the car refuses for its privacy setting, its mode, another running command or a car error now says what to do.
+
+- **Rules need permission to change charging values through a routine.** A routine started by a rule or a schedule no longer changes the charge limit or charging current unless Allow Rules to Change Charging Values is on. If you have such a routine, choose that in the action menu of any rule under Automation.
+
+- **Settings is rebuilt on one layout.** Every page has its name at the top, labels on the left
+  and controls on one right edge, in the panel's own type. The sidebar keeps its place in a narrow
+  window for longer, works with the arrow keys and shows a count where something needs you.
+
+- **A settings export now holds far more of your settings.** Your themes and saved layouts come
+  along. Importing shows what would change, lets you leave pages out, and can be undone afterwards.
+  A file from an older version leaves settings it does not mention as they are, and one made during
+  a Focus holds your own layout instead of the one the Focus chose.
+  Imported automations are added to yours, switched off, and remote controls stay off until you
+  turn them on.
+
+- **Each car has its own page in Settings.** Nickname, theme, muting and reference figures are
+  together under Vehicles, and switching car no longer closes the window.
+
+- **Settings uses plainer words.** For example, Vacuum & Checkpoint is now Compact history file,
+  and Vehicle Capability Matrix is now What Your Car Supports.
+
+- **Compare charging times lists missing prices and the capped plan.** Immediate and cheapest windows are shown with cost and finish time, beside the cheapest window your household cap allows.
+
+- **The app takes up less space.** The build removes a symbol table that only a debugger uses,
+  which was more than half of the main program file. Each release keeps its debug symbols as a
+  build artifact for 90 days, so crash reports can still be read.
+
+- **Power-peak fee changes now have a start date.** Settings keeps the earlier rule for the days before it, lists what applied until when, and removing the fee no longer changes how earlier months are read.
+
+- **Hisingen names the reason when a Volvo service returns nothing.** Provider Access separates a missing permission, a market limit, an outage and a missing answer. Volvo’s “not found” is no longer reported as a market limit. ([#147](https://github.com/NicolasKheirallah/Hisingen/issues/147))
+
+- **Windows dataset exports no longer load the whole history into memory.** Settings reads the selected dataset in pages from one snapshot and writes straight to the chosen file, so rows recorded during the export are left out, and you can cancel without leaving a partial file.
+
+### Fixed
+
+- **Changing the vehicle angle could slide the old picture the wrong way.** The outgoing picture
+  used the direction of the previous change, so turning back moved both pictures to the same side.
+
+- **Undo and Reset could leave an automation's action behind.** Rule actions such as Notify me
+  or a Shortcut were stored outside the settings catalog, so undoing a rule action or resetting
+  Automations did not remove it. Removing a rule now drops its action in the same change, and
+  undo restores both.
+
+- **Several icons drew nothing.** Some rows, among them the warranty badge and the large panel size,
+  named icons that do not exist and showed an empty space instead. A test now checks every icon name
+  in the sources.
+
+- **The floating charging panel could disappear when a charge restarted.** A new charge that began
+  while the panel was fading out was hidden by the end of that fade. The animated menu bar icon
+  could likewise stay still after the display woke.
+
+- **Combining another Mac's history now matches charging sessions on macOS 26.** SQLite 3.50
+  rejected the session map's outer table alias inside its ordered
+  subquery, so Combine failed with `no such column: o.id`. A window function now
+  ranks the matching sessions inside the join.
+
+- **A command always gets an answer where you sent it.** The result now stays under the tab bar on every tab
+  without moving you from the control, VoiceOver reads it aloud, and a result you close stays closed. Limit
+  sliders keep your choice while the command is on its way and let go of it if the car refuses. The
+  answer from a home charger is read aloud too.
+
+- **The log now names the reply behind an unknown command outcome.** When a Polestar command reply
+  carries a status Hisingen does not recognise, or none at all, the error records which.
+
+- **A Focus no longer changes your mutes for good.** When it ends, a car it muted gets its alerts
+  back, and a car you muted yourself stays muted.
+
+- **One car that failed to refresh in the background held back the others.** The background scan
+  stopped at the first car that returned an error, so the cars listed after it on the same account
+  kept old readings. It now goes on to the next car, and still stops when the sign-in, the
+  connection or a request limit is the cause.
+
+- **Trips show their energy and cost.** Hisingen estimates a recorded trip's consumption from the battery and marks it as
+  an estimate. The consumption trend now plots use from one charge to the next instead of the car's long-term average.
+
+- **Log figures agree with each other.** The period report and monthly mileage use the same trips as the list, so hidden
+  trips stay out and logged or imported ones are counted. Distance driven while nothing was recorded no longer counts as
+  driving time, sessions without a peak reading no longer pull the average peak down, and a long period says which dates
+  its lists cover.
+
+- **Log search opens what it finds.** Trips, commands and changes open like charging sessions do, trips can be found by
+  place, purpose or note, and a search without a match no longer hides the search field.
+
+- **A trip costs the same wherever you read it.** Trips are priced at what charging cost that month, in the list and in
+  the period report, instead of following the selected period in one and the fixed rate in the other.
+
+- **Redaction covers the whole panel.** With privacy redaction on, the number plate, VIN and saved places
+  no longer appear in the Car header, the car menu, tooltips or the names of exported files.
+
+- **Car shortcuts match the menu.** The numbers in the car menu are the cars ⌃⌥1 to ⌃⌥9 open, and Escape
+  closes the window you are in, not the panel behind it.
+
+- **The panel no longer shows values nobody reported.** Starting climate stopped inventing 30 minutes left,
+  a charger or saved location with no reported limit says so, and climate time left counts down from the
+  moment the car reported it.
+
+- **Climate can be started from Plan on cars with no climate settings.** The card there described climate but
+  offered only air cleaning. Its heading also lines up with the others while climate is off.
+
+- **Plan shows a charging window that is already open.** A window that started last night, at a saved location
+  too, is drawn on the day line until it ends, with the end time in words.
+
+- **Counts and numbers follow your language.** One trip is no longer "1 trips", percent signs are spaced as
+  each language writes them, and currency signs such as € stand where the language puts them.
+
+- **Command banners, receipts and settings rows still slid under Reduce Motion.** They now fade.
+  Resizing the panel follows the setting too, and live indicators stop when the app is in the
+  background.
+
+- **Setting a scheduled action no longer runs it at once.** One that was switched on or moved to a
+  time within the last quarter of an hour sent its command immediately. It now waits for its next
+  time.
+
+- **A new automation no longer starts before you have finished it.** New rules are switched off
+  until you turn them on, and sending an action to every car asks first.
+
+- **Hisingen no longer guesses your European price zone.** Pick it once before spot prices are
+  used. Grid tariff amounts now carry their units, and the WLTP range follows your distance unit.
+
+- **Settings search works in every language.** It finds rows by the words on screen and by common
+  words for them in each of the app's languages, and shows results under their page.
+
+- **The drag type for tabs is now declared in the app bundle.** macOS logged a fault because
+  `io.kheirallah.hisingen.tab`, used to reorder tabs, was missing from `Info.plist`.
+
+- **Choosing a theme changes the app again.** A theme saved for one vehicle no longer overrides the one picked under Appearance, and single-series history graphs now use the theme colour instead of orange.
+
+- **Timer presets.** A battery preconditioning timer setting is no longer read as the battery's current conditioning status, and queued timer and charging changes stay visible after a refresh.
+
+- **A damaged schedule, trigger, routine or shortcut setting was lost for good.** Hisingen reads a
+  setting it cannot decode as empty, and the next change overwrote it. The original data is now
+  kept beside the setting so it can be recovered, is left out of exported settings, and is removed
+  when you reset all settings.
+
+### Security
+
+- **Plug & Charge.** Car shows support and certificate presence separately, and the certificate ID is no longer stored.
+
 ## [3.1.3] - 2026-12-22
 
 ### Added

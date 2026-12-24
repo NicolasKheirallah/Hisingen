@@ -1,1 +1,0 @@
-- **Ready By can differ by weekday.** Each weekday can keep the daily time, use another or have no departure. An overnight window follows the day you leave, and existing daily times stay as they are.

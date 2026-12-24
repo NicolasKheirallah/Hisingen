@@ -1,1 +1,0 @@
-- **Make an employer charging statement.** History builds a CSV for one month with metered and estimated energy in separate columns, one row per rate that applied to a session, and totals that are the sum of the rows.

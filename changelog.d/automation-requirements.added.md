@@ -1,1 +1,0 @@
-- **Rules can ask for more than one thing.** A battery, cable or price rule can also require a place, a plugged cable, a battery level or cold weather, and it stays quiet, saying why, when a reading is missing or old.

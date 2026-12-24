@@ -1,1 +1,0 @@
-- **Keep receipt files with a charging session.** Attach a PDF or image up to 10 MB, view it in the app and remove it again. The copy is part of the local history and full database backups, and is erased with it.

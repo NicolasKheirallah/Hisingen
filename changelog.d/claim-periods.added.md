@@ -1,1 +1,0 @@
-- **Mileage claims can be filed by period.** Rates are dated, submitted rows are frozen, and a second submission for the same month exports only corrections in the original distance unit.

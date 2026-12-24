@@ -1,1 +1,0 @@
-- **Try your automation rules before you rely on them.** Check Your Rules plays the last day or month of stored readings against your rules without sending anything, and warns when two rules ask for opposite things at the same time.

@@ -1,1 +1,0 @@
-- **Backups can be encrypted with a passphrase.** It covers the weekly copies and manual exports, opens on any Mac, and can convert existing weekly copies. Plain backups still restore.

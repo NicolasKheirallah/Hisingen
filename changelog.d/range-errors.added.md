@@ -1,1 +1,0 @@
-- **See how far range estimates were off.** Saved departure estimates are compared with trips that started nearby, grouped by temperature and distance, with coverage shown and groups under three trips hidden.

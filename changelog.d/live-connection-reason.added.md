@@ -1,1 +1,0 @@
-- **See why live updates are not running.** Service Refresh names the cause, such as a sleeping car or repeated drops, and shows the next attempt and the next timed update.

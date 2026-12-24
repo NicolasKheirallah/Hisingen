@@ -1,1 +1,0 @@
-- **Add more grid rates by season and day.** A custom grid tariff can hold further rates for chosen months, hours and weekdays or weekends, and the first one that matches wins over the high-load window.

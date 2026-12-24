@@ -1,1 +1,0 @@
-- **The planner can be tested on your own history.** Back-test the planner compares the last 90 days of charging with the cheapest window known at the time, counts sessions without enough data and sends nothing to the car.

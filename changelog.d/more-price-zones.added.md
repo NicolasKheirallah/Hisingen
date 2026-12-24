@@ -1,1 +1,0 @@
-- **More European price zones.** Day-ahead prices cover 15 more bidding zones, from Estonia and Poland to Spain and Portugal, with your own ENTSO-E token.

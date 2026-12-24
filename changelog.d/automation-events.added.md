@@ -1,1 +1,0 @@
-- **Rules can start when charging starts or stops, or the car is unlocked.** Only a change between two known readings counts.

@@ -1,1 +1,0 @@
-- **The planner counts power-peak fees.** A custom grid tariff can name a monthly fee per kW, and a cheap hour loses when the fee it would add makes it dearer in total.
