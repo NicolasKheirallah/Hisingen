@@ -206,7 +206,9 @@ struct MeasurementUnitsAndThemeTests {
         let expectedWidth = 96.0 * (1645.0 / 769.0)
         // Mixed CGFloat/Double equality inside #expect miscompares (the old shim silently
         // unified the types), so convert explicitly and compare same-type.
-        #expect(round(og.imageWidth * 10) / 10 == round(CGFloat(expectedWidth) * 10) / 10)
+        let roundedWidth: CGFloat = round(og.imageWidth * 10) / 10
+        let expectedRoundedWidth: CGFloat = round(CGFloat(expectedWidth) * 10) / 10
+        #expect(roundedWidth == expectedRoundedWidth)
         #expect(og.imageHeight == 96.0)
 
         let rearWheel = og.point(u: 0.2304, v: 0.6710)
