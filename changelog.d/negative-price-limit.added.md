@@ -1,1 +1,0 @@
-- **The charge limit can follow below-zero prices.** Choose a ceiling and Hisingen raises the limit while the total price with your network fee is negative, then puts it back.

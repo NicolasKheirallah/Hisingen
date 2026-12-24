@@ -1,1 +1,0 @@
-- **evcc status.** Settings can show the first charging point of an evcc on your local network. It is read only and off until you enter an address.

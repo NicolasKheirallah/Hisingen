@@ -1,1 +1,0 @@
-- **See a diagnostic report before you save it.** Export Diagnostic Logs opens the exact contents, lets you choose the time range, and offers a version with field names only and no values. Nothing is uploaded.

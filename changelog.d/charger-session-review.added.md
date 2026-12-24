@@ -1,1 +1,0 @@
-- **Assign charger sessions that match no car.** Home Charging lists them with the cars that charged at the same time. Choose a car or mark the session as a guest’s, and undo it later. A new import keeps your choice.

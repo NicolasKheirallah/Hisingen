@@ -1,1 +1,0 @@
-- **See what is lost between the wall and the battery.** Matched home sessions are totalled, with estimates kept apart and mismatched counters left out.

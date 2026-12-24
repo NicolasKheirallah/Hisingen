@@ -1,1 +1,0 @@
-- **See how long the battery sits low, mid and high.** The battery health card shows time in each range from observed readings only, with how much of the period was observed.

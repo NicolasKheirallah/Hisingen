@@ -1,1 +1,0 @@
-- **The parking card shows a map.** It marks the last reported position with its age; privacy mode hides the map and address and keeps the age in words.

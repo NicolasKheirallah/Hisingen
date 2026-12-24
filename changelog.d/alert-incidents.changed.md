@@ -1,1 +1,0 @@
-- **A condition alerts once until it recovers.** Repeats for the same car are combined into an open incident, listed under Notifications, and a fresh recurrence alerts again. Other cars are not affected.

@@ -1,1 +1,0 @@
-- **Set a monthly charging budget.** History shows recorded cost, estimates and a month-end projection from the planned departures apart, and notifies once when the budget is passed and once when the projection passes it.

@@ -1,1 +1,0 @@
-- **An outlook past the published prices.** The planner estimates the next day from the same hours of earlier days, labels it as an estimate and shows how far such estimates have been off.

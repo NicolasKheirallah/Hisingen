@@ -1,1 +1,0 @@
-- **You can compare tyre sets.** Each set keeps its fittings, rotations, tread readings, storage place and rotation interval, and counts only the distance and trips driven while it was on the car.

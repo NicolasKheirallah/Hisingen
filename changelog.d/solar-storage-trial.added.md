@@ -1,1 +1,0 @@
-- **Compare solar and a home battery for the next day.** Grid only, solar, storage and both are shown with import, cost and load covered. It is read only.

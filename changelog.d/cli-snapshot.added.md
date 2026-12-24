@@ -1,1 +1,0 @@
-- **The command line prints a versioned snapshot.** `hisingen cli snapshot` returns plans, service health, command outcomes, trips, prices and week and month totals as JSON, with cars named by an opaque reference, explicit nulls and no location.

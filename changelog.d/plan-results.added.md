@@ -1,1 +1,0 @@
-- **Charging plans keep their results.** Plan Results shows the target, the charge level the car reported and what happened in each window. Windows missed while the Mac slept are explained and never run later.

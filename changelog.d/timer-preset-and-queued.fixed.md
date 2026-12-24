@@ -1,1 +1,0 @@
-- **Timer presets.** A battery preconditioning timer setting is no longer read as the battery's current conditioning status, and queued timer and charging changes stay visible after a refresh.

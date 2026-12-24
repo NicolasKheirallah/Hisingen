@@ -1,1 +1,0 @@
-- **Charging controls show where schedules run.** Auto-Start explains when the Mac must stay awake and why charging may continue. Car and NexBlue timer editors identify which device runs the timer.

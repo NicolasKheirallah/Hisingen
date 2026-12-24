@@ -1,1 +1,0 @@
-- **Hisingen names the reason when a Volvo service returns nothing.** Provider Access separates a missing permission, a market limit, an outage and a missing answer. Volvo’s “not found” is no longer reported as a market limit. ([#147](https://github.com/NicolasKheirallah/Hisingen/issues/147))

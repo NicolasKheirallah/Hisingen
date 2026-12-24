@@ -1,1 +1,0 @@
-- **Prepare a service visit sheet.** Pick warnings and maintenance entries, preview every line and save a PDF without location or VIN.

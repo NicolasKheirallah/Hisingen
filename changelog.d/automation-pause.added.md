@@ -1,1 +1,0 @@
-- **Pause automations while you are away.** Settings, Automations can hold every rule, or the rules of one car, until a time you choose. Skipped actions are not run later, and rules you had switched off stay off.

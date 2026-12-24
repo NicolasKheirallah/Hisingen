@@ -1,1 +1,0 @@
-- **The planner learns your charging speed.** After three home sessions at a charger it plans with the power measured there for each battery range, and falls back to the configured power when there are too few or the latest ones differ a lot.

@@ -1,1 +1,0 @@
-- **Shortcuts and Siri list your cars.** Car actions have a Car field, cars that share a nickname are told apart by the end of their VIN, and saved shortcuts that type a name keep working.
