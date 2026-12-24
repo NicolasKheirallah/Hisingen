@@ -21,7 +21,6 @@ extension HistoryDashboardView {
     }
 
     var tyrePressureCard: some View {
-        let unit = preferences.pressureUnit
         let chronological = tyreRecords.sorted { $0.timestamp < $1.timestamp }
         let leak = TyrePressureTrend.slowLeak(in: tyreRecords)
         let positions = TyrePosition.allCases.filter { position in
@@ -58,37 +57,53 @@ extension HistoryDashboardView {
 extension HistoryDashboardView {
     private func tyreTrendChart(_ chronological: [TyrePressureRecord], positions: [TyrePosition],
                                 leaking: TyrePosition?) -> some View {
-        let unit = preferences.pressureUnit
+        let unit: PressureUnit = preferences.pressureUnit
+        let values: [Double] = chronological.map { unit.convert(kilopascals: $0.kilopascals) }
+        let timestamps: [Date] = chronological.map(\.timestamp)
         return Chart {
             ForEach(positions, id: \.self) { position in
-                ForEach(chronological.filter { $0.position == position }, id: \.id) { record in
-                    LineMark(
-                        x: .value(L10n.text("Date"), record.timestamp),
-                        y: .value(L10n.text("Tyre Pressure"), unit.convert(kilopascals: record.kilopascals)),
-                        series: .value(L10n.text("Tyre"), position.displayName)
-                    )
-                    .foregroundStyle(tyreSeriesColors[position] ?? HisingenTheme.chartInfo)
-                    .lineStyle(tyreStroke(position, leaking: leaking == position))
-                    .interpolationMethod(.linear)
-                }
+                tyreLine(position, records: chronological, unit: unit, leaking: leaking == position)
             }
         }
         .chartYScale(domain: .automatic(includesZero: false))
-        .historyTimeAxis(spanning: chronological.map(\.timestamp))
+        .historyTimeAxis(spanning: timestamps)
         .historyYAxis(unit.suffix)
         .frame(height: chartHeight)
         .accessibilityLabel(L10n.text("Tyre pressure trend chart"))
-        .accessibilityValue(chartAccessibilityValue(points: chronological.map { unit.convert(kilopascals: $0.kilopascals) }))
-        .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
-            title: L10n.text("Tyre pressure trend chart"),
-            yLabel: unit.suffix,
-            series: positions.map { position in
-                .init(name: position.displayName,
-                      points: chronological.filter { $0.position == position }
-                          .map { ($0.timestamp, unit.convert(kilopascals: $0.kilopascals)) })
-            }
-        ))
+        .accessibilityValue(chartAccessibilityValue(points: values))
+        .accessibilityChartDescriptor(tyreDescriptor(chronological, positions: positions, unit: unit))
         .hisAnimation(Motion.progress, value: periodDataKey)
+    }
+
+    @ChartContentBuilder
+    private func tyreLine(_ position: TyrePosition, records: [TyrePressureRecord], unit: PressureUnit,
+                          leaking: Bool) -> some ChartContent {
+        let own: [TyrePressureRecord] = records.filter { $0.position == position }
+        let color: Color = tyreSeriesColors[position] ?? HisingenTheme.chartInfo
+        let stroke: StrokeStyle = tyreStroke(position, leaking: leaking)
+        ForEach(own, id: \.id) { record in
+            LineMark(
+                x: .value(L10n.text("Date"), record.timestamp),
+                y: .value(L10n.text("Tyre Pressure"), unit.convert(kilopascals: record.kilopascals)),
+                series: .value(L10n.text("Tyre"), position.displayName)
+            )
+            .foregroundStyle(color)
+            .lineStyle(stroke)
+            .interpolationMethod(.linear)
+        }
+    }
+
+    private func tyreDescriptor(_ chronological: [TyrePressureRecord], positions: [TyrePosition],
+                                unit: PressureUnit) -> TimeSeriesAXDescriptor {
+        var series: [TimeSeriesAXDescriptor.Series] = []
+        for position in positions {
+            var points: [(date: Date, value: Double)] = []
+            for record in chronological where record.position == position {
+                points.append((date: record.timestamp, value: unit.convert(kilopascals: record.kilopascals)))
+            }
+            series.append(TimeSeriesAXDescriptor.Series(name: position.displayName, points: points))
+        }
+        return TimeSeriesAXDescriptor(title: L10n.text("Tyre pressure trend chart"), yLabel: unit.suffix, series: series)
     }
 
     /// Each line's latest value stands with its name. Labels at the line ends would

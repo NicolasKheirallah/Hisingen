@@ -20,7 +20,7 @@ private final class Pressed<Content: View> {
         window.isReleasedWhenClosed = false
         window.contentView = host
         // SwiftUI builds its tree only once an assistive client has announced itself.
-        NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+        NSApplication.shared.perform(Selector(("accessibilitySetValue:forAttribute:")), with: true, with: "AXEnhancedUserInterface")
         settle()
     }
 
