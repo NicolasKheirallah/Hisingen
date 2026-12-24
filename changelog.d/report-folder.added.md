@@ -1,1 +1,1 @@
-- **Reports can save themselves.** Choose a folder under Recurring Report and each finished week or month is written as one text file; if the folder cannot be reached you are told once and the missed reports are written when it returns.
+- **Reports can save themselves.** Choose a folder under Recurring Report and each finished week or month is saved as a PDF; if the folder cannot be reached you are told once and the missed reports are written when it returns.
