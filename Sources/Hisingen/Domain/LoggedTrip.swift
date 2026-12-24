@@ -73,7 +73,8 @@ struct LoggedTrip: Equatable, Identifiable, Sendable {
                 ambientTemperatureCelsius: trip.ambientTemperatureCelsius,
                 startLatitude: trip.startLatitude, startLongitude: trip.startLongitude,
                 endLatitude: trip.endLatitude, endLongitude: trip.endLongitude,
-                isReconciledGap: trip.isReconciledGap
+                isReconciledGap: trip.isReconciledGap,
+                consumptionIsEstimated: trip.consumptionIsEstimated
             )
         }
         let entries = logged.map { $0.entry(ambientTemperatureCelsius: temperatures[$0.id]) }

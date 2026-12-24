@@ -19,38 +19,43 @@ struct AutomaticBackupCard: View {
     var body: some View {
         let _ = revision
         let folder = AutomaticBackup.folder(in: defaults)
-        Card {
-            VStack(alignment: .leading, spacing: 8) {
-                CardHeader(symbol: "clock.arrow.circlepath", title: L10n.text("Automatic Backup"), color: .secondary)
-                note(L10n.text("Saves a copy of your history every week. Keeps the last four and one a month for a year."))
-                if let folder {
-                    KVRow(L10n.text("Folder"), (folder.path as NSString).abbreviatingWithTildeInPath, symbol: "folder")
-                    KVRow(L10n.text("Last Backup"), AutomaticBackup.lastRun(in: defaults).map {
-                        Format.dateTimeFormatter.string(from: $0)
-                    } ?? L10n.text("Not yet"), symbol: "clock")
-                    if let failure = AutomaticBackup.lastFailure(in: defaults), !isWorking {
-                        InlineValidationLabel(message: message(for: failure))
-                    }
-                }
+        SettingsCard(
+            L10n.text("Automatic Backup"),
+            note: L10n.text("Saves a copy of your history every week. Keeps the last four and one a month for a year.")
+        ) {
+            SettingsRow(L10n.text("Folder"), detail: folder.map { ($0.path as NSString).abbreviatingWithTildeInPath } ?? L10n.text("None chosen")) {
                 HStack(spacing: 8) {
-                    Button(folder == nil ? L10n.text("Choose Folder…") : L10n.text("Change Folder…")) { chooseFolder() }
                     if folder != nil {
-                        Button(L10n.text("Back Up Now")) { backUp() }
-                            .disabled(!database.storageAvailable)
                         Button(L10n.text("Turn Off")) {
                             AutomaticBackup.setFolder(nil, in: defaults)
                             revision += 1
                         }
                     }
-                    if isWorking { ProgressView().controlSize(.small) }
+                    Button(folder == nil ? L10n.text("Choose Folder…") : L10n.text("Change Folder…"), action: chooseFolder)
                 }
                 .buttonStyle(.hisSecondary)
                 .controlSize(.small)
                 .disabled(isWorking)
-                note(L10n.text("Copies include vehicle identifiers and saved locations. Erasing history in Hisingen does not remove them."))
-                Divider().opacity(HisingenTheme.dividerOpacity)
-                encryptionRows
             }
+            if folder != nil {
+                SettingsRow(L10n.text("Last Backup"), detail: AutomaticBackup.lastRun(in: defaults).map {
+                    Format.dateTimeFormatter.string(from: $0)
+                } ?? L10n.text("Not yet")) {
+                    HStack(spacing: 8) {
+                        if isWorking { ProgressView().controlSize(.small) }
+                        Button(L10n.text("Back Up Now"), action: backUp)
+                            .buttonStyle(.hisSecondary)
+                            .controlSize(.small)
+                            .disabled(isWorking || !database.storageAvailable)
+                    }
+                }
+                if let failure = AutomaticBackup.lastFailure(in: defaults), !isWorking {
+                    InlineValidationLabel(message: message(for: failure)).padding(.vertical, 6)
+                }
+            }
+            SettingsNote(L10n.text("Copies include vehicle identifiers and saved locations. Erasing history in Hisingen does not remove them."))
+                .padding(.top, 10)
+            encryptionRows
         }
     }
 
@@ -58,16 +63,19 @@ struct AutomaticBackupCard: View {
     @ViewBuilder
     private var encryptionRows: some View {
         let encrypting = AutomaticBackup.isEncrypting(in: defaults)
-        Text(encrypting ? L10n.text("New backups are encrypted.") : L10n.text("Encrypt Backups"))
-            .hisType(.body, weight: .medium)
-        note(L10n.text("Without the passphrase an encrypted backup cannot be opened. Keep it somewhere safe."))
-        HisSecureField(L10n.text("Passphrase"), text: $passphrase, label: L10n.text("Passphrase"))
-        HisSecureField(L10n.text("Repeat passphrase"), text: $repeated, label: L10n.text("Repeat passphrase"))
+        SettingsGroupHeading(encrypting ? L10n.text("New backups are encrypted.") : L10n.text("Encrypt Backups"))
+        SettingsNote(L10n.text("Without the passphrase an encrypted backup cannot be opened. Keep it somewhere safe."))
+        SettingsRow(L10n.text("Passphrase")) {
+            HisSecureField("", text: $passphrase, label: L10n.text("Passphrase")).frame(width: 220)
+        }
+        SettingsRow(L10n.text("Repeat passphrase")) {
+            HisSecureField("", text: $repeated, label: L10n.text("Repeat passphrase")).frame(width: 220)
+        }
         HStack(spacing: 8) {
-            Button(encrypting ? L10n.text("Change Passphrase") : L10n.text("Turn On Encryption")) { saveEncryption() }
+            Button(encrypting ? L10n.text("Change Passphrase") : L10n.text("Turn On Encryption"), action: saveEncryption)
                 .disabled(passphrase.isEmpty || repeated.isEmpty)
             if encrypting {
-                Button(L10n.text("Turn Off Encryption")) { turnEncryptionOff() }
+                Button(L10n.text("Turn Off Encryption"), action: turnEncryptionOff)
                 if let folder = AutomaticBackup.folder(in: defaults),
                    AutomaticBackup.copies(in: folder).contains(where: { !$0.encrypted }) {
                     Button(L10n.text("Encrypt Existing Copies…")) { confirmingConversion = true }
@@ -77,16 +85,16 @@ struct AutomaticBackupCard: View {
         .buttonStyle(.hisSecondary)
         .controlSize(.small)
         .disabled(isWorking)
+        .padding(.vertical, SettingsMetrics.rowPadding)
         .confirmationDialog(L10n.text("Encrypt the existing copies?"), isPresented: $confirmingConversion,
                             titleVisibility: .visible) {
-            Button(L10n.text("Encrypt and Remove Plain Copies"), role: .destructive) { convertCopies() }
+            Button(L10n.text("Encrypt and Remove Plain Copies"), role: .destructive, action: convertCopies)
             Button(L10n.text("Cancel"), role: .cancel) {}
         } message: {
             Text(L10n.text("Each weekly copy is encrypted and checked, then the readable file is removed. Files you exported yourself are not touched."))
         }
         if let encryptionMessage {
-            if encryptionMessage.failed { InlineValidationLabel(message: encryptionMessage.text) }
-            else { note(encryptionMessage.text) }
+            SettingsFeedbackLine(message: encryptionMessage.text, isError: encryptionMessage.failed)
         }
     }
 
@@ -135,10 +143,6 @@ struct AutomaticBackupCard: View {
                 ?? (L10n.text("Not every copy could be encrypted. The readable files that failed were kept."), true)
             revision += 1
         }
-    }
-
-    private func note(_ text: String) -> some View {
-        Text(text).hisType(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 
     private func message(for failure: AutomaticBackup.Failure) -> String {

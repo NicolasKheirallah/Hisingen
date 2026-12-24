@@ -33,7 +33,13 @@
     "over %@",
     "under %@",
     "Finland",
-    "evcc"
+    "evcc",
+    "%@ (build %@)",
+    "Find",
+    "Mac",
+    "Send",
+    "Token",
+    "Version"
   ],
   "de": [
     "Details",
@@ -55,7 +61,6 @@
     "Trend",
     "Route",
     "Name",
-    "Updates",
     "Infotainment",
     "Software",
     "Software & Updates",
@@ -71,7 +76,10 @@
     "Radius",
     "Passphrase",
     "Winter",
-    "evcc"
+    "evcc",
+    "Mac",
+    "Token",
+    "Version"
   ],
   "es": [
     "Exterior",
@@ -81,11 +89,13 @@
     "Software",
     "Error",
     "Journey Log",
-    "Total",
-    "evcc"
+    "evcc",
+    "Mac",
+    "Token"
   ],
   "fi": [
-    "evcc"
+    "evcc",
+    "Mac"
   ],
   "fr": [
     "%d sessions",
@@ -110,6 +120,7 @@
     "Cloud",
     "Compact",
     "Kilopascals (kPa)",
+    "Liters (L)",
     "Segment",
     "Session",
     "Volume (litres)",
@@ -126,12 +137,16 @@
     "Journey Log",
     "Description",
     "Taxes",
-    "Total",
     "Type",
     "Simple",
     "%@ grains/m³",
     "Corrosion",
-    "evcc"
+    "evcc",
+    "%@ (build %@)",
+    "%@ × %@ points",
+    "Mac",
+    "Version",
+    "Phone service"
   ],
   "it": [
     "Account",
@@ -151,10 +166,14 @@
     "Offline",
     "Tibber in Home Assistant",
     "Passphrase",
-    "evcc"
+    "evcc",
+    "%@ (build %@)",
+    "Mac",
+    "Token"
   ],
   "ko": [
-    "evcc"
+    "evcc",
+    "Mac"
   ],
   "nb": [
     "Normal",
@@ -180,7 +199,10 @@
     "over %@",
     "under %@",
     "Finland",
-    "evcc"
+    "evcc",
+    "Mac",
+    "Send",
+    "Token"
   ],
   "nl": [
     "%@ open",
@@ -204,8 +226,6 @@
     "Trend",
     "Week",
     "Route",
-    "Accounts",
-    "Updates",
     "Infotainment",
     "Model",
     "Privacy",
@@ -220,7 +240,11 @@
     "All season",
     "Winter",
     "Finland",
-    "evcc"
+    "evcc",
+    "%@ (build %@)",
+    "Mac",
+    "Token",
+    "button.open"
   ],
   "nn": [
     "Normal",
@@ -244,14 +268,19 @@
     "over %@",
     "under %@",
     "Finland",
-    "evcc"
+    "evcc",
+    "Mac",
+    "Send",
+    "Token"
   ],
   "pl": [
     "Online",
     "Timer",
     "Offline",
     "Parking",
-    "evcc"
+    "evcc",
+    "Mac",
+    "Token"
   ],
   "pt": [
     "Altitude",
@@ -261,8 +290,9 @@
     "Online",
     "Software",
     "Journey Log",
-    "Total",
-    "evcc"
+    "evcc",
+    "Mac",
+    "Token"
   ],
   "sv": [
     "Live",
@@ -291,9 +321,13 @@
     "Offline",
     "under %@",
     "Finland",
-    "evcc"
+    "evcc",
+    "Mac",
+    "Token",
+    "Version"
   ],
   "zh": [
-    "evcc"
+    "evcc",
+    "Mac"
   ]
 }

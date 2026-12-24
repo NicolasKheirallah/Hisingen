@@ -232,7 +232,7 @@ private final class HardeningRouterContext: URLCommandRouterContext {
     func handleOAuthCallback(_ url: URL) { oauthCallbacks.append(url) }
     func selectVehicle(vin: String) {}
     func selectVehicleByIndex(_ index: Int) {}
-    func showSettings() {}
+    func showSettings(destination: SettingsDestination?) {}
     func toggleSettings() {}
     func togglePopover() {}
     func refreshNow() {}

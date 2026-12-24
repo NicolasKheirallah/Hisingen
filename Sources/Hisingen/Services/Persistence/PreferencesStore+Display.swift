@@ -43,6 +43,23 @@ extension PreferencesStore {
     }
 
     var menuBarStyle: MenuBarStyle { get { let raw = d.string(forKey: "statusbar_display_option") ?? ""; if let value = MenuBarStyle(rawValue: raw) { return value }; switch raw { case "Range", "Range (km)": return .range; case "Charge Time": return .chargingAware; case "Battery and Range": return .batteryAndRange; case "Compact Charging": return .compactCharging; case "Battery and Power": return .batteryAndPower; default: return .battery } } set { d.set(newValue.rawValue, forKey: "statusbar_display_option") } }
+    /// The reader's own menu bar text, used while the style is ``MenuBarStyle/custom``.
+    var menuBarLayout: MenuBarLayout {
+        get {
+            func items(_ key: String) -> [MenuBarItem]? {
+                (d.array(forKey: key) as? [String])?.compactMap(MenuBarItem.init(rawValue:))
+            }
+            let fallback = MenuBarLayout()
+            return MenuBarLayout(idle: items("menu_bar_items_idle") ?? fallback.idle,
+                                 charging: items("menu_bar_items_charging") ?? fallback.charging,
+                                 showsLock: d.bool(forKey: "menu_bar_shows_lock"))
+        }
+        set {
+            d.set(newValue.idle.map(\.rawValue), forKey: "menu_bar_items_idle")
+            d.set(newValue.charging.map(\.rawValue), forKey: "menu_bar_items_charging")
+            d.set(newValue.showsLock, forKey: "menu_bar_shows_lock")
+        }
+    }
     /// Size preset of the menu bar dropdown panel; applied live while the panel is open.
     var panelSize: PanelSize { get { PanelSize(rawValue: d.string(forKey: "panel_size") ?? "") ?? .standard } set { d.set(newValue.rawValue, forKey: "panel_size") } }
     /// Independent content zoom inside the dropdown; decoupled from the window size so
@@ -182,6 +199,13 @@ extension PreferencesStore {
         syncAppThemeStorageKey()
     }
 
+    /// The Appearance picker's selection: the brand default, replacing the shown vehicle's own
+    /// theme. A vehicle override wins over the default, so leaving it would change nothing.
+    func selectTheme(_ theme: AppTheme, forShownVehicle vin: String) {
+        ThemeChoice.setVehicleOverride(nil, for: vin, defaults: d)
+        setBrandTheme(theme, for: activeBrand)
+    }
+
     func vehicleThemeOverride(for vin: String) -> AppTheme? {
         ThemeChoice.vehicleOverride(for: vin, defaults: d)
     }
@@ -212,11 +236,7 @@ extension PreferencesStore {
     }
     var globalHotkeys: GlobalHotkeySet {
         get {
-            guard let data = d.data(forKey: "global_hotkeys_v1"),
-                  let decoded = try? JSONDecoder().decode(GlobalHotkeySet.self, from: data) else {
-                return .default
-            }
-            return decoded
+            decodedSetting(GlobalHotkeySet.self, forKey: "global_hotkeys_v1") ?? .default
         }
         set {
             if let encoded = try? JSONEncoder().encode(newValue) {

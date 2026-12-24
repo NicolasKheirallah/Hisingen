@@ -152,7 +152,7 @@ extension VehicleReportBuilder {
                 if let note = input.chargeTargetNote {
                     value += " · " + note
                 }
-                row(L10n.text("Charge Target"), value)
+                row(L10n.text("Charge Limit"), value)
             }
         }
         row(L10n.text("Exterior Paint"), input.exteriorPaint)

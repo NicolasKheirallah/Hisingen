@@ -13,16 +13,24 @@ struct SettingsRemoteControlsCard: View {
 
     private var prefs: PreferencesStore { binder.preferences }
 
+    /// Before the first reading nothing is known against a control, so its switch stays usable.
     private func supportsCapability(_ capability: VehicleCapability) -> Bool {
-        guard let state else { return false }
+        guard let state else { return true }
         return state.capabilityProfile.support(for: capability).permitsRequest
     }
 
-    private func row(_ feature: AppFeature, symbol: String, title: String, detail: String,
-                     isSupported: Bool = true, badgeText: String? = nil) -> SettingsFeatureToggleRow {
-        SettingsFeatureToggleRow(binder: binder, feature: feature, symbol: symbol, title: title,
-                                 detail: detail, isSupported: isSupported,
-                                 badgeText: isSupported ? badgeText : "Not supported by vehicle")
+    /// `apiReason` is why the brand's service cannot do this at all, which beats anything known
+    /// about the car. `accountReason` is what the reader can still fix.
+    private func row(_ feature: AppFeature, title: String, detail: String, carSupports: Bool,
+                     apiReason: String? = nil, accountReason: String? = nil,
+                     needsApproval: Bool = false) -> SettingsFeatureToggleRow {
+        let badge: String? = if let apiReason { apiReason }
+            else if state == nil { "No reading yet" }
+            else if !carSupports { "Not supported by vehicle" }
+            else { accountReason }
+        return SettingsFeatureToggleRow(
+            binder: binder, feature: feature, title: title, detail: detail,
+            isSupported: apiReason == nil && carSupports && !needsApproval, badgeText: badge)
     }
 
     /// Raw (unlocalized – `SettingsFeatureToggleRow` localizes) badge for a command whose
@@ -50,30 +58,39 @@ struct SettingsRemoteControlsCard: View {
         let locksGranted = volvoGrants([VolvoAPI.requiredScope(for: .lock),
                                         VolvoAPI.requiredScope(for: .unlock)].compactMap { $0 })
         let honkFlashGranted = volvoGrants([VolvoAPI.requiredScope(for: .honkAndFlash)].compactMap { $0 })
-        Card {
-            VStack(alignment: .leading, spacing: 10) {
-                CardHeader(symbol: "slider.horizontal.3", title: L10n.text("Remote Controls"), color: HisingenTheme.semanticActive)
-
-                Text(isVolvo
-                     ? L10n.text("Climate is available with the standard API subscription. Lock, locate, engine-start, and location permissions require approval for your Volvo developer application and a new sign-in.")
-                     : L10n.text("Locks, climate, windows, cabin cleaning and locate need the one-time browser authorization in Accounts. Charging, timers and software installation work with the account sign-in alone."))
-                    .hisType(.caption)
-                    .foregroundStyle(.secondary)
-                if let onOpenAuthorization {
-                    NavigationRow(title: L10n.text("Remote Command Permissions"), action: onOpenAuthorization)
-                }
-
-                VStack(spacing: 4) {
-                    row(.remoteClimate, symbol: "fan", title: "Remote Climate", detail: "Start & stop cabin preconditioning", isSupported: supportsCapability(.climateStartStop), badgeText: isVolvo ? nil : commandAuthBadge(true))
-                    row(.remoteLocks, symbol: "lock", title: "Remote Locks", detail: "Lock and unlock", isSupported: supportsCapability(.locks) && (!isVolvo || locksGranted), badgeText: isVolvo ? (locksGranted ? nil : "Requires Approval") : commandAuthBadge(true))
-                    row(.remoteCharging, symbol: "bolt", title: "Remote Charging", detail: "Set target SoC, current limit & charge now", isSupported: !isVolvo && supportsCapability(.chargeTarget), badgeText: isVolvo ? "Read-Only in API" : nil)
-                    row(.remoteSchedules, symbol: "calendar.badge.clock", title: "Charging & Climate Timers", detail: "Create and edit charge windows and departure timers", isSupported: !isVolvo && (supportsCapability(.chargingSchedule) || supportsCapability(.climateTimers)), badgeText: isVolvo ? "Not in API" : nil)
-                    row(.remoteWindows, symbol: "rectangle.arrowtriangle.2.outward", title: "Window Controls", detail: "Vent or close vehicle windows", isSupported: !isVolvo && supportsCapability(.windows), badgeText: isVolvo ? "Not in API" : commandAuthBadge(true))
-                    row(.remoteHonkFlash, symbol: "flashlight.on.fill", title: "Locate Vehicle", detail: "Flash headlights and honk horn", isSupported: supportsCapability(.honkAndFlash) && (!isVolvo || honkFlashGranted), badgeText: isVolvo ? (honkFlashGranted ? nil : "Requires Approval") : commandAuthBadge(true))
-                    row(.remotePreCleaning, symbol: "aqi.medium", title: "Cabin Air Cleaning", detail: "PM2.5 pre-cleaning filtration", isSupported: !isVolvo && supportsCapability(.preCleaning), badgeText: isVolvo ? "In-Car Only" : commandAuthBadge(true))
-                    row(.remoteOTA, symbol: "arrow.triangle.2.circlepath", title: "Vehicle software controls", detail: "Install or cancel a pending software update", isSupported: !isVolvo && supportsCapability(.softwareInstallControl), badgeText: isVolvo ? "Not in API" : nil)
-                }
+        SettingsCard(
+            L10n.text("Remote Controls"),
+            note: isVolvo
+                ? L10n.text("Climate is available with the standard API subscription. Lock, locate, engine-start, and location permissions require approval for your Volvo developer application and a new sign-in.")
+                : L10n.text("Locks, climate, windows, cabin cleaning and locate need the one-time browser authorization in Connections. Charging, timers and software installation work with the account sign-in alone.")
+        ) {
+            if let onOpenAuthorization {
+                NavigationRow(title: L10n.text("Remote Command Permissions"), action: onOpenAuthorization)
+                    .padding(.vertical, SettingsMetrics.rowPadding)
             }
+            row(.remoteClimate, title: "Remote Climate", detail: "Start & stop cabin preconditioning",
+                carSupports: supportsCapability(.climateStartStop), accountReason: commandAuthBadge(true))
+            row(.remoteLocks, title: "Remote Locks", detail: "Lock and unlock",
+                carSupports: supportsCapability(.locks),
+                accountReason: isVolvo ? (locksGranted ? nil : "Requires Approval") : commandAuthBadge(true),
+                needsApproval: isVolvo && !locksGranted)
+            row(.remoteCharging, title: "Remote Charging", detail: "Set the charge limit and current limit, and charge now",
+                carSupports: supportsCapability(.chargeTarget), apiReason: isVolvo ? "Read-Only in API" : nil)
+            row(.remoteSchedules, title: "Charging & Climate Timers", detail: "Create and edit charge windows and departure timers",
+                carSupports: supportsCapability(.chargingSchedule) || supportsCapability(.climateTimers),
+                apiReason: isVolvo ? "Not in API" : nil)
+            row(.remoteWindows, title: "Window Controls", detail: "Vent or close vehicle windows",
+                carSupports: supportsCapability(.windows), apiReason: isVolvo ? "Not in API" : nil,
+                accountReason: commandAuthBadge(true))
+            row(.remoteHonkFlash, title: "Locate vehicle", detail: "Flash headlights and honk horn",
+                carSupports: supportsCapability(.honkAndFlash),
+                accountReason: isVolvo ? (honkFlashGranted ? nil : "Requires Approval") : commandAuthBadge(true),
+                needsApproval: isVolvo && !honkFlashGranted)
+            row(.remotePreCleaning, title: "Cabin Air Cleaning", detail: "PM2.5 pre-cleaning filtration",
+                carSupports: supportsCapability(.preCleaning), apiReason: isVolvo ? "In-Car Only" : nil,
+                accountReason: commandAuthBadge(true))
+            row(.remoteOTA, title: "Vehicle software controls", detail: "Install or cancel a pending software update",
+                carSupports: supportsCapability(.softwareInstallControl), apiReason: isVolvo ? "Not in API" : nil)
         }
     }
 }

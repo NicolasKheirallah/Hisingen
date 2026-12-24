@@ -32,38 +32,26 @@ struct SettingsSQLiteBackupCard: View {
     }
 
     var body: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 8) {
-                CardHeader(symbol: "cylinder.split.1x2", title: L10n.text("Database Backup"), color: .secondary)
-                Text(L10n.text("Exports may contain vehicle identifiers and telemetry. Review files before sharing them."))
-                    .hisType(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 8) {
-                    Button(L10n.text("Export Database Backup")) { exportBackup() }
-                    Button(L10n.text("Restore from Backup…")) { chooseBackup() }
-                    Button(L10n.text("Check a Backup…")) { chooseBackupToCheck() }
-                    Button(L10n.text("Combine from Another Mac…")) { pickBackup(then: previewCombination) }
-                    if isWorking { ProgressView().controlSize(.small) }
-                }
-                .buttonStyle(.hisSecondary)
-                .controlSize(.small)
-                .disabled(isWorking || !database.storageAvailable)
-
-                Text(AutomaticBackup.lastSuccessfulCheck(in: defaults).map {
-                    L10n.format("Last successful recovery check: %@", Format.dateTimeFormatter.string(from: $0))
-                } ?? L10n.text("No backup has passed a recovery check yet."))
-                    .hisType(.micro)
-                    .foregroundStyle(.secondary)
-
-                if let feedback {
-                    Label(feedback.message, systemImage: feedback.isError
-                          ? "exclamationmark.triangle" : "checkmark.circle")
-                        .hisType(.micro)
-                        .foregroundStyle(feedback.isError ? HisingenTheme.semanticCritical : HisingenTheme.semanticGood)
-                        .fixedSize(horizontal: false, vertical: true)
+        SettingsCard(L10n.text("History Backup"),
+                     note: L10n.text("Exports may contain vehicle identifiers and telemetry. Review files before sharing them.")) {
+            Group {
+                SettingsActionRow(title: L10n.text("Save a copy of your history"), button: L10n.text("Export…"), action: exportBackup)
+                SettingsActionRow(title: L10n.text("Restore history from a copy"),
+                                  detail: L10n.text("Replaces the history on this Mac."),
+                                  button: L10n.text("Restore from Backup…"), action: chooseBackup)
+                SettingsActionRow(
+                    title: L10n.text("Check a Backup…"),
+                    detail: AutomaticBackup.lastSuccessfulCheck(in: defaults).map {
+                        L10n.format("Last successful recovery check: %@", Format.dateTimeFormatter.string(from: $0))
+                    } ?? L10n.text("No backup has passed a recovery check yet."),
+                    button: L10n.text("Choose"), action: chooseBackupToCheck)
+                SettingsActionRow(title: L10n.text("Combine from Another Mac…"), button: L10n.text("Choose")) {
+                    pickBackup(then: previewCombination)
                 }
             }
+            .disabled(isWorking || !database.storageAvailable)
+            if isWorking { ProgressView().controlSize(.small).padding(.vertical, 8) }
+            if let feedback { SettingsFeedbackLine(message: feedback.message, isError: feedback.isError) }
         }
         .sheet(isPresented: Binding(get: { preview != nil }, set: { if !$0 { cancelRestore() } })) {
             if let preview, let pendingImport {

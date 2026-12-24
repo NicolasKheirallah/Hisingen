@@ -30,7 +30,7 @@ enum CommandAvailability: Equatable, Sendable {
         case .available:
             return nil
         case .disabledBySettings:
-            return L10n.text("Turn this on in Settings → Telemetry & Features.")
+            return L10n.text("Turn this on in Settings → Data & Controls.")
         case .unsupportedByVehicle:
             return L10n.text("This vehicle does not support the command.")
         case .unimplementedByProvider(let customReason):

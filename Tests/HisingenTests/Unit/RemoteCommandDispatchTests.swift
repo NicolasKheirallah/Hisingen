@@ -524,7 +524,7 @@ private final class RouterContextMock: URLCommandRouterContext {
     func handleOAuthCallback(_ url: URL) {}
     func selectVehicle(vin: String) { selectedVINs.append(vin) }
     func selectVehicleByIndex(_ index: Int) {}
-    func showSettings() {}
+    func showSettings(destination: SettingsDestination?) {}
     func toggleSettings() {}
     func togglePopover() {}
     func refreshNow() {}

@@ -4,17 +4,32 @@ import UserNotifications
 @testable import HisingenSupport
 
 extension Notifier {
-    /// Sample banner from Settings so users can preview exactly how alerts render
-    /// (privacy mode, sounds, and the vehicle subtitle included).
-    func sendTestNotification() {
-        guard available else { return }
+    nonisolated static let testIdentifier = "hisingen.notice.test"
+
+    enum TestOutcome: Equatable {
+        case shown
+        case blocked
+        case failed(String)
+    }
+
+    /// Sample banner from Settings, private text and vehicle name included. The reader pressed a
+    /// button to see it, so no quiet hours or pause holds it, and it shows over Settings itself.
+    func sendTestNotification() async -> TestOutcome {
+        guard available, authorized else { return .blocked }
         let vin = preferences.vin
-        let name = vin.isEmpty ? nil : displayName(forVIN: vin)
-        postNotice(identifier: "hisingen.notice.test",
-                   thread: "hisingen.notices",
-                   title: L10n.text("Test notification"),
-                   body: privateBody(L10n.text("This is how Hisingen alerts will look.")),
-                   subtitle: name, vin: vin.isEmpty ? nil : vin)
+        let content = UNMutableNotificationContent()
+        content.title = L10n.text("Test notification")
+        content.body = privateBody(L10n.text("This is how Hisingen alerts will look."))
+        if !vin.isEmpty { content.subtitle = displayName(forVIN: vin) }
+        content.threadIdentifier = "hisingen.notices"
+        content.interruptionLevel = .active
+        if preferences.notifySounds { content.sound = .default }
+        do {
+            try await dispatcher().add(UNNotificationRequest(identifier: Self.testIdentifier, content: content, trigger: nil))
+            return .shown
+        } catch {
+            return .failed(error.localizedDescription)
+        }
     }
 
     /// Vehicle display name for notification copy: user nickname when set, brand fallback.
@@ -32,6 +47,14 @@ extension Notifier {
 
     func privateBody(_ detailed: String) -> String {
         preferences.privateNotificationDetails ? L10n.text("Open Hisingen for details.") : detailed
+    }
+
+    /// The planner's own banners, under identifiers that carry their switch's delivery choices.
+    func notifyPlanner(_ kind: AlertKind, title: String, body: String) {
+        postNotice(
+            identifier: kind == .plannerPrices ? AlertKind.plannerPricesIdentifier : AlertKind.plannerWindowIdentifier,
+            thread: "hisingen.notices", title: title, body: body
+        )
     }
 
     /// Keyed by title so a repeat of the same notice replaces the banner already on screen
@@ -57,30 +80,59 @@ extension Notifier {
         )
     }
 
-    /// Quiet-hours window check: start == end means "disabled", and a window that wraps
-    /// midnight (22 → 7) matches either side of the day boundary.
-    nonisolated static func isQuietHour(now: Date = Date(), startHour: Int, endHour: Int) -> Bool {
-        guard startHour != endHour else { return false }
-        let hour = Calendar.current.component(.hour, from: now)
-        if startHour < endHour { return hour >= startHour && hour < endHour }
-        return hour >= startHour || hour < endHour
-    }
-
-    /// Sends the banner's text on to the reader's phone. Answers to a button pressed at this Mac stay
-    /// here. A send that fails is logged, because the banner itself still arrives.
-    private func copyToPhone(identifier: String, title: String, body: String, subtitle: String?,
-                             urgency: Urgency, isQuiet: Bool) {
-        guard preferences.phoneAlertsEnabled, !preferences.isDemoMode,
-              !identifier.hasPrefix("hisingen.notice.") || identifier == "hisingen.notice.test" else { return }
+    /// Sends the banner's text on to the reader's phone and calls `onFailure` when it did not arrive.
+    private func copyToPhone(title: String, body: String, subtitle: String?, urgency: Urgency, isQuiet: Bool,
+                             onFailure: @escaping @MainActor () -> Void) {
         let alert = PhoneAlert(title: subtitle.map { "\($0): \(title)" } ?? title, body: body,
                                isUrgent: urgency == .urgent, isQuiet: isQuiet || urgency == .background)
         let sender = phoneAlertSender()
         let logger = logger
-        Task {
+        Task { @MainActor in
             do {
                 try await sender.send(alert)
             } catch {
                 logger.error("Phone alert failed: \(DiagnosticRedaction.describe(error), privacy: .public)")
+                onFailure()
+            }
+        }
+    }
+
+    /// An alert waiting for quiet hours or a pause to end carries this, so a change to either can
+    /// move it.
+    static let heldKey = "held"
+
+    private func trigger(until date: Date) -> UNCalendarNotificationTrigger {
+        // Rounded up: a time already in the past would never fire.
+        let end = Date(timeIntervalSinceReferenceDate: date.timeIntervalSinceReferenceDate.rounded(.up))
+        return UNCalendarNotificationTrigger(
+            dateMatching: Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: end),
+            repeats: false)
+    }
+
+    /// Moves alerts already waiting to when they should arrive now. Resuming delivers them at once,
+    /// and a longer pause keeps them back.
+    func rescheduleHeldAlerts() async {
+        let center = dispatcher()
+        for request in await center.pendingNotificationRequests() where request.content.userInfo[Self.heldKey] != nil {
+            let arrivesAnyway = AlertKind(identifier: request.identifier)
+                .flatMap { preferences.alertDelivery(for: $0).quietHours } ?? false
+            let until = arrivesAnyway ? nil : preferences.alertsHeldUntil()
+            let next = until.map(trigger(until:))
+            if let next, (request.trigger as? UNCalendarNotificationTrigger)?.dateComponents == next.dateComponents { continue }
+            let content = (request.content.mutableCopy() as? UNMutableNotificationContent) ?? UNMutableNotificationContent()
+            if next == nil { content.userInfo[Self.heldKey] = nil }
+            deliver(UNNotificationRequest(identifier: request.identifier, content: content, trigger: next))
+        }
+    }
+
+    /// The add hop is async in the system API; failures are logged rather than dropped silently –
+    /// notification delivery is the primary anomaly channel.
+    private func deliver(_ request: UNNotificationRequest) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do { try await self.dispatcher().add(request) }
+            catch {
+                self.logger.error("Notification \(request.identifier, privacy: .public) rejected: \(DiagnosticRedaction.describe(error), privacy: .public)")
             }
         }
     }
@@ -106,34 +158,27 @@ extension Notifier {
         content.threadIdentifier = thread
         if let category { content.categoryIdentifier = category }
         if let vin { content.userInfo = ["vin": vin] }
-        if urgency.playsSound && preferences.notifySounds { content.sound = .default }
+        let kind = AlertKind(identifier: identifier)
+        let delivery = kind.map(preferences.alertDelivery(for:)) ?? AlertDelivery()
+        // Answers to a button pressed at this Mac stay here.
+        let mayGoToPhone = kind != nil || !identifier.hasPrefix("hisingen.notice.")
+        let places = preferences.alertPlaces(for: delivery, mayGoToPhone: mayGoToPhone)
+        if (delivery.sound ?? urgency.playsSound) && preferences.notifySounds { content.sound = .default }
         content.interruptionLevel = urgency == .urgent ? .timeSensitive
             : (urgency == .background ? .passive : .active)
 
-        let quietApplies = respectQuietHours && !urgency.bypassesQuietHours
-            && preferences.quietHoursEnabled
-            && Self.isQuietHour(startHour: preferences.quietHoursStartHour,
-                                endHour: preferences.quietHoursEndHour)
-        let trigger: UNNotificationTrigger?
-        if quietApplies {
-            // Hold until the window ends rather than dropping the notice entirely.
-            var components = DateComponents()
-            components.hour = preferences.quietHoursEndHour
-            trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
-        } else {
-            trigger = nil
-        }
-        copyToPhone(identifier: identifier, title: title, body: body, subtitle: subtitle,
-                    urgency: urgency, isQuiet: quietApplies)
-        let request = UNNotificationRequest(identifier: identifier, content: content, trigger: trigger)
-        // The add hop is async in the system API; failures are logged rather than dropped
-        // silently – notification delivery is the primary anomaly channel.
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            do { try await self.dispatcher().add(request) }
-            catch {
-                self.logger.error("Notification \(identifier, privacy: .public) rejected: \(DiagnosticRedaction.describe(error), privacy: .public)")
+        // Hold until the quiet window or the pause ends rather than dropping the notice.
+        let arrivesAnyway = delivery.quietHours ?? urgency.bypassesQuietHours
+        let heldUntil = respectQuietHours && !arrivesAnyway ? preferences.alertsHeldUntil() : nil
+        if heldUntil != nil { content.userInfo[Self.heldKey] = true }
+        let request = UNNotificationRequest(identifier: identifier, content: content,
+                                            trigger: heldUntil.map(trigger(until:)))
+        if places.phone {
+            copyToPhone(title: title, body: body, subtitle: subtitle, urgency: urgency, isQuiet: heldUntil != nil) { [weak self] in
+                // Nothing else would show an alert meant only for the phone.
+                if !places.mac { self?.deliver(request) }
             }
         }
+        if places.mac { deliver(request) }
     }
 }

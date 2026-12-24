@@ -19,13 +19,13 @@ extension HisingenContentView {
             let hint = index < 9 ? "⌘\(index + 1)" : nil
             switch tab {
             case .builtIn(.vehicle):
-                items.append(CommandPaletteItem(id: "tab:now", title: L10n.text("Go to Now"), symbol: BuiltInTab.vehicle.symbol, category: .navigation, shortcutHint: hint, keywords: ["now", "overview", "battery", "home"]))
+                items.append(CommandPaletteItem(id: "tab:now", title: L10n.text("Go to Now"), symbol: BuiltInTab.vehicle.symbol, category: .navigation, shortcutHint: hint, keywords: words(["now", "overview", "battery", "home"], "Overview", "Battery", "Range")))
             case .builtIn(.controls):
-                items.append(CommandPaletteItem(id: "tab:plan", title: L10n.text("Go to Plan"), symbol: BuiltInTab.controls.symbol, category: .navigation, shortcutHint: hint, keywords: ["plan", "controls", "climate", "schedule", "charging"]))
+                items.append(CommandPaletteItem(id: "tab:plan", title: L10n.text("Go to Plan"), symbol: BuiltInTab.controls.symbol, category: .navigation, shortcutHint: hint, keywords: words(["plan", "controls", "climate", "schedule", "charging"], "Climate", "Charging", "Schedules", "Routines")))
             case .builtIn(.history):
-                items.append(CommandPaletteItem(id: "tab:log", title: L10n.text("Go to Log"), symbol: BuiltInTab.history.symbol, category: .navigation, shortcutHint: hint, keywords: ["log", "history", "trips", "sessions", "export"]))
+                items.append(CommandPaletteItem(id: "tab:log", title: L10n.text("Go to Log"), symbol: BuiltInTab.history.symbol, category: .navigation, shortcutHint: hint, keywords: words(["log", "history", "trips", "sessions", "export"], "History", "Trips", "Charging Sessions", "Export")))
             case .builtIn(.info):
-                items.append(CommandPaletteItem(id: "tab:car", title: L10n.text("Go to Car"), symbol: BuiltInTab.info.symbol, category: .navigation, shortcutHint: hint, keywords: ["car", "info", "specs", "tyres", "diagnostics"]))
+                items.append(CommandPaletteItem(id: "tab:car", title: L10n.text("Go to Car"), symbol: BuiltInTab.info.symbol, category: .navigation, shortcutHint: hint, keywords: words(["car", "info", "specs", "tyres", "diagnostics"], "Vehicle", "Tyres", "Software", "Location")))
             case .builtIn(.settings):
                 break
             case .custom(let id):
@@ -36,20 +36,20 @@ extension HisingenContentView {
         }
 
         // Window & App
-        items.append(CommandPaletteItem(id: "action:refresh", title: L10n.text("Refresh Telemetry"), symbol: "arrow.clockwise", category: .window, shortcutHint: "⌘R", keywords: ["refresh", "sync", "update"]))
-        items.append(CommandPaletteItem(id: "action:detach", title: L10n.text("Open Dashboard Window"), symbol: "macwindow.on.rectangle", category: .window, shortcutHint: hotkeys.detachDashboard.displayLabel, keywords: ["window", "detach", "dashboard", "history"]))
-        items.append(CommandPaletteItem(id: "action:settings", title: L10n.text("Open Settings"), symbol: "gearshape", category: .window, shortcutHint: "⌘,", keywords: ["settings", "preferences", "account", "hotkeys"]))
+        items.append(CommandPaletteItem(id: "action:refresh", title: L10n.text("Refresh Telemetry"), symbol: "arrow.clockwise", category: .window, shortcutHint: "⌘R", keywords: words(["refresh", "sync", "update"], "Refresh")))
+        items.append(CommandPaletteItem(id: "action:detach", title: L10n.text("Open Dashboard Window"), symbol: "macwindow.on.rectangle", category: .window, shortcutHint: hotkeys.detachDashboard.displayLabel, keywords: words(["window", "detach", "dashboard", "history"], "Window", "Dashboard", "History")))
+        items.append(CommandPaletteItem(id: "action:settings", title: L10n.text("Open Settings"), symbol: "gearshape", category: .window, shortcutHint: "⌘,", keywords: words(["settings", "preferences", "account", "hotkeys"], "Settings", "Account", "Keyboard Shortcuts")))
+
+        // Settings pages, found by the names of the settings on them.
+        for page in SettingsDestination.allCases where page != .overview {
+            items.append(CommandPaletteItem(
+                id: "settings:\(page.rawValue)", title: page.title, subtitle: L10n.text("Settings"), symbol: "gearshape",
+                category: .window, keywords: ["settings"] + page.controlLabels))
+        }
 
         // Vehicles in garage
         for (index, vin) in fleet.vehicles.enumerated() {
-            let snapshot = fleet.snapshot(for: vin)
-            let name = preferences.formattedVehicleTitle(
-                vin: vin,
-                modelName: snapshot?.identity.modelName,
-                modelYear: snapshot?.identity.modelYear,
-                registrationNo: snapshot?.identity.registrationNo,
-                fallbackBrand: snapshot?.model.brand ?? commandBrand
-            )
+            let name = VehicleMenuEntry.name(vin: vin, fleet: fleet, preferences: preferences)
             let hint = index < 9 ? "⌃⌥\(index + 1)" : nil
             items.append(CommandPaletteItem(
                 id: "car:\(vin)",
@@ -58,38 +58,17 @@ extension HisingenContentView {
                 symbol: "car.2",
                 category: .vehicle,
                 shortcutHint: hint,
-                keywords: ["switch", "car", "vehicle", name]
+                keywords: words(["switch", "car", "vehicle", name], "Vehicle")
             ))
         }
 
-        // Remote commands (gated by opt-in feature switches and vehicle capability profile)
-        if let state {
-            let profile = state.capabilityProfile
-            let enabled = preferences.features.enabled
-            let allows: (AppFeature, VehicleCapability) -> Bool = { feature, capability in
-                enabled.contains(feature) && profile.support(for: capability) != .unavailable
-            }
-            if allows(.remoteLocks, .locks) {
-                items.append(CommandPaletteItem(id: "cmd:lock", title: L10n.text("Lock Vehicle"), symbol: "lock", category: .command, keywords: ["lock", "doors", "security"]))
-                if profile.support(for: .remoteUnlock) != .unavailable {
-                    items.append(CommandPaletteItem(id: "cmd:unlock", title: L10n.text("Unlock Vehicle"), symbol: "lock.open", category: .command, keywords: ["unlock", "doors", "security"]))
-                }
-            }
-            if allows(.remoteClimate, .climateStartStop) {
-                items.append(CommandPaletteItem(id: "cmd:climate-start", title: L10n.text("Start Cabin Climate"), symbol: "fan", category: .command, keywords: ["climate", "heat", "cool", "precondition"]))
-                items.append(CommandPaletteItem(id: "cmd:climate-stop", title: L10n.text("Stop Cabin Climate"), symbol: "fan.slash", category: .command, keywords: ["climate", "stop"]))
-            }
-            if allows(.remoteCharging, .chargingScheduleOverride) {
-                items.append(CommandPaletteItem(id: "cmd:charge-now", title: L10n.text("Charge Now"), symbol: "bolt", category: .command, keywords: ["charge", "override", "charging"]))
-            }
-            if allows(.remoteHonkFlash, .honkAndFlash) {
-                items.append(CommandPaletteItem(id: "cmd:honk", title: L10n.text("Honk and Flash Vehicle"), symbol: "horn", category: .command, keywords: ["honk", "flash", "locate", "lights"]))
-            }
-            if allows(.remotePreCleaning, .preCleaning) {
-                items.append(CommandPaletteItem(id: "cmd:preclean", title: L10n.text("Start Cabin Pre-Cleaning"), symbol: "aqi.medium", category: .command, keywords: ["clean", "air", "purify"]))
-            }
-        }
+        if let state { items += CommandPaletteCommands(gate: cardContext(state).gate).offers().map(\.item) }
         return items
+    }
+
+    /// English search words plus what the interface calls the same things.
+    private func words(_ english: [String], _ keys: String...) -> [String] {
+        english + keys.map { L10n.text($0) }
     }
 
     func handleCommandPaletteItem(_ item: CommandPaletteItem) {
@@ -102,19 +81,18 @@ extension HisingenContentView {
         case "action:detach":
             NotificationCenter.default.post(name: .hisingenOpenDetachedDashboard, object: nil)
         case "action:settings": onSettings()
-        case "cmd:lock": onRemoteCommand(.lock)
-        case "cmd:unlock": onRemoteCommand(.unlock)
-        case "cmd:climate-start":
-            onRemoteCommand(AutomationCommandPolicy.SavedClimate(preferences: preferences).startCommand)
-        case "cmd:climate-stop": onRemoteCommand(.stopClimate)
-        case "cmd:charge-now": onRemoteCommand(.startChargingOverride)
-        case "cmd:honk": onRemoteCommand(.honkAndFlash)
-        case "cmd:preclean": onRemoteCommand(.startPreCleaning)
         default:
-            if item.id.hasPrefix("tab:custom:") {
+            if item.category == .command {
+                guard let state else { return }
+                let gate = cardContext(state).gate
+                CommandPaletteCommands(gate: gate).command(for: item.id).map(gate.send)
+            } else if item.id.hasPrefix("tab:custom:") {
                 open(.custom(String(item.id.dropFirst("tab:custom:".count))))
             } else if item.id.hasPrefix("car:") {
                 onSelectCar(String(item.id.dropFirst("car:".count)))
+            } else if item.id.hasPrefix("settings:"),
+                      let page = SettingsDestination(rawValue: String(item.id.dropFirst("settings:".count))) {
+                navigateToSettings(page)
             }
         }
     }

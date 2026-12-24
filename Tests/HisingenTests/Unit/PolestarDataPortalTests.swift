@@ -862,7 +862,7 @@ struct PolestarDataPortalTests {
 
         let rows = ExceptionsCard.attentionRows(state: state, features: features, dismissedSoftwareEventIdentifier: nil)
         #expect(rows.contains { $0.key == L10n.text("Climate System") && $0.value.contains("Interrupted") })
-        #expect(rows.contains { $0.key == L10n.text("Timer Sync") && $0.value.contains("Pending") })
+        #expect(rows.contains { $0.key == L10n.text("Timer Sync") && $0.value == L10n.text("Not confirmed by the car yet") })
 
         // An acknowledged schedule and a clean cabin produce neither row.
         let ackSchedule = VehicleSchedule(

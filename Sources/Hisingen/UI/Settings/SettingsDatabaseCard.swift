@@ -1,10 +1,11 @@
+import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 @testable import HisingenDomain
 @testable import HisingenSupport
 
-/// SQLite storage statistics, maintenance actions, and history exports – extracted from
-/// `SettingsView` so data-management UI lives beside the persistence layer it drives.
+/// Settings → Privacy & Data → History on this Mac: what is kept, getting it out, upkeep, and
+/// erasing it, each in its own group.
 @MainActor
 struct SettingsDatabaseCard: View {
     let state: VehicleState?
@@ -22,10 +23,6 @@ struct SettingsDatabaseCard: View {
 
     @Environment(\.preferencesStore) private var preferences
 
-    /// True only for a few seconds after the action, so the acknowledgement is an acknowledgement
-    /// rather than a label that stays pinned until the next run.
-    @State private var justOptimised = false
-    @State private var justPruned = false
     @State private var isMaintaining = false
     @State private var showPruneConfirmation = false
     @State private var showLocationClearConfirmation = false
@@ -34,11 +31,8 @@ struct SettingsDatabaseCard: View {
     @State private var showFleetWipeConfirmation = false
     @State private var erasePreview = ""
     @State private var showAPIDiagnosticInspector = false
-    @State private var persistLocationHistory = false
-    @State private var retentionDays = 90
-    @State private var eraseHistoryOnSignOut = false
+    @State private var revision = 0
     @State private var feedback: (message: String, isError: Bool)?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var stats = Stats(
         counts: (snapshots: 0, chargingSessions: 0, chargingSamples: 0,
                  batteryHealth: 0, telemetry: 0, commands: 0),
@@ -50,472 +44,214 @@ struct SettingsDatabaseCard: View {
         let sizeBytes: Int64
     }
 
+    private var retentionDays: Int { preferences.historySampleRetentionDays }
+
     var body: some View {
-        let counts = stats.counts
-        let sizeStr = ByteCountFormatter.string(fromByteCount: stats.sizeBytes, countStyle: .file)
-
+        let _ = revision
         confirmationDialogs(
-            Card {
-                VStack(alignment: .leading, spacing: 10) {
-                    headerSection
-                    statsSection(counts: counts, sizeStr: sizeStr)
-
-                    if let incompatibility = database.schemaIncompatibility {
-                        schemaIncompatibilityRow(incompatibility)
-                    }
-
-                    Divider().opacity(HisingenTheme.dividerOpacity)
-
-                    locationHistoryRow
-
-                    Divider().opacity(HisingenTheme.dividerOpacity)
-                        .padding(.vertical, 2)
-
-                    eraseOnSignOutRow
-
-                    Divider().opacity(HisingenTheme.dividerOpacity)
-                        .padding(.vertical, 2)
-
-                    Toggle(L10n.text("Charging Session History"), isOn: Binding(
-                        get: { preferences.storeChargingHistory },
-                        set: {
-                            preferences.storeChargingHistory = $0
-                            onPresentationChanged()
-                        }
-                    ))
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    Text(L10n.text("Keep up to 20 local per-vehicle charging summaries"))
-                        .hisType(.caption)
-                        .foregroundStyle(.secondary)
-                    retentionRow
-
-                    Divider().opacity(HisingenTheme.dividerOpacity)
-                        .padding(.vertical, 2)
-
-                    Text(L10n.text("Exports may contain vehicle identifiers and telemetry. Review files before sharing them."))
-                        .hisType(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    maintenanceSection
-                }
+            VStack(alignment: .leading, spacing: HisingenTheme.sectionSpacing) {
+                historyCard
+                exportCard
+                eraseCard
             }
-            .task {
-                persistLocationHistory = preferences.persistLocationHistory
-                retentionDays = preferences.historySampleRetentionDays
-                eraseHistoryOnSignOut = preferences.eraseHistoryOnSignOut
-                await loadStats()
-            }
+            .task { await loadStats() }
             .sheet(isPresented: $showAPIDiagnosticInspector) {
                 APIDiagnosticInspectorView(fleet: fleet, activeVIN: state?.identity.vin)
             }
         )
     }
 
-    // MARK: - Sections
+    // MARK: - What is kept
 
-    /// The store was written by a newer build. This is where the reader learns why their
-    /// history looks empty and that nothing was deleted, above the controls that would
-    /// otherwise act on a database this build cannot read.
-    @ViewBuilder
-    private func schemaIncompatibilityRow(
-        _ incompatibility: VehicleDatabase.SchemaIncompatibility
-    ) -> some View {
-        Divider().opacity(HisingenTheme.dividerOpacity)
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(HisingenTheme.semanticWarning)
-            Text(incompatibility.message)
-                .hisType(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    @ViewBuilder
-    private var headerSection: some View {
-        CardHeader(symbol: "cylinder.split.1x2", title: L10n.text("SQLite Storage & Data"), color: HisingenTheme.semanticActive)
-    }
-
-    @ViewBuilder
-    private func statsSection(counts: (snapshots: Int, chargingSessions: Int, chargingSamples: Int,
-                                        batteryHealth: Int, telemetry: Int, commands: Int),
-                              sizeStr: String) -> some View {
-        VStack(spacing: 6) {
-            KVRow(L10n.text("Database Engine"), "SQLite 3 · WAL Mode", symbol: "server.rack")
-            KVRow(L10n.text("Storage Size"), sizeStr, symbol: "internaldrive")
-            KVRow(L10n.text("Vehicle Snapshots"), "\(counts.snapshots)", symbol: "car.side")
-            KVRow(L10n.text("Charging Sessions"), "\(counts.chargingSessions) (\(counts.chargingSamples) samples)", symbol: "bolt")
-            KVRow(L10n.text("Battery Health Logs"), "\(counts.batteryHealth)", symbol: "heart")
-            KVRow(L10n.text("Telemetry Entries"), "\(counts.telemetry)", symbol: "chart.xyaxis.line")
-            KVRow(L10n.text("Remote Command Audit"), "\(counts.commands)", symbol: "checklist")
-        }
-    }
-
-    @ViewBuilder
-    private var locationHistoryRow: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "location.slash")
-                .hisType(.body)
-                .foregroundStyle(.secondary)
-                .frame(width: 16)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(L10n.text("Store precise location history"))
-                    .hisType(.label, weight: .medium)
-                Text(L10n.text("Off by default. Live parking location still works, but coordinates are not written to history."))
-                    .hisType(.micro)
-                    .hisCaptionLeading()
-                    .fixedSize(horizontal: false, vertical: true)
-                    .foregroundStyle(.secondary)
+    private var historyCard: some View {
+        let counts = stats.counts
+        let count = { (value: Int) in Format.count(value) }
+        return SettingsCard(
+            L10n.text("History on This Mac"),
+            note: L10n.format("%@ on disk: %@ charging sessions, %@ vehicle readings and %@ remote commands.",
+                              stats.sizeBytes.formatted(.byteCount(style: .file, spellsOutZero: false).locale(L10n.displayLocale)),
+                              count(counts.chargingSessions), count(counts.snapshots + counts.telemetry), count(counts.commands))
+        ) {
+            // The store was written by a newer build. This is where the reader learns why their
+            // history looks empty and that nothing was deleted, above the controls that would
+            // otherwise act on a database this build cannot read.
+            if let incompatibility = database.schemaIncompatibility {
+                SettingsNotice(symbol: "exclamationmark.triangle", title: incompatibility.message)
             }
-            Spacer()
-            Toggle("", isOn: $persistLocationHistory)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .onChange(of: persistLocationHistory) { _, value in
-                    if value {
-                        preferences.persistLocationHistory = true
-                    } else if preferences.persistLocationHistory {
-                        guard selectedVIN != nil else {
-                            // Nothing is loaded to name, and an unnamed clear used to widen
-                            // to every vehicle. Fleet-wide clearing is its own action below.
-                            preferences.persistLocationHistory = false
-                            setFeedback((L10n.text("New locations will no longer be stored. Existing saved locations are kept."), false))
-                            return
-                        }
-                        // Clearing retained coordinates is destructive; keep the
-                        // effective value on until the user confirms it below.
-                        persistLocationHistory = true
-                        showLocationClearConfirmation = true
-                    }
-                }
-                .accessibilityLabel(L10n.text("Store precise location history"))
+            SettingsToggleRow(
+                L10n.text("Charging Session History"),
+                detail: L10n.format("Charging sessions are kept for %d days, monthly totals until you erase the vehicle.",
+                                    VehicleDatabase.sessionRetentionDays),
+                isOn: Binding(get: { preferences.storeChargingHistory }, set: {
+                    preferences.storeChargingHistory = $0
+                    changed()
+                }))
+            SettingsPickerRow(
+                L10n.text("Keep detailed readings for"),
+                detail: L10n.text("The minute-by-minute samples behind the charts."),
+                selection: Binding(get: { retentionDays }, set: {
+                    preferences.historySampleRetentionDays = $0
+                    changed()
+                }), options: [30, 90, 180, 365]) { L10n.format("%d days", $0) }
+            SettingsToggleRow(
+                L10n.text("Store precise location history"),
+                detail: L10n.text("Off by default. Live parking location still works, but coordinates are not written to history."),
+                isOn: locationHistory)
+            SettingsToggleRow(
+                L10n.text("Erase local history on sign out"),
+                detail: L10n.text("Off by default. Signing out keeps charging, trip and health history on this Mac; turn on to remove it with the session."),
+                isOn: Binding(get: { preferences.eraseHistoryOnSignOut }, set: {
+                    preferences.eraseHistoryOnSignOut = $0
+                    changed()
+                }))
         }
     }
 
-    @ViewBuilder
-    private var eraseOnSignOutRow: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "clock.arrow.2.circlepath")
-                .hisType(.body)
-                .foregroundStyle(.secondary)
-                .frame(width: 16)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(L10n.text("Erase local history on sign out"))
-                    .hisType(.label, weight: .medium)
-                Text(L10n.text("Off by default. Signing out keeps charging, trip and health history on this Mac; turn on to remove it with the session."))
-                    .hisType(.micro)
-                    .hisCaptionLeading()
-                    .fixedSize(horizontal: false, vertical: true)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            Toggle("", isOn: $eraseHistoryOnSignOut)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .onChange(of: eraseHistoryOnSignOut) { _, value in
-                    preferences.eraseHistoryOnSignOut = value
-                    NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
-                }
-                .accessibilityLabel(L10n.text("Erase local history on sign out"))
-        }
-    }
-
-    @ViewBuilder
-    private var retentionRow: some View {
-        HStack(spacing: 8) {
-            HisSymbol("calendar.badge.clock")
-                .hisType(.body)
-                .foregroundStyle(.secondary)
-                .frame(width: 16)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(L10n.text("High-volume sample retention"))
-                    .hisType(.label, weight: .medium)
-                Text(L10n.format("Keeps samples %d days and charging sessions %d days. Monthly totals stay until you erase the vehicle.",
-                                 retentionDays, VehicleDatabase.sessionRetentionDays))
-                    .hisType(.micro)
-                    .hisCaptionLeading()
-                    .fixedSize(horizontal: false, vertical: true)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            Picker("", selection: $retentionDays) {
-                ForEach([30, 90, 180, 365], id: \.self) { days in
-                    Text(L10n.format("%d days", days)).tag(days)
-                }
-            }
-            .labelsHidden()
-            .controlSize(.small)
-            .onChange(of: retentionDays) { _, value in preferences.historySampleRetentionDays = value }
-            .accessibilityLabel(L10n.text("High-volume sample retention"))
-        }
-    }
-
-    /// Maintenance actions, status, exports and destructive actions. The animation applies to
-    /// the whole group because `isMaintaining` flips inside Task continuations without a
-    /// transaction; this binding is what crossfades the spinner row in and out.
-    @ViewBuilder
-    private var maintenanceSection: some View {
-        VStack(spacing: 8) {
-            maintenanceButtons
-            maintenanceStatus
-            if let onOpenHistory, state != nil {
-                NavigationRow(title: L10n.text("Export from Log"), action: onOpenHistory)
+    /// Turning this off can also remove what is already stored, so it asks which was meant. The
+    /// switch stays on until the reader answers.
+    private var locationHistory: Binding<Bool> {
+        Binding(get: { preferences.persistLocationHistory }, set: { isOn in
+            if isOn {
+                preferences.persistLocationHistory = true
+                changed()
+            } else if selectedVIN == nil {
+                // Nothing is loaded to name, and an unnamed clear used to widen to every vehicle.
+                // Fleet-wide clearing is its own action below.
+                stopStoringLocations()
             } else {
-                csvExportButtons
+                showLocationClearConfirmation = true
             }
-            backupAndDiagnosticButtons
-            destructiveButtons
+        })
+    }
+
+    private func stopStoringLocations() {
+        preferences.persistLocationHistory = false
+        changed()
+        setFeedback((L10n.text("New locations will no longer be stored. Existing saved locations are kept."), false))
+    }
+
+    private func changed() {
+        revision += 1
+        onPresentationChanged()
+    }
+
+    // MARK: - Getting it out, and upkeep
+
+    private var exportCard: some View {
+        SettingsCard(
+            L10n.text("Export & Maintenance"),
+            note: L10n.text("Exports may contain vehicle identifiers and telemetry. Review files before sharing them.")
+        ) {
+            SettingsRow(L10n.text("Export history"),
+                        detail: selectedVIN == nil ? nil : L10n.text("Tables cover the car on screen, the JSON file every car.")) {
+                exportMenu
+            }
+            if let onOpenHistory, state != nil {
+                NavigationRow(title: L10n.text("Export from Log"),
+                              detail: L10n.text("Choose the period and the columns yourself."), action: onOpenHistory)
+                    .settingsNavigationRow()
+            }
+            SettingsActionRow(
+                title: L10n.text("Diagnostic logs"),
+                detail: L10n.text("Bundles recent app log entries, refresh diagnostics, and redacted API request metadata into one file you can attach to a bug report."),
+                button: L10n.text("Export…")) { onExportDiagnosticLogs?() }
+            SettingsActionRow(
+                title: L10n.text("Live API log"),
+                detail: L10n.text("Shows the in-memory redacted request log with live filters. No raw credentials, VINs, or locations are retained."),
+                button: L10n.text("button.open")) { showAPIDiagnosticInspector = true }
+            SettingsActionRow(
+                title: L10n.text("Compact history file"), detail: L10n.text("Gives unused space back to the disk. Nothing is removed."),
+                button: L10n.text("button.compact")) { runMaintenance(.vacuum) }
+                .disabled(isMaintaining)
+            SettingsActionRow(
+                title: L10n.text("Remove old readings now"),
+                detail: L10n.format("Clears samples older than %d days, which otherwise happens by itself.", retentionDays),
+                button: L10n.text("Remove…")) { showPruneConfirmation = true }
+                .disabled(isMaintaining)
+            status
         }
         .hisAnimation(Motion.stateChange, value: isMaintaining)
     }
 
     @ViewBuilder
-    private var maintenanceButtons: some View {
-        HStack(spacing: 8) {
-            Button {
-                runMaintenance(.vacuum)
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: justOptimised ? "checkmark.circle.fill" : "arrow.triangle.2.circlepath")
-                    Text(justOptimised ? L10n.text("Optimized!") : L10n.text("Vacuum & Checkpoint"))
-                }
-                .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.hisSecondary(justOptimised ? HisingenTheme.semanticGood : nil))
-            .controlSize(.small)
-            .disabled(isMaintaining)
-
-            Button {
-                showPruneConfirmation = true
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: justPruned ? "checkmark.circle.fill" : "clock.arrow.circlepath")
-                    Text(justPruned ? L10n.text("Pruned!") : L10n.text("Prune Old Samples"))
-                }
-                .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.hisSecondary(justPruned ? HisingenTheme.semanticGood : nil))
-            .controlSize(.small)
-            .disabled(isMaintaining)
-        }
-    }
-
-    @ViewBuilder
-    private var maintenanceStatus: some View {
+    private var status: some View {
         if isMaintaining {
             HStack(spacing: 6) {
                 ProgressView().controlSize(.small)
                 Text(L10n.text("Database maintenance in progress…"))
             }
-            .hisType(.caption)
-            .foregroundStyle(.secondary)
+            .hisType(.label)
+            .foregroundStyle(HisingenTheme.inkMuted)
+            .padding(.vertical, 8)
             .accessibilityElement(children: .combine)
             .transition(.opacity)
         }
+        if let feedback { SettingsFeedbackLine(message: feedback.message, isError: feedback.isError) }
+    }
 
-        if let feedback {
-            Label(feedback.message, systemImage: feedback.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                .hisType(.caption, weight: .medium)
-                .foregroundStyle(feedback.isError ? HisingenTheme.semanticCritical : HisingenTheme.semanticGood)
-                .textSelection(.enabled)
-                .transition(.hisDrop)
+    private var exportMenu: some View {
+        let vin = selectedVIN
+        return SettingsMenu(L10n.text("Export"), name: L10n.text("Export history")) {
+            Button(L10n.text("Charging sessions (CSV)")) {
+                exportCSV("charging_sessions", vin) { $0.charging.exportChargingSessionsCSV(for: vin) }
+            }
+            Button(L10n.text("Battery health (CSV)")) {
+                exportCSV("battery_health", vin) { $0.history.exportBatteryHealthCSV(for: vin) }
+            }
+            if let vin {
+                Button(L10n.text("Trips (CSV)")) { exportCSV("telemetry", vin) { $0.history.exportTelemetryCSV(for: vin) } }
+                Button(L10n.text("Remote commands (CSV)")) { exportCSV("command_audit", vin) { $0.history.exportCommandAuditsCSV(for: vin) } }
+                Button(L10n.text("Air quality (CSV)")) { exportCSV("air_quality", vin) { $0.history.exportAirQualityCSV(for: vin) } }
+            }
+            Divider()
+            Button(L10n.text("All History (JSON)"), action: exportEverything)
         }
     }
 
-    @ViewBuilder
-    private var csvExportButtons: some View {
-        HStack(spacing: 8) {
-            Button {
-                let vin = state?.identity.vin
-                exportCSV(suggestedFilename: "charging_sessions_\(vin?.prefix(8) ?? "all").csv") {
-                    $0.charging.exportChargingSessionsCSV(for: vin)
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "square.and.arrow.up")
-                    Text(L10n.text("Export Charging (CSV)"))
-                }
-                .frame(maxWidth: .infinity)
+    private func exportEverything() {
+        // Coordinates are included only when location history is opted in, mirroring the
+        // retention choice above.
+        let includeCoords = preferences.persistLocationHistory
+        let db = database
+        Task { @MainActor in
+            let data: Data? = await Task.detached(priority: .userInitiated) {
+                try? db.exportBackupJSON(includeCoordinates: includeCoords)
+            }.value
+            guard let data else {
+                setFeedback((L10n.text("The backup could not be created."), true))
+                return
             }
-            .buttonStyle(.hisSecondary)
-            .controlSize(.small)
-
-            Button {
-                let vin = state?.identity.vin
-                exportCSV(suggestedFilename: "battery_health_\(vin?.prefix(8) ?? "all").csv") {
-                    $0.history.exportBatteryHealthCSV(for: vin)
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "square.and.arrow.up")
-                    Text(L10n.text("Export Health (CSV)"))
-                }
-                .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.hisSecondary)
-            .controlSize(.small)
+            saveDataWithPanel(suggestedFilename: "hisingen_backup_\(Int(Date().timeIntervalSince1970)).json",
+                              contentType: .json, data: data)
         }
-
-        HStack(spacing: 8) {
-            Button {
-                guard let vin = state?.identity.vin else { return }
-                exportCSV(suggestedFilename: "telemetry_\(vin.prefix(8)).csv") {
-                    $0.history.exportTelemetryCSV(for: vin)
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "square.and.arrow.up")
-                    Text(L10n.text("Export Trips (CSV)"))
-                }
-                .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.hisSecondary)
-            .controlSize(.small)
-            .disabled(state == nil)
-
-            Button {
-                guard let vin = state?.identity.vin else { return }
-                exportCSV(suggestedFilename: "command_audit_\(vin.prefix(8)).csv") {
-                    $0.history.exportCommandAuditsCSV(for: vin)
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "square.and.arrow.up")
-                    Text(L10n.text("Export Commands (CSV)"))
-                }
-                .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.hisSecondary)
-            .controlSize(.small)
-            .disabled(state == nil)
-        }
-
-        Button {
-            guard let vin = state?.identity.vin else { return }
-            exportCSV(suggestedFilename: "air_quality_\(vin.prefix(8)).csv") {
-                $0.history.exportAirQualityCSV(for: vin)
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "square.and.arrow.up")
-                Text(L10n.text("Export Air Quality (CSV)"))
-            }
-            .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.hisSecondary)
-        .controlSize(.small)
     }
 
-    @ViewBuilder
-    private var backupAndDiagnosticButtons: some View {
-        Button {
-            // Full local-history backup across every stored vehicle.
-            // Coordinates are included only when location history is opted in,
-            // mirroring the retention preference elsewhere in this pane.
-            let includeCoords = preferences.persistLocationHistory
-            let db = database
-            Task { @MainActor in
-                let data: Data? = await Task.detached(priority: .userInitiated) {
-                    try? db.exportBackupJSON(includeCoordinates: includeCoords)
-                }.value
-                guard let data else {
-                    setFeedback((L10n.text("The backup could not be created."), true))
-                    return
-                }
-                saveDataWithPanel(
-                    suggestedFilename: "hisingen_backup_\(Int(Date().timeIntervalSince1970)).json",
-                    contentType: .json,
-                    data: data
-                )
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "archivebox")
-                Text(L10n.text("Export All History (JSON)"))
-            }
-            .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.hisSecondary)
-        .controlSize(.small)
+    // MARK: - Erasing
 
-        Button {
-            showAPIDiagnosticInspector = true
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "waveform.path.ecg.rectangle")
-                Text(L10n.text("Inspect Live API Log"))
+    /// Every button names its own scope: the per-vehicle one must not be able to mean "every
+    /// vehicle" by being pressed while no vehicle is loaded.
+    private var eraseCard: some View {
+        SettingsCard(L10n.text("Erase"), note: L10n.text("Each of these asks first and cannot be undone.")) {
+            SettingsActionRow(title: L10n.text("Saved locations of every vehicle"), button: L10n.text("Erase…"), isDestructive: true) {
+                showFleetLocationClearConfirmation = true
             }
-            .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.hisSecondary)
-        .controlSize(.small)
-        .help(L10n.text("Shows the in-memory redacted request log with live filters. No raw credentials, VINs, or locations are retained."))
-
-        Button {
-            onExportDiagnosticLogs?()
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "doc.badge.clock")
-                Text(L10n.text("Export Diagnostic Logs"))
+            .disabled(isMaintaining)
+            SettingsActionRow(title: L10n.text("Everything saved about this vehicle"),
+                              detail: selectedVIN == nil ? L10n.text("No vehicle selected") : nil,
+                              button: L10n.text("Erase…"), isDestructive: true) {
+                guard let vin = selectedVIN else { return }
+                erasePreview = previewText(.vehicle(vin))
+                showWipeConfirmation = true
             }
-            .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.hisSecondary)
-        .controlSize(.small)
-        .help(L10n.text("Bundles recent app log entries, refresh diagnostics, and redacted API request metadata into one file you can attach to a bug report."))
-    }
-
-    @ViewBuilder
-    private var destructiveButtons: some View {
-        Button(role: .destructive) {
-            guard let vin = selectedVIN else { return }
-            erasePreview = previewText(.vehicle(vin))
-            showWipeConfirmation = true
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "trash")
-                Text(L10n.text("Erase This Vehicle’s Local Data"))
+                .disabled(selectedVIN == nil || isMaintaining)
+            SettingsActionRow(title: L10n.text("Everything saved about every vehicle"),
+                              detail: L10n.text("Also removes saved vehicle and home charging sign-ins."),
+                              button: L10n.text("Erase…"), isDestructive: true) {
+                erasePreview = previewText(.all)
+                showFleetWipeConfirmation = true
             }
-            .frame(maxWidth: .infinity)
+                .disabled(isMaintaining)
         }
-        .buttonStyle(.hisSecondary(HisingenTheme.semanticCritical))
-        .controlSize(.small)
-        .disabled(selectedVIN == nil || isMaintaining)
-
-        // Fleet-wide erasing is its own labelled action with its own confirmation:
-        // the per-vehicle button must not be able to mean "every vehicle" by being
-        // pressed while no vehicle is loaded.
-        Button(role: .destructive) {
-            erasePreview = previewText(.all)
-            showFleetWipeConfirmation = true
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "trash.slash")
-                Text(L10n.text("Erase All Local Vehicle Data"))
-            }
-            .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.hisSecondary(HisingenTheme.semanticCritical))
-        .controlSize(.small)
-        .disabled(isMaintaining)
-
-        // The location toggle's dialog can only clear the loaded vehicle, so the
-        // fleet-wide clear needs an entry point of its own.
-        Button(role: .destructive) {
-            showFleetLocationClearConfirmation = true
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "location.slash")
-                Text(L10n.text("Clear All Vehicles’ Locations"))
-            }
-            .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.hisSecondary(HisingenTheme.semanticCritical))
-        .controlSize(.small)
-        .disabled(isMaintaining)
     }
 
     // MARK: - Confirmation dialogs
@@ -545,11 +281,7 @@ struct SettingsDatabaseCard: View {
                 // to stop *recording* location while keeping what already exists had no path at all:
                 // destroy the data or stay opted in.
                 Button(L10n.text("Stop Storing, Keep Locations")) {
-                    // The preference first, so the toggle's own `onChange` sees the effective value already
-                    // off and does not re-open this dialog.
-                    preferences.persistLocationHistory = false
-                    persistLocationHistory = false
-                    setFeedback((L10n.text("New locations will no longer be stored. Existing saved locations are kept."), false))
+                    stopStoringLocations()
                 }
                 // Offered only with a loaded vehicle: this dialog used to clear every vehicle's
                 // coordinates whenever no snapshot was loaded. That is a fleet-wide action, and it has
@@ -621,11 +353,6 @@ struct SettingsDatabaseCard: View {
         case prune(days: Int)
         case clearLocations(VehicleScope)
         case wipe(VehicleScope)
-
-        /// The two maintenance buttons each keep a short-lived checkmark; matched by name
-        /// rather than by equality because the destructive cases carry their target.
-        var isVacuum: Bool { self == .vacuum }
-        var isPrune: Bool { if case .prune = self { return true } else { return false } }
     }
 
     /// The vehicle the destructive actions act on. A snapshot with no VIN is no vehicle: the
@@ -660,23 +387,9 @@ struct SettingsDatabaseCard: View {
         Task { @MainActor in
             do {
                 try await eraser.performInBackground(scope)
-                if case .clearLocations = operation {
-                    // The eraser turned the preference off; mirror that into the toggle above.
-                    persistLocationHistory = false
-                }
                 await loadStats()
-                NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
-                withAnimation(reduceMotion ? nil : Motion.stateChange) {
-                    justOptimised = operation.isVacuum
-                    justPruned = operation.isPrune
-                }
-                Task {
-                    try? await Task.sleep(for: .seconds(Motion.pulseDwell * 3))
-                    withAnimation(reduceMotion ? nil : Motion.stateChange) {
-                        justOptimised = false
-                        justPruned = false
-                    }
-                }
+                // Clearing locations also turns their preference off.
+                revision += 1
                 switch operation {
                 case .vacuum: setFeedback((L10n.text("Database optimization completed."), false))
                 case .prune: setFeedback((L10n.text("Old historical samples were pruned."), false))
@@ -703,17 +416,13 @@ struct SettingsDatabaseCard: View {
         stats = loaded
     }
 
-    private func exportCSV(suggestedFilename: String, generate: @escaping @Sendable (VehicleDatabase) -> String) {
+    private func exportCSV(_ name: String, _ vin: String?, generate: @escaping @Sendable (VehicleDatabase) -> String) {
         let db = database
         Task { @MainActor in
             let csv = await Task.detached(priority: .userInitiated) { generate(db) }.value
-            saveCSVWithPanel(suggestedFilename: suggestedFilename, csvContent: csv)
+            saveDataWithPanel(suggestedFilename: "\(name)_\(vin.map(preferences.exportVINComponent) ?? "all").csv",
+                              contentType: .commaSeparatedText, data: Data(csv.utf8))
         }
-    }
-
-    private func saveCSVWithPanel(suggestedFilename: String, csvContent: String) {
-        saveDataWithPanel(suggestedFilename: suggestedFilename, contentType: .commaSeparatedText,
-                          data: Data(csvContent.utf8))
     }
 
     private func saveDataWithPanel(suggestedFilename: String, contentType: UTType, data: Data) {

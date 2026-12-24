@@ -35,7 +35,8 @@ struct RoutinesCard: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text(L10n.text("Routines"))
-                        .hisType(.heading, weight: .semibold)
+                        .hisType(.displaySmall)
+                        .accessibilityAddTraits(.isHeader)
                     Spacer()
                     Button(L10n.text("New Routine")) {
                         editingRoutine = nil
@@ -47,7 +48,7 @@ struct RoutinesCard: View {
                 }
 
                 if routines.isEmpty {
-                    Text(L10n.text("Save a sequence of commands to send in order, such as starting climate, setting a charge target and locking."))
+                    Text(L10n.text("Save a sequence of commands to send in order, such as starting climate, setting a charge limit and locking."))
                         .hisType(.label)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -65,7 +66,6 @@ struct RoutinesCard: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(14)
         }
         .onAppear { routines = preferences.commandRoutines }
         .sheet(isPresented: $showEditor) {
@@ -95,7 +95,7 @@ struct RoutinesCard: View {
                 editingRoutine = routine
                 showEditor = true
             } label: {
-                Image(systemName: "pencil")
+                Image(systemName: "square.and.pencil")
                     .hisType(.label)
             }
             .buttonStyle(.pressable)
@@ -335,16 +335,11 @@ struct RoutineEditorSheet: View {
     }
 
     private var addStepMenu: some View {
-        Menu {
+        SettingsMenu(L10n.text("Add Step")) {
             ForEach(choices, id: \.identifier) { choice in
                 Button(choice.title) { steps.append(DraftStep(command: choice)) }
             }
-        } label: {
-            Label(L10n.text("Add Step"), systemImage: "plus")
-                .hisType(.label, weight: .medium)
         }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
         .disabled(choices.isEmpty)
     }
 

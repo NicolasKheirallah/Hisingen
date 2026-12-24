@@ -99,7 +99,7 @@ struct MileageLogSheet: View {
             }
             if let message { note(message) }
             if let exportError {
-                Text(exportError).hisType(.micro, weight: .semibold).foregroundStyle(HisingenTheme.semanticCritical)
+                Text(exportError).hisType(.label, weight: .semibold).foregroundStyle(HisingenTheme.semanticCritical)
                     .fixedSize(horizontal: false, vertical: true)
             }
             note(L10n.text("Detected distances come from odometer readings. Check them, and what your tax authority requires, before you file a claim."))
@@ -170,7 +170,7 @@ struct MileageLogSheet: View {
     }
 
     private func note(_ text: String) -> some View {
-        Text(text).hisType(.micro).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Text(text).hisType(.label).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 
     private func storeRate() {

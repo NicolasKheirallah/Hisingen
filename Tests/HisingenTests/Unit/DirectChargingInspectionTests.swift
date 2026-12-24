@@ -18,7 +18,7 @@ struct DirectChargingInspectionTests {
                            paired: Bool = true, source: ChargerSource = .easee) async throws -> (HomeChargingModel, PreferencesStore, UserDefaults) {
         let suite = TestDefaults.suite("io.kheirallah.hisingen.tests.direct-render.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
-        let keychain = KeychainStore(service: suite)
+        let keychain = KeychainStore(service: "io.kheirallah.hisingen.tests.\(UUID())")
         let preferences = PreferencesStore(defaults: defaults, keychain: keychain)
         preferences.features = FeatureSelection(enabled: [.smartChargingPlanner, .remoteCharging])
         let store = HomeChargingStore(defaults: defaults, keychain: keychain)

@@ -101,6 +101,8 @@ struct CommandPaletteView: View {
                                     )
                                 }
                                 .buttonStyle(.plain)
+                                .disabled(!item.isEnabled)
+                                .opacity(item.isEnabled ? 1 : 0.6)
                                 .id(item.id)
                                 .accessibilityAddTraits(index == selectedIndex ? .isSelected : [])
                             }
@@ -148,7 +150,7 @@ struct CommandPaletteView: View {
     }
 
     private func triggerSelected() {
-        guard filtered.indices.contains(selectedIndex) else { return }
+        guard filtered.indices.contains(selectedIndex), filtered[selectedIndex].isEnabled else { return }
         onSelect(filtered[selectedIndex])
     }
 }

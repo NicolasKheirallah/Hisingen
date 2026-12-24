@@ -128,7 +128,7 @@ extension InfoTabView {
             rows.append(KVRow(L10n.text("Condition"), L10n.text(condition), symbol: "cloud"))
         }
         if let humidity = weather.relativeHumidity {
-            rows.append(KVRow(L10n.text("Humidity"), "\(humidity)%", symbol: "humidity"))
+            rows.append(KVRow(L10n.text("Humidity"), Format.percent(Double(humidity)), symbol: "humidity"))
         }
         if let timestamp = weather.timestamp {
             rows.append(KVRow(L10n.text("Observed"), Format.dateTimeFormatter.string(from: timestamp), symbol: "clock"))
@@ -275,7 +275,7 @@ extension InfoTabView {
                 pieces.append(String(format: "%.1f kWh", locale: L10n.displayLocale, wh / 1_000))
             }
             if let percentage = item.percentage {
-                pieces.append(String(format: "(%.0f%%)", locale: L10n.displayLocale, percentage))
+                pieces.append("(\(Format.percent(percentage)))")
             }
             return pieces.count > 1 ? pieces.joined(separator: " ") : nil
         }

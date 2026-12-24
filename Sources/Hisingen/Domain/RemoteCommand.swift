@@ -178,8 +178,8 @@ enum RemoteCommand: Codable, Equatable, Sendable {
         case .stopClimate: return L10n.text("AC (climate) turned off")
         case .startEngine(let minutes): return L10n.format("Engine started (%d min)", minutes)
         case .stopEngine: return L10n.text("Engine stopped")
-        case .startPreCleaning: return L10n.text("Cabin cleaning started")
-        case .stopPreCleaning: return L10n.text("Cabin cleaning stopped")
+        case .startPreCleaning: return L10n.text("Air cleaning started")
+        case .stopPreCleaning: return L10n.text("Air cleaning stopped")
         case .lock, .lockReducedGuard: return L10n.text("Vehicle locked")
         case .unlock: return L10n.text("Vehicle unlocked")
         case .unlockTrunk: return L10n.text("Trunk unlocked")
@@ -190,8 +190,8 @@ enum RemoteCommand: Codable, Equatable, Sendable {
         case .flashLights: return L10n.text("Lights flashed")
         case .honkAndFlash: return L10n.text("Horn and lights activated")
         case .honkHorn: return L10n.text("Horn honked")
-        case .setChargeTarget(let target): return L10n.format("Charge target set to %d%%", target)
-        case .setAmpLimit(let amps): return L10n.format("Charging current set to %d A", amps)
+        case .setChargeTarget(let target): return L10n.format("Charge limit set to %d%%", target)
+        case .setAmpLimit(let amps): return L10n.format("Current limit set to %d A", amps)
         case .startChargingOverride: return L10n.text("Charging started (schedule overridden)")
         case .stopChargingOverride: return L10n.text("Charging schedule resumed")
         case .setGlobalChargeTimer: return L10n.text("Charging schedule saved")
@@ -205,7 +205,7 @@ enum RemoteCommand: Codable, Equatable, Sendable {
         case .updateChargeLocationAlias(_, let alias):
             return L10n.format("Charge location renamed to \"%@\"", alias)
         case .updateChargeLocationAmpLimit(_, let amps):
-            return L10n.format("Location charging current set to %d A", amps)
+            return L10n.format("Location current limit set to %d A", amps)
         case .updateChargeLocationMinimumSoc(_, let soc):
             return L10n.format("Location minimum charge level set to %d%%", soc)
         case .setChargeLocationOptimisedCharging(_, let enabled):
@@ -283,8 +283,8 @@ enum RemoteCommand: Codable, Equatable, Sendable {
         case .stopClimate: return L10n.text("Stop climate")
         case .startEngine(let minutes): return L10n.format("Start engine (%d min)", minutes)
         case .stopEngine: return L10n.text("Stop engine")
-        case .startPreCleaning: return L10n.text("Start cabin cleaning")
-        case .stopPreCleaning: return L10n.text("Stop cabin cleaning")
+        case .startPreCleaning: return L10n.text("Start air cleaning")
+        case .stopPreCleaning: return L10n.text("Stop air cleaning")
         case .lock: return L10n.text("Lock vehicle")
         case .lockReducedGuard: return L10n.text("Lock with reduced guard")
         case .unlock: return L10n.text("Unlock vehicle")
@@ -296,8 +296,8 @@ enum RemoteCommand: Codable, Equatable, Sendable {
         case .flashLights: return L10n.text("Flash lights")
         case .honkAndFlash: return L10n.text("Honk and flash")
         case .honkHorn: return L10n.text("Honk horn")
-        case .setChargeTarget(let target): return L10n.format("Set charge target to %d%%", target)
-        case .setAmpLimit(let amps): return L10n.format("Set charging current to %d A", amps)
+        case .setChargeTarget(let target): return L10n.format("Set charge limit to %d%%", target)
+        case .setAmpLimit(let amps): return L10n.format("Set current limit to %d A", amps)
         case .startChargingOverride: return L10n.text("Charge now (override schedule)")
         case .stopChargingOverride: return L10n.text("Resume charging schedule")
         case .setGlobalChargeTimer: return L10n.text("Save charging schedule")
@@ -311,7 +311,7 @@ enum RemoteCommand: Codable, Equatable, Sendable {
         case .updateChargeLocationAlias(_, let alias):
             return L10n.format("Rename charge location to \"%@\"", alias)
         case .updateChargeLocationAmpLimit(_, let amps):
-            return L10n.format("Set location charging current to %d A", amps)
+            return L10n.format("Set location current limit to %d A", amps)
         case .updateChargeLocationMinimumSoc(_, let soc):
             return L10n.format("Set location minimum charge level to %d%%", soc)
         case .setChargeLocationOptimisedCharging(_, let enabled):
@@ -364,6 +364,9 @@ struct RemoteCommandFeedback: Equatable, Sendable, Identifiable {
         self.remedy = remedy
         self.followUp = followUp
     }
+
+    /// The result as one sentence for VoiceOver.
+    var spoken: String { message.isEmpty ? title : "\(title). \(message)" }
 }
 
 struct RemoteCommandResult: Codable, Equatable, Sendable {
@@ -388,7 +391,7 @@ enum RemoteCommandError: Error, LocalizedError, Equatable, Sendable {
         case .unsupported: return L10n.text("This command is not supported by this vehicle or backend.")
         case .missingContext: return L10n.text("Refresh vehicle data before using this command.")
         case .authorizationRequired:
-            return L10n.text("Remote commands aren't authorized yet. Open Settings → Remote Controls and choose \"Authorize Remote Commands.\"")
+            return L10n.text("Remote commands aren't authorized yet. Open Settings → Connections and choose \"Authorize Remote Commands.\"")
         case .rejected(let message): return message ?? L10n.text("The vehicle rejected the remote command.")
         }
     }

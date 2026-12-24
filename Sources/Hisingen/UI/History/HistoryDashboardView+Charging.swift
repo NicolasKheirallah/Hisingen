@@ -50,6 +50,7 @@ extension HistoryDashboardView {
                             HistorySectionHeading(symbol: "chart.dots.scatter", title: L10n.text("Charging Curve"),
                                        color: HisingenTheme.semanticGood)
                             Spacer()
+                            sessionStepButtons
                             editSessionButton
                             closeSessionButton
                         }
@@ -62,6 +63,7 @@ extension HistoryDashboardView {
                             }
                             Text(L10n.text("No charging samples were recorded for this session."))
                                 .hisType(.caption).foregroundStyle(HisingenTheme.inkMuted)
+                            if selectedSession.endedAt != nil { receipts(for: selectedSession) }
                         } else {
                             ProgressView(L10n.text("Loading charging samples…"))
                                 .controlSize(.small)
@@ -76,7 +78,7 @@ extension HistoryDashboardView {
     private var editSessionButton: some View {
         if let selectedSession, selectedSession.endedAt != nil {
             Button { beginEditingChargingSession(selectedSession) } label: {
-                Image(systemName: "pencil").hisType(.label)
+                Image(systemName: "square.and.pencil").hisType(.label)
             }
             .buttonStyle(.pressable)
             .help(L10n.text("Edit"))
@@ -143,7 +145,7 @@ extension HistoryDashboardView {
                     if selectedSession?.endedAt == nil {
                         HStack(spacing: 3) {
                             LiveDot(color: HisingenTheme.chartPositive)
-                            Text(L10n.text("Live")).hisType(.nano, weight: .bold, design: .rounded)
+                            Text(L10n.text("Live")).hisType(.caption, weight: .bold, design: .rounded)
                             .monospacedDigit()
                         }
                         .padding(.horizontal, 5).padding(.vertical, 2)
@@ -152,13 +154,14 @@ extension HistoryDashboardView {
                     }
                     if let badgeColor = chargingTypeBadgeColor(chargingType) {
                         Text(chargingType.displayName)
-                            .hisType(.nano, weight: .bold, design: .rounded)
+                            .hisType(.caption, weight: .bold, design: .rounded)
                             .monospacedDigit()
                             .padding(.horizontal, 5).padding(.vertical, 2)
                             .background(badgeColor.opacity(0.18), in: RoundedRectangle(cornerRadius: 0))
                             .foregroundStyle(badgeColor)
                     }
                     Spacer()
+                    sessionStepButtons
                     editSessionButton
                     closeSessionButton
                 }
@@ -170,7 +173,7 @@ extension HistoryDashboardView {
                             Label(name, hisSymbol: "mappin.and.ellipse")
                         }
                     }
-                    .hisType(.micro, weight: .medium)
+                    .hisType(.label, weight: .medium)
                     .foregroundStyle(.secondary)
                 }
                 if isAnomalous {
@@ -190,7 +193,7 @@ extension HistoryDashboardView {
                                 .foregroundStyle(HisingenTheme.semanticWarning)
                         }
                     }
-                    .hisType(.micro, weight: .medium).foregroundStyle(.secondary)
+                    .hisType(.label, weight: .medium).foregroundStyle(.secondary)
                 }
                 let timing = curveTimingStats(pluggedMinutes: pluggedMinutes, tenToEighty: tenToEighty,
                                               idleTail: idleTail, lossPct: lossPct)
@@ -207,6 +210,10 @@ extension HistoryDashboardView {
                             }
                         }
                     }
+                }
+                if let session, session.endedAt != nil, let peers = SessionPeers(session, among: snapshot.reportSessions) {
+                    Text(peersText(peers)).hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 ChartSwitcher(.chargingCurve) {
                     sessionCurves(curve, session: session, cheapest: cheapest, tenToEighty: tenToEighty != nil)
@@ -232,13 +239,9 @@ extension HistoryDashboardView {
                     Text(homeCharging?.tibberHome == nil
                          ? L10n.text("No price covers this session. Connect Tibber under Electricity to price it from Tibber's prices.")
                          : L10n.text("No price covers this session. Tibber keeps about a month of prices, and no market prices could be read for these days."))
-                        .hisType(.micro).foregroundStyle(.secondary)
+                        .hisType(.label).foregroundStyle(.secondary)
                         .hisCaptionLeading()
                         .fixedSize(horizontal: false, vertical: true)
-                }
-                if let session, session.endedAt != nil {
-                    SessionReceiptsSection(history: history, vin: state.identity.vin, sessionID: session.id)
-                        .id(session.id)
                 }
                 if let session {
                     wallboxRows(session, acEfficiency: acEfficiency, estimatedLoss: wallboxLoss, cheapest: cheapest)
@@ -259,21 +262,25 @@ extension HistoryDashboardView {
                 Toggle(isOn: $overlayPreviousSession) {
                     Text(selectedSession.map { $0.peakPowerKw >= FastChargeComparison.fastPeakKw } == true
                          ? L10n.text("Compare with previous fast charge")
-                         : L10n.text("Overlay previous session")).hisType(.micro)
+                         : L10n.text("Overlay previous session")).hisType(.label)
                 }
                 .toggleStyle(.checkbox)
                 .controlSize(.mini)
                 .disabled(selectedSession.flatMap { comparisonSession(for: $0) } == nil)
+                .help(L10n.text("Draws the charge before this one in the same period, if there is one."))
                 if overlayPreviousSession, !previousSessionCurve.isEmpty {
                     previousSessionOverlayChart
                         .transition(.hisDrop)
                     fastChargeBands
                 }
                 Text(L10n.text("Curves are drawn from locally recorded polls of vehicle telemetry, so resolution follows how often the vehicle reported while plugged in."))
-                    .hisType(.micro).foregroundStyle(.secondary)
+                    .hisType(.label).foregroundStyle(.secondary)
                     .hisCaptionLeading()
                     .fixedSize(horizontal: false, vertical: true)
-                if !preferences.privacyRedactionEnabled, let session { sessionNoteField(session) }
+                if !preferences.privacyRedactionEnabled, let session {
+                    sessionNoteField(session)
+                    if session.endedAt != nil { receipts(for: session) }
+                }
             }
             // The overlay chart lands one async hop after the toggle flips, so the key
             // covers both the toggle and the loaded curve.
@@ -315,11 +322,25 @@ extension HistoryDashboardView {
     }
 
     private func outsideTemperature(at date: Date) -> String {
-        let nearest = allTimeTelemetryRecords
-            .compactMap { record in record.ambientTemperatureCelsius.map { (abs(record.timestamp.timeIntervalSince(date)), $0) } }
-            .filter { $0.0 <= 2 * 3_600 }
-            .min { $0.0 < $1.0 }
-        return nearest.map { Format.temperature(celsius: $0.1, unit: preferences.temperatureUnit) } ?? L10n.text("unknown")
+        var nearest: (gap: TimeInterval, celsius: Double)?
+        for record in allTimeTelemetryRecords {
+            guard let celsius = record.ambientTemperatureCelsius else { continue }
+            let gap = abs(record.timestamp.timeIntervalSince(date))
+            if gap <= 2 * 3_600, gap < nearest?.gap ?? .infinity { nearest = (gap, celsius) }
+        }
+        guard let nearest else { return L10n.text("unknown") }
+        return Format.temperature(celsius: nearest.celsius, unit: preferences.temperatureUnit)
+    }
+
+    /// Within five percent is the same speed: charging power moves that much with the weather.
+    func peersText(_ peers: SessionPeers) -> String {
+        let usual = Format.powerKw(peers.averagePowerKw)
+        if abs(peers.percentFaster) < 5 {
+            return L10n.format("About as fast as similar charges, which average %@.", usual)
+        }
+        return peers.percentFaster > 0
+            ? L10n.format("%@ faster than similar charges, which average %@.", Format.percent(peers.percentFaster), usual)
+            : L10n.format("%@ slower than similar charges, which average %@.", Format.percent(-peers.percentFaster), usual)
     }
 
     /// Identity for the previous-session overlay animation: the toggle plus the loaded curve.
@@ -544,7 +565,6 @@ extension HistoryDashboardView {
     // MARK: - Charging sessions list
 
     var chargingSessionsCard: some View {
-        let anomalies = snapshot.anomalousSessionIDs
         let matches = filteredSessionsForPicker
         return HistoryCardSurface {
             VStack(alignment: .leading, spacing: 8) {
@@ -552,7 +572,7 @@ extension HistoryDashboardView {
                     HistorySectionHeading(symbol: "bolt", title: L10n.text("Charging Sessions"), color: HisingenTheme.semanticGood)
                     Spacer()
                     Text(L10n.format("%d shown", matches.count))
-                        .hisType(.micro).foregroundStyle(.secondary)
+                        .hisType(.label).foregroundStyle(.secondary)
                     Button(L10n.text("Add Session")) { beginAddingChargingSession() }
                         .buttonStyle(.hisSecondary)
                         .controlSize(.small)
@@ -576,30 +596,17 @@ extension HistoryDashboardView {
                                 count: filteredSessionsForPicker.count, total: chargingSessions.count)
                 }
                 PaginatedSection(items: matches, pageSize: preferences.historyPageSize(for: .historyChargingSessions),
-                                 resetKeys: [sessionSearchText, periodLoadKey, String(describing: sessionFilter)],
+                                 resetKeys: [sessionSearchText, periodScopeKey, String(describing: sessionFilter)],
                                  emptyMessage: L10n.text("No charging sessions match this search.")) { rows, footer in
                     ForEach(rows) { session in
-                        Button {
-                            if selectedSessionID == session.id {
-                                selectedSessionID = nil
-                            } else {
-                                selectedSessionID = session.id
-                                if draws(.historyChargingCurve) { requestHistoryJump("charging-curve") }
-                            }
-                        } label: {
-                            chargingSessionRow(session, flagged: anomalies.contains(session.id))
-                        }
-                        .buttonStyle(.pressable)
-                        .contextMenu {
-                            if session.endedAt != nil {
-                                Button(L10n.text("Edit")) { beginEditingChargingSession(session) }
-                            }
-                        }
+                        chargingSessionButton(session)
                         if session.id != rows.last?.id { Divider().opacity(HisingenTheme.dividerOpacity) }
                     }
                     footer
                 }
-                if embedsChargingCurve, selectedSession != nil {
+                // The curve opens under the tapped row. A session kept from an earlier visit can be on
+                // another page of the list, or filtered out of it, and then its curve stands below.
+                if embedsChargingCurve, selectedSession != nil, !matches.contains(where: { $0.id == selectedSessionID }) {
                     PanelRule()
                     sessionDetail
                         .environment(\.historyCardEmbedded, true)
@@ -607,6 +614,108 @@ extension HistoryDashboardView {
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    func chargingSessionButton(_ session: HistoricalChargingSession, inTimeline: Bool = false) -> some View {
+        let selected = selectedSessionID == session.id
+        Button {
+            selectedSessionID = selected ? nil : session.id
+            if !selected, draws(.historyChargingCurve), !embedsChargingCurve { requestHistoryJump("charging-curve") }
+        } label: {
+            chargingSessionRow(session, flagged: snapshot.anomalousSessionIDs.contains(session.id), inTimeline: inTimeline)
+        }
+        .buttonStyle(.pressable)
+        .contextMenu {
+            if session.endedAt != nil {
+                Button(L10n.text("Edit")) { beginEditingChargingSession(session) }
+                if session.wallbox == nil {
+                    Button(L10n.text("Delete"), role: .destructive) { deleteSession(session) }
+                } else {
+                    Text(L10n.text("Charges your home charger measured can't be deleted"))
+                }
+            }
+        }
+        if selected, embedsChargingCurve {
+            sessionDetail
+                .environment(\.historyCardEmbedded, true)
+                .padding(.leading, 24)
+                .padding(.vertical, 6)
+                .id("charging-curve")
+        }
+    }
+
+    // MARK: - Deleting a session
+
+    /// Hides the session at once and removes it a few seconds later, so Undo needs no restoring. A
+    /// session the home charger measured is not deletable: its next sync would write it again.
+    func deleteSession(_ session: HistoricalChargingSession) {
+        guard session.wallbox == nil, session.endedAt != nil else { return }
+        commitSessionDeletion()
+        if selectedSessionID == session.id { selectedSessionID = nil }
+        sessionPendingDeletion = session
+    }
+
+    /// Hidden under screenshot privacy: a receipt's file name often says where and when.
+    @ViewBuilder
+    func receipts(for session: HistoricalChargingSession) -> some View {
+        if !preferences.privacyRedactionEnabled {
+            SessionReceiptsSection(history: history, vin: session.vin, sessionID: session.id).id(session.id)
+        }
+    }
+
+    func commitSessionDeletion() {
+        guard let session = sessionPendingDeletion else { return }
+        sessionPendingDeletion = nil
+        history.deleteChargingSession(id: session.id, vin: session.vin)
+        for attachment in history.attachments(sessionID: session.id) { _ = history.removeAttachment(id: attachment.id) }
+        bumpRefresh()
+    }
+
+    func expireSessionDeletion() async {
+        guard sessionPendingDeletion != nil else { return }
+        do { try await Task.sleep(for: .seconds(8)) } catch { return }
+        commitSessionDeletion()
+    }
+
+    @ViewBuilder
+    var sessionDeletionNotice: some View {
+        if sessionPendingDeletion != nil {
+            HStack(spacing: 10) {
+                Text(L10n.text("Charging session deleted")).hisType(.label, weight: .medium)
+                Button(L10n.text("Undo")) { sessionPendingDeletion = nil }
+                    .buttonStyle(.hisSecondary)
+                    .controlSize(.small)
+                    .keyboardShortcut("z", modifiers: .command)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(HisingenTheme.chipFill)
+            .transition(.opacity)
+            .padding(.bottom, 12)
+        }
+    }
+
+    /// The session before or after the open one, in the order the list shows.
+    func neighbourSession(_ offset: Int) -> HistoricalChargingSession? {
+        guard let index = chargingSessions.firstIndex(where: { $0.id == selectedSession?.id }),
+              chargingSessions.indices.contains(index + offset) else { return nil }
+        return chargingSessions[index + offset]
+    }
+
+    @ViewBuilder
+    private var sessionStepButtons: some View {
+        let newer = neighbourSession(-1), older = neighbourSession(1)
+        Button { selectedSessionID = newer?.id } label: { Image(systemName: "chevron.up").hisType(.label) }
+            .buttonStyle(.pressable)
+            .disabled(newer == nil)
+            .help(L10n.text("Newer session"))
+            .accessibilityLabel(L10n.text("Newer session"))
+        Button { selectedSessionID = older?.id } label: { Image(systemName: "chevron.down").hisType(.label) }
+            .buttonStyle(.pressable)
+            .disabled(older == nil)
+            .help(L10n.text("Older session"))
+            .accessibilityLabel(L10n.text("Older session"))
     }
 
     func showSessions(matching filter: ChargingSessionFilter) {
@@ -635,7 +744,24 @@ extension HistoryDashboardView {
 
     static let stockholmCalendar = ElectricityPriceService.stockholmCalendar
 
-    func chargingSessionRow(_ session: HistoricalChargingSession, flagged: Bool) -> some View {
+    func sessionTimeText(_ session: HistoricalChargingSession, inTimeline: Bool) -> String {
+        guard let ended = session.endedAt else {
+            return inTimeline ? Format.shortTime(date: session.startedAt) : Format.dateTimeFormatter.string(from: session.startedAt)
+        }
+        let start = inTimeline ? Format.shortTime(date: session.startedAt) : Format.dateTimeFormatter.string(from: session.startedAt)
+        return "\(start)–\(Format.shortTime(date: ended))"
+    }
+
+    private func sessionRowDetail(_ session: HistoricalChargingSession, added: Double) -> String {
+        var parts: [String] = []
+        if !preferences.privacyRedactionEnabled, let name = session.locationName, !name.isEmpty { parts.append(name) }
+        if added > 0.5 { parts.append(Format.signedPercent(added)) }
+        parts.append(Format.energyKwh(session.energyDeliveredKwh))
+        if session.peakPowerKw > 0 { parts.append(Format.powerKw(session.peakPowerKw)) }
+        return parts.joined(separator: " · ")
+    }
+
+    func chargingSessionRow(_ session: HistoricalChargingSession, flagged: Bool, inTimeline: Bool = false) -> some View {
         let cost = session.recordedCostAndCurrency(
             policy: preferences.electricityRatePolicy, fallbackCurrency: preferences.currencySymbol)
             .map { Format.currency($0.amount, symbol: $0.currency) }
@@ -644,54 +770,45 @@ extension HistoryDashboardView {
             HisSymbol(selectedSessionID == session.id ? "chart.dots.scatter" : "bolt.circle")
                 .hisType(.body)
                 .foregroundStyle(selectedSessionID == session.id ? HisingenTheme.accent : .secondary)
+                .frame(width: 16)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
-                    Text(Format.dateTimeFormatter.string(from: session.startedAt))
-                        .hisType(.caption, weight: .semibold)
+                    Text(sessionTimeText(session, inTimeline: inTimeline))
+                        .hisType(.body, weight: .medium)
+                        .foregroundStyle(HisingenTheme.ink)
+                        .monospacedDigit()
                     if flagged {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .hisType(.nano).foregroundStyle(HisingenTheme.semanticWarning)
+                            .hisType(.caption).foregroundStyle(HisingenTheme.semanticWarning)
                     }
                     if session.endedAt == nil {
-                        Text(L10n.text("Active")).hisType(.nano, weight: .bold)
+                        Text(L10n.text("Active")).hisType(.caption, weight: .bold)
                             .padding(.horizontal, 4).padding(.vertical, 1)
                             .background(HisingenTheme.semanticGood.opacity(0.15), in: RoundedRectangle(cornerRadius: 0))
                     }
                 }
-                HStack(spacing: 5) {
-                    if !preferences.privacyRedactionEnabled, let name = session.locationName, !name.isEmpty {
-                        Text(name).lineLimit(1)
-                        .minimumScaleFactor(0.9)
-                        Text("·")
-                    }
-                    if added > 0.5 {
-                        Text(Format.signedPercent(added))
-                        Text("·")
-                    }
-                    Text(Format.energyKwh(session.energyDeliveredKwh))
-                    if session.peakPowerKw > 0 { Text("· " + Format.powerKw(session.peakPowerKw)) }
-                }
-                .hisType(.micro).foregroundStyle(.secondary).lineLimit(1)
-                .minimumScaleFactor(0.9)
+                Text(sessionRowDetail(session, added: added))
+                    .hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
+                    .fixedSize(horizontal: false, vertical: true)
                 if !preferences.privacyRedactionEnabled, let note = sessionNotes[session.id] {
-                    Text(note).hisType(.micro).foregroundStyle(HisingenTheme.inkMuted).lineLimit(1)
+                    Text(note).hisType(.label).foregroundStyle(HisingenTheme.inkMuted).lineLimit(1)
                 }
             }
             Spacer()
             if let fee = overstayFee(for: session) {
                 Label(Format.currency(fee.amount, symbol: fee.rule.currencySymbol), systemImage: "parkingsign")
-                    .hisType(.micro, weight: .medium)
+                    .hisType(.label, weight: .medium)
                     .foregroundStyle(HisingenTheme.semanticWarning)
                     .labelStyle(.titleAndIcon)
                     .help(overstayFeeInfo(fee))
             }
             if let cost {
                 Text(cost)
-                    .hisType(.caption, weight: .bold, design: .rounded)
+                    .hisType(.body, weight: .semibold)
                     .monospacedDigit()
             }
         }
-        .padding(.vertical, 3)
+        .padding(.vertical, 4)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(chargingSessionAccessibilityLabel(session, flagged: flagged, cost: cost, added: added))
@@ -728,13 +845,8 @@ extension HistoryDashboardView {
             ratePolicy: preferences.electricityRatePolicy
         )
         guard monthly.count >= 2 else {
-            return AnyView(HistoryCardSurface {
-                HisingenEmptyState(
-                    symbol: "calendar.badge.clock",
-                    title: L10n.text("Monthly charging comparison needs more data"),
-                    message: L10n.text("Record charging sessions in at least two months to compare them.")
-                )
-            })
+            return AnyView(emptyLine(symbol: "calendar.badge.clock", title: L10n.text("Charging by Month"),
+                                     text: L10n.text("Record charging sessions in at least two months to compare them.")))
         }
         let currency = monthly.compactMap(\.currency).first ?? preferences.currencySymbol
         let mixed = Set(monthly.compactMap(\.currency)).count > 1
@@ -758,6 +870,13 @@ extension HistoryDashboardView {
                 let currentMonth = Calendar.current.dateInterval(of: .month, for: Date())?.start
                 let hasPartialMonth = monthly.contains { $0.month == currentMonth }
                 let monthDates = monthly.map(\.month)
+                if monthly.count == 2 {
+                    ForEach(monthly.reversed()) { bucket in
+                        KVRow(bucket.month.formatted(.dateTime.month(.wide).year().locale(L10n.displayLocale)),
+                              [Format.energyKwh(bucket.energyKwh), bucket.cost.map { Format.currency($0, symbol: bucket.currency ?? currency) }]
+                                  .compactMap { $0 }.joined(separator: " · "))
+                    }
+                } else {
                 ChartSwitcher(.monthlyCharging) {
                     Chart(monthly) { bucket in
                         BarMark(
@@ -770,7 +889,7 @@ extension HistoryDashboardView {
                         .annotation(position: .top, spacing: 2) {
                             if monthly.count <= 8 {
                                 Text(Format.number(bucket.energyKwh, decimals: 0))
-                                    .hisType(.micro).monospacedDigit().foregroundStyle(HisingenTheme.inkMuted)
+                                    .hisType(.label).monospacedDigit().foregroundStyle(HisingenTheme.inkMuted)
                             }
                         }
                     }
@@ -825,6 +944,7 @@ extension HistoryDashboardView {
                 } alternative: { view in
                     monthlyChargingAlternative(view, monthly: monthly, currency: currency, mixed: mixed)
                 }
+                }
                 dataConfidenceNote(for: monthly.map(\.month))
             }
         })
@@ -856,13 +976,8 @@ extension HistoryDashboardView {
             unknownLabel: L10n.text("Unknown location")
         )
         guard stats.count >= 2 else {
-            return AnyView(HistoryCardSurface {
-                HisingenEmptyState(
-                    symbol: "mappin.and.ellipse",
-                    title: L10n.text("Location comparison needs more places"),
-                    message: L10n.text("Record charging sessions at two named locations to compare them.")
-                )
-            })
+            return AnyView(emptyLine(symbol: "mappin.and.ellipse", title: L10n.text("Charging by Location"),
+                                     text: L10n.text("Record charging sessions at two named locations to compare them.")))
         }
         let totalEnergy = max(0.001, stats.reduce(0) { $0 + $1.energyKwh })
         let costRows = HistoryInsights.locationCostRows(
@@ -889,27 +1004,17 @@ extension HistoryDashboardView {
                             locationStat(stat, totalEnergy: totalEnergy)
                         }
                     }
-                    locationCostSummary(costRows)
                 } alternative: { view in
                     if view == .placeTable {
                         placeTable(costRows)
                     } else {
                         locationAlternative(view, rows: costRows)
-                        locationCostSummary(costRows)
                     }
                 }
                 ChargingMapSection(rows: costRows, savedLocations: state.savedChargeLocations,
                                    namedPlaces: snapshot.namedPlaces)
             }
         })
-    }
-
-    @ViewBuilder
-    private func locationCostSummary(_ rows: [HistoryInsights.LocationCostRow]) -> some View {
-        if !rows.isEmpty {
-            Divider().opacity(HisingenTheme.dividerOpacity)
-            locationCostTable(Array(rows.prefix(8)))
-        }
     }
 
     private func locationStat(_ stat: HistoryInsights.LocationStat, totalEnergy: Double) -> some View {
@@ -919,7 +1024,7 @@ extension HistoryDashboardView {
                     .minimumScaleFactor(0.9)
                 Spacer()
                 Text(L10n.format("%d sessions", stat.sessionCount))
-                    .hisType(.micro).foregroundStyle(.secondary)
+                    .hisType(.label).foregroundStyle(.secondary)
             }
             GeometryReader { geo in
                 Rectangle()
@@ -938,48 +1043,16 @@ extension HistoryDashboardView {
                     Text("· " + Format.currency(cost, symbol: currency))
                 }
             }
-            .hisType(.nano).foregroundStyle(.secondary)
+            .hisType(.caption).foregroundStyle(.secondary)
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 
-    /// One row per place and currency. Costs in different currencies stay on separate rows;
-    /// a per-kWh average is shown only where energy was recorded.
-    private func locationCostTable(_ rows: [HistoryInsights.LocationCostRow]) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 5) {
-                GridRow {
-                    Text(L10n.text("Location"))
-                    Text(L10n.text("Sessions")).gridColumnAlignment(.trailing)
-                    Text(L10n.text("Energy")).gridColumnAlignment(.trailing)
-                    Text(L10n.text("Cost")).gridColumnAlignment(.trailing)
-                    Text(L10n.text("Per kWh")).gridColumnAlignment(.trailing)
-                }
-                .hisType(.nano, weight: .semibold).foregroundStyle(.secondary)
-                ForEach(rows) { row in
-                    GridRow {
-                        Text(row.name).lineLimit(1).minimumScaleFactor(0.9)
-                        Text(Format.count(row.sessionCount)).gridColumnAlignment(.trailing)
-                        Text(Format.energyKwh(row.energyKwh)).gridColumnAlignment(.trailing)
-                        // The unknown-currency row keeps its count and energy and leaves the
-                        // cost out, so the column says why the figure is missing.
-                        Text(row.totalCost.map { Format.currency($0, symbol: row.currency) }
-                            ?? L10n.text("Unknown currency"))
-                            .gridColumnAlignment(.trailing)
-                        Text(row.averageCostPerKwh.map { Format.currency($0, symbol: row.currency, decimals: 3) } ?? "–")
-                            .gridColumnAlignment(.trailing)
-                    }
-                }
-            }
-            .hisType(.micro).monospacedDigit().foregroundStyle(.secondary)
-        }
-        .accessibilityElement(children: .contain)
-    }
-
     var chargingHistoryCard: some View {
         let energy = chargingSessions.reduce(0) { $0 + $1.energyDeliveredKwh }
-        let averagePeak = chargingSessions.isEmpty ? 0 : chargingSessions.reduce(0) { $0 + $1.peakPowerKw } / Double(chargingSessions.count)
+        // A session without a power reading stores 0, which is unknown rather than slow.
+        let averagePeak = HistoryInsights.averageObservedPeakKw(chargingSessions)
         let p90Peak = Statistics.percentile(chargingSessions.map(\.peakPowerKw).filter { $0 > 0 }, 90)
         let perWeek = HistoryInsights.sessionsPerWeek(from: chargingSessions)
         let byTimeOfDay = HistoryInsights.energyByTimeOfDay(from: chargingSessions)
@@ -987,7 +1060,7 @@ extension HistoryDashboardView {
         let cost = aggregateChargingCost()
         return HistoryCardSurface {
             VStack(alignment: .leading, spacing: 8) {
-                HistorySectionHeading(symbol: "bolt.badge.clock", title: L10n.text("Charging Trends"), color: HisingenTheme.semanticGood)
+                HistorySectionHeading(symbol: "bolt.badge.clock", title: L10n.text("Charging Trends"), color: HisingenTheme.semanticGood, repeatsGroup: true)
                 if draws(.historyChargingSessions), !byTimeOfDay.isEmpty {
                     Menu(L10n.text("View Sessions")) {
                         ForEach(HistoryInsights.TimeOfDay.allCases.filter { byTimeOfDay[$0] != nil }, id: \.self) { bucket in
@@ -1000,21 +1073,7 @@ extension HistoryDashboardView {
                     }
                     .menuStyle(.borderlessButton)
                     .fixedSize()
-                }
-                KVRow(L10n.text("Sessions"), Format.count(chargingSessions.count), symbol: "number")
-                if let perWeek {
-                    KVRow(L10n.text("Sessions Per Week"), Format.number(perWeek, decimals: 1), symbol: "calendar.badge.clock")
-                }
-                KVRow(L10n.text("Estimated Energy Added"), Format.energyKwh(energy), symbol: "bolt", info: L10n.text("Estimated from stored vehicle telemetry unless a future metered wallbox source is explicitly identified."))
-                if averagePeak > 0 {
-                    KVRow(L10n.text("Average Observed Peak"), Format.powerKw(averagePeak), symbol: "waveform.path.ecg")
-                }
-                if let p90Peak, p90Peak > 0 {
-                    KVRow(L10n.text("Typical Fast Peak (p90)"), Format.powerKw(p90Peak), symbol: "chart.bar.xaxis",
-                          info: L10n.text("90th percentile of session peak power: less skewed by one outlier fast-charge than a plain average."))
-                }
-                if let dominantTimeOfDay, dominantTimeOfDay.value > 0 {
-                    KVRow(L10n.text("Mostly Charges"), L10n.text(dominantTimeOfDay.key.rawValue), symbol: "clock.badge")
+                    .padding(.leading, -3)
                 }
                 if let cost {
                     KVRow(L10n.text("Estimated Cost"), Format.currency(cost.amount, symbol: cost.currency), symbol: "creditcard",
@@ -1031,7 +1090,11 @@ extension HistoryDashboardView {
                           symbol: "creditcard",
                           info: unknownCurrency ? nil : L10n.text("Costs in different currencies are kept separate and are not added together."))
                 }
-                if let split = chargingCostSplit(), !chargingSessions.isEmpty {
+                KVRow(L10n.text("Estimated Energy Added"), Format.energyKwh(energy), symbol: "bolt", info: L10n.text("Estimated from stored vehicle telemetry unless a future metered wallbox source is explicitly identified."))
+                if let cost, energy > 0 {
+                    KVRow(L10n.text("Per kWh"), Format.currency(cost.amount / energy, symbol: cost.currency), symbol: "divide")
+                }
+                if let split = chargingCostSplit(), split.publicCharging.amount > 0, split.home.amount > 0 {
                     KVRow(L10n.text("Home Charging"),
                           Format.currency(split.home.amount, symbol: split.currency),
                           symbol: "house",
@@ -1039,6 +1102,20 @@ extension HistoryDashboardView {
                     KVRow(L10n.text("Public Charging"),
                           Format.currency(split.publicCharging.amount, symbol: split.currency),
                           symbol: "bolt.car")
+                }
+                KVRow(L10n.text("Sessions"), Format.count(chargingSessions.count), symbol: "number")
+                if let perWeek {
+                    KVRow(L10n.text("Sessions Per Week"), Format.number(perWeek, decimals: 1), symbol: "calendar.badge.clock")
+                }
+                if let averagePeak {
+                    KVRow(L10n.text("Average Observed Peak"), Format.powerKw(averagePeak), symbol: "waveform.path.ecg")
+                }
+                if let p90Peak, p90Peak > 0 {
+                    KVRow(L10n.text("Typical Fast Peak (p90)"), Format.powerKw(p90Peak), symbol: "chart.bar.xaxis",
+                          info: L10n.text("90th percentile of session peak power: less skewed by one outlier fast-charge than a plain average."))
+                }
+                if let dominantTimeOfDay, dominantTimeOfDay.value > 0 {
+                    KVRow(L10n.text("Mostly Charges"), L10n.text(dominantTimeOfDay.key.rawValue), symbol: "clock.badge")
                 }
                 spotSavingsRow
                 ChargingSavingsSection(

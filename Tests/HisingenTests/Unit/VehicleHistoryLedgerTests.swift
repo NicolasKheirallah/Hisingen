@@ -170,11 +170,11 @@ struct VehicleHistoryLedgerTests {
         #expect(snapshot.chargingSessions.count == 1)
         #expect(snapshot.chargingSessions.first?.energyDeliveredKwh == 15.8)
         #expect(snapshot.commands.count == 1)
-        #expect(!snapshot.truncated)
+        #expect(snapshot.completeSince == nil)
         #expect(!snapshot.hasHistoryOutsideRange)
         // A row capped exactly at its limit warns that older rows exist.
         let capped = handle.database.history.dashboard(
             vin: vin, range: nil, rowCap: 1, tripLimit: 100, chargingCapacity: 79)
-        #expect(capped.truncated)
+        #expect(capped.completeSince != nil)
     }
 }

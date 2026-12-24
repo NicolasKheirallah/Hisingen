@@ -68,14 +68,14 @@ struct VehicleReadiness {
               let target = state.energy.targetPercentage else {
             var missing: [String] = []
             if !validBattery { missing.append(VehicleReading.battery.title) }
-            if !validTarget { missing.append(L10n.text("Charge target")) }
+            if !validTarget { missing.append(L10n.text("Charge limit")) }
             let message = missing.count == 1
-                ? L10n.format("A current reading is needed for %@.", missing[0])
-                : L10n.text("Fresh battery and charge-target readings are required.")
+                ? L10n.format("No current reading: %@.", missing[0])
+                : L10n.text("A current battery level and charge limit are needed.")
             return .init(message: message, missingInputs: missing)
         }
         if battery >= Double(target) {
-            return .init(message: L10n.text("The reported charge target has been reached."))
+            return .init(message: L10n.text("The charge limit has been reached."))
         }
         guard state.hasFreshReading(.charging, now: now) else {
             return .init(message: L10n.text("No current charging estimate is available for this departure."),

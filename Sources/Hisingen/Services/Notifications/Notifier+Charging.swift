@@ -29,8 +29,8 @@ extension Notifier {
 
     func checkSlowCharging(current: VehicleState) {
         let condition = current.hasFreshReading(.charging) && current.isCharging
-            && (current.energy.powerWatts.map { $0 > 0 && $0 < 2_000 } ?? false)
-        trackSustained(condition: condition, key: "\(current.identity.vin).slow-charging", duration: 15 * 60, enabled: preferences.notifySlowCharging) {
+            && (current.energy.powerWatts.map { $0 > 0 && $0 < preferences.slowChargingWatts } ?? false)
+        trackSustained(condition: condition, key: "\(current.identity.vin).slow-charging", duration: TimeInterval(preferences.slowChargingMinutes * 60), enabled: preferences.notifySlowCharging) {
             let power = current.energy.powerWatts.map(Format.kilowatts) ?? L10n.text("Unavailable")
             self.postNotice(identifier: "hisingen.\(current.identity.vin).slow-charging", thread: "hisingen.charging.\(current.identity.vin)",
                             title: L10n.text("Charging power is unusually low"), body: self.privateBody(power),

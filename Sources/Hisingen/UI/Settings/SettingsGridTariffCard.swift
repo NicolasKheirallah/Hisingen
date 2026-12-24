@@ -15,11 +15,8 @@ struct SettingsGridTariffCard: View {
     @State private var flatText = ""
     @State private var peakText = ""
     @State private var offPeakText = ""
-    @State private var startText = ""
-    @State private var endText = ""
     @State private var fixedText = ""
     @State private var peakRateText = ""
-    @State private var peakCountText = ""
     @State private var comparison: TariffComparison?
 
     private var tariff: GridTariff { model.gridTariff }
@@ -28,34 +25,29 @@ struct SettingsGridTariffCard: View {
 
     var body: some View {
         if model.tibberHome != nil {
-            Card {
-                VStack(alignment: .leading, spacing: 10) {
-                    CardHeader(symbol: "bolt.horizontal", title: L10n.text("Grid Tariff"), color: HisingenTheme.semanticWarning)
-                    Text(L10n.text("Optional. What your grid company charges per kWh on top of Tibber's price. The planner, charger sessions and the house-load costs use it."))
-                        .hisType(.caption).foregroundStyle(HisingenTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
-                    regionPicker
-                    if let suggested = suggestedRegion { regionOffer(suggested) }
-                    if !tariff.region.hasPublishedRates { noRatesNotice }
-                    kindPicker
-                    if tariff.isPreset { presetRows }
-                    if tariff.isPreset, !tariff.belongsToGridCompany(model.tibberHome?.gridCompany) { operatorNotice }
-                    if tariff.kind == .flat { flatRow }
-                    if tariff.kind == .custom { customRows }
-                    if tariff.kind != .none { fixedFeeRow }
-                    if tariff.hasFee { nowRow }
-                    if tariff.isStale() { staleNotice }
-                    if tariff.isPreset { comparisonRows }
-                    tariffFileRows
-                }
+            SettingsCard(
+                L10n.text("Grid Tariff"),
+                note: L10n.text("Optional. What your grid company charges per kWh on top of Tibber's price. The planner, charger sessions and the house-load costs use it.")
+            ) {
+                regionPicker
+                if let suggested = suggestedRegion { regionOffer(suggested) }
+                if !tariff.region.hasPublishedRates { noRatesNotice }
+                kindPicker
+                if tariff.isPreset { presetRows }
+                if tariff.isPreset, !tariff.belongsToGridCompany(model.tibberHome?.gridCompany) { operatorNotice }
+                if tariff.kind == .flat { flatRow }
+                if tariff.kind == .custom { customRows }
+                if tariff.kind != .none { fixedFeeRow }
+                if tariff.hasFee { nowRow }
+                if tariff.isStale() { staleNotice }
+                if Self.comparesTariffs(tariff.kind) { comparisonRows }
+                tariffFileRows
             }
             .onAppear(perform: loadFields)
             .task(id: comparisonKey) { await loadComparison() }
         } else if let onOpenSupplier {
-            Card {
-                VStack(alignment: .leading, spacing: 10) {
-                    CardHeader(symbol: "bolt.horizontal", title: L10n.text("Grid Tariff"), color: HisingenTheme.semanticWarning)
-                    NavigationRow(title: L10n.text("Electricity Supplier"), action: onOpenSupplier)
-                }
+            SettingsCard(L10n.text("Grid Tariff"), note: L10n.text("Connect Tibber first: its price is the one that leaves the grid fee out.")) {
+                NavigationRow(title: L10n.text("Electricity Supplier"), action: onOpenSupplier).settingsNavigationRow()
             }
         }
     }
@@ -73,19 +65,8 @@ struct SettingsGridTariffCard: View {
     // MARK: Country
 
     private var regionPicker: some View {
-        HStack {
-            Text(L10n.text("Grid Tariff Country")).hisType(.body, weight: .medium).foregroundStyle(HisingenTheme.ink)
-            Spacer(minLength: 8)
-            Picker("", selection: regionBinding) {
-                ForEach(GridTariffRegion.allCases) { region in
-                    Text(region.displayName).tag(region)
-                }
-            }
-            .labelsHidden()
-            .accessibilityLabel(L10n.text("Grid Tariff Country"))
-            .controlSize(.small)
-            .frame(maxWidth: 200)
-        }
+        SettingsPickerRow(L10n.text("Grid Tariff Country"), selection: regionBinding,
+                          options: Array(GridTariffRegion.allCases)) { $0.displayName }
     }
 
     private var regionBinding: Binding<GridTariffRegion> {
@@ -112,6 +93,7 @@ struct SettingsGridTariffCard: View {
             .padding(9)
             .frame(maxWidth: .infinity, alignment: .leading)
             .hisNotice(HisingenTheme.semanticWarning)
+            .padding(.vertical, 6)
     }
 
     /// The market the connected Tibber home sits in, when it differs from the one the tariff is
@@ -124,31 +106,19 @@ struct SettingsGridTariffCard: View {
 
     /// Offered rather than applied: crossing a border clears the rates, so the reader asks for it.
     private func regionOffer(_ region: GridTariffRegion) -> some View {
-        HStack(spacing: 6) {
-            HisSymbol("mappin.and.ellipse")
-                .hisType(.caption)
-                .foregroundStyle(HisingenTheme.accent)
-            Text(L10n.format("Tibber puts this home in %@", region.displayName))
-                .hisType(.caption)
-                .foregroundStyle(HisingenTheme.inkMuted)
-            Button(L10n.text("Use")) {
-                guard region != tariff.region else { return }
-                model.updateGridTariff(tariff.moved(to: region))
-                loadFields()
-            }
-            .buttonStyle(.pressable)
-            .controlSize(.small)
-            .accessibilityLabel(L10n.format("Use %@", region.displayName))
-        }
+        SettingsNotice(symbol: "mappin.and.ellipse", title: L10n.format("Tibber puts this home in %@", region.displayName),
+                       tint: HisingenTheme.accent, button: L10n.text("Use")) { chooseRegion(region) }
+            .padding(.vertical, 6)
     }
 
     private var noRatesNotice: some View {
         Text(L10n.format("No published grid rates for %@ in this build. Copy the fee from your invoice and enter it as a custom tariff.",
                          tariff.region.displayName))
-            .hisType(.caption).foregroundStyle(HisingenTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
+            .hisType(.label).foregroundStyle(HisingenTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
             .padding(9)
             .frame(maxWidth: .infinity, alignment: .leading)
             .hisNotice(HisingenTheme.inkMuted)
+            .padding(.vertical, 6)
     }
 
     // MARK: Kind
@@ -158,9 +128,7 @@ struct SettingsGridTariffCard: View {
     }
 
     private var kindPicker: some View {
-        HStack {
-            Text(L10n.text("Tariff")).hisType(.body, weight: .medium).foregroundStyle(HisingenTheme.ink)
-            Spacer(minLength: 8)
+        SettingsRow(L10n.text("Tariff")) {
             Picker("", selection: kindBinding) {
                 Text(L10n.text("No grid fee")).tag(GridTariff.Kind.none)
                 Text(L10n.text("Flat fee")).tag(GridTariff.Kind.flat)
@@ -188,7 +156,7 @@ struct SettingsGridTariffCard: View {
             .labelsHidden()
             .accessibilityLabel(L10n.text("Grid tariff"))
             .controlSize(.small)
-            .frame(maxWidth: 260)
+            .fixedSize()
         }
     }
 
@@ -264,25 +232,23 @@ struct SettingsGridTariffCard: View {
                     L10n.format("%@ %@/kW · top %d", Format.number(peak.ratePerKw, decimals: 2), tariff.region.currencySymbol, peak.topPeaksCount)
                 )
             }
-            KVRow(tariff.isTimeVarying ? L10n.text("High-load time") : L10n.text("Transfer fee"),
-                  L10n.format("%@ öre/kWh", Format.number(tariff.peakOrePerKwh, decimals: 1)))
+            KVRow(tariff.isTimeVarying ? L10n.text("High-load time") : L10n.text("Transfer fee"), perKwh(tariff.peakOrePerKwh))
             if tariff.isTimeVarying {
-                KVRow(L10n.text("Other time"), L10n.format("%@ öre/kWh", Format.number(tariff.offPeakOrePerKwh, decimals: 1)))
+                KVRow(L10n.text("Other time"), perKwh(tariff.offPeakOrePerKwh))
             }
             if tariff.region == .sweden, tariff.kind != .goteborgHouse, tariff.kind != .goteborgApartment {
-                HStack {
-                    Text(L10n.text("Main fuse")).hisType(.body, weight: .medium).foregroundStyle(HisingenTheme.ink)
-                    Spacer(minLength: 8)
-                    Picker("", selection: fuseBinding) {
-                        ForEach(GridTariff.vattenfallFuseSizes, id: \.self) { Text(Format.amps($0)).tag($0) }
-                    }
-                    .labelsHidden()
-                    .accessibilityLabel(L10n.text("Main fuse"))
-                    .controlSize(.small)
-                    .frame(maxWidth: 100)
-                }
+                SettingsPickerRow(L10n.text("Main fuse"), selection: fuseBinding, options: GridTariff.vattenfallFuseSizes) { Format.amps($0) }
             }
         }
+        .padding(.vertical, 6)
+    }
+
+    /// A per-kWh fee in the hundredth of the currency this market prints on its invoice.
+    private func perKwh(_ value: Double) -> String { Self.perKwh(value, region: tariff.region) }
+
+    static func perKwh(_ value: Double, region: GridTariffRegion) -> String {
+        let fee = Format.number(value, decimals: 1)
+        return region == .sweden ? L10n.format("%@ öre/kWh", fee) : L10n.format("%@ %@/kWh", fee, region.feeUnitWord)
     }
 
     private var fuseBinding: Binding<Int> {
@@ -298,7 +264,7 @@ struct SettingsGridTariffCard: View {
     // MARK: Flat and custom
 
     private var flatRow: some View {
-        fieldRow(L10n.text("Fee, öre per kWh"), text: $flatText) { value in
+        fieldRow(isSwedishMarket ? L10n.text("Fee, öre per kWh") : L10n.format("Fee, %@ per kWh", feeUnitWord), text: $flatText) { value in
             var next = GridTariff.flat(orePerKwh: value)
             next.kind = .flat
             next.fixedKrPerYear = tariff.fixedKrPerYear
@@ -307,68 +273,69 @@ struct SettingsGridTariffCard: View {
     }
 
     private var customRows: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 0) {
             fieldRow(highLoadFeeTitle, text: $peakText) { value in update { $0.peakOrePerKwh = value } }
             fieldRow(otherTimeFeeTitle, text: $offPeakText) { value in update { $0.offPeakOrePerKwh = value } }
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(L10n.text("High-load hours")).hisType(.body, weight: .medium).foregroundStyle(HisingenTheme.ink)
-                Spacer(minLength: 8)
-                hourField($startText, label: L10n.text("High-load starts at hour")) { hour in
-                    guard (0...23).contains(hour), hour < tariff.peakEndHour else { return }
-                    update { $0.peakStartHour = hour }
-                }
-                Text("–").hisType(.body).foregroundStyle(HisingenTheme.inkMuted)
-                hourField($endText, label: L10n.text("High-load ends at hour")) { hour in
-                    guard (1...24).contains(hour), hour > tariff.peakStartHour else { return }
-                    update { $0.peakEndHour = hour }
+            SettingsRow(L10n.text("High-load hours")) {
+                HStack(spacing: 6) {
+                    SettingsMenuPicker(L10n.text("High-load starts at hour"), selection: hourBinding(\.peakStartHour),
+                                       options: Array(0..<max(tariff.peakEndHour, 1))) { Format.clockTime(hour: $0) }
+                    Text(L10n.text("to")).hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
+                    SettingsMenuPicker(L10n.text("High-load ends at hour"), selection: hourBinding(\.peakEndHour),
+                                       options: Array(min(tariff.peakStartHour + 1, 24)...24)) { Format.clockTime(hour: $0 % 24) }
                 }
             }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(L10n.text("High-load months")).hisType(.body, weight: .medium).foregroundStyle(HisingenTheme.ink)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(L10n.text("High-load months")).hisType(.body).foregroundStyle(HisingenTheme.ink)
                 monthChips
             }
-            if tariff.capacityPeak != nil || tariff.capacityPeakHistory != nil {
-                DatePicker(L10n.text("Peak fee changes apply from"), selection: $peakFeeFrom, displayedComponents: .date)
-                    .hisType(.body, weight: .medium)
-            }
-            ForEach(tariff.capacityPeakHistory ?? [], id: \.until) { earlier in
-                let fee = earlier.tariff.map {
-                    L10n.format("%@ %@/kW · top %d", Format.number($0.ratePerKw, decimals: 2),
-                                tariff.region.currencySymbol, $0.topPeaksCount)
-                } ?? L10n.text("No peak fee")
-                KVRow(L10n.format("Before %@", Format.dateFormatter.string(from: earlier.until)), fee)
-            }
-            fieldRow(L10n.format("Power-peak fee, %@ per kW a month", tariff.region.currencySymbol), text: $peakRateText) { value in
-                update { next in
-                    guard value > 0 else { next.capacityPeak = nil; return }
-                    var peak = next.capacityPeak ?? CapacityPeakTariff(
-                        ratePerKw: value, topPeaksCount: Int(peakCountText) ?? 3, nightDiscountFactor: 1,
-                        nightStartHour: 22, nightEndHour: 6)
-                    peak.ratePerKw = value
-                    next.capacityPeak = peak
-                }
-            }
-            if tariff.capacityPeak != nil {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(L10n.text("Highest days averaged")).hisType(.body, weight: .medium).foregroundStyle(HisingenTheme.ink)
-                    Spacer(minLength: 8)
-                    hourField($peakCountText, label: L10n.text("Highest days averaged")) { count in
-                        guard (1...31).contains(count) else { return }
-                        update { $0.capacityPeak?.topPeaksCount = count }
-                    }
-                }
-            }
+            .padding(.vertical, SettingsMetrics.rowPadding)
+            peakFeeRows
             TariffPeriodsSection(periods: tariff.extraPeriods ?? []) { periods in
                 update { $0.extraPeriods = periods.isEmpty ? nil : periods }
             }
-            Toggle(isOn: Binding(get: { tariff.peakWeekdaysOnly }, set: { value in update { $0.peakWeekdaysOnly = value } })) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L10n.text("Weekdays only")).hisType(.body, weight: .medium).foregroundStyle(HisingenTheme.ink)
-                    Text(L10n.text("The public holidays Swedish grid companies name, such as Christmas Eve and Good Friday, are not high-load."))
-                        .hisType(.caption).foregroundStyle(HisingenTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
-                }
+            SettingsToggleRow(
+                L10n.text("Weekdays only"),
+                detail: isSwedishMarket ? L10n.text("The public holidays Swedish grid companies name, such as Christmas Eve and Good Friday, are not high-load.") : nil,
+                isOn: Binding(get: { tariff.peakWeekdaysOnly }, set: { value in update { $0.peakWeekdaysOnly = value } }))
+        }
+    }
+
+    @ViewBuilder
+    private var peakFeeRows: some View {
+        if tariff.capacityPeak != nil || tariff.capacityPeakHistory != nil {
+            SettingsRow(L10n.text("Peak fee changes apply from")) {
+                DatePicker("", selection: $peakFeeFrom, displayedComponents: .date)
+                    .labelsHidden()
+                    .controlSize(.small)
+                    .accessibilityLabel(L10n.text("Peak fee changes apply from"))
             }
         }
+        ForEach(tariff.capacityPeakHistory ?? [], id: \.until) { earlier in
+            let fee = earlier.tariff.map {
+                L10n.format("%@ %@/kW · top %d", Format.number($0.ratePerKw, decimals: 2),
+                            tariff.region.currencySymbol, $0.topPeaksCount)
+            } ?? L10n.text("No peak fee")
+            KVRow(L10n.format("Before %@", Format.dateFormatter.string(from: earlier.until)), fee)
+        }
+        fieldRow(L10n.format("Power-peak fee, %@ per kW a month", tariff.region.currencySymbol), text: $peakRateText) { value in
+            update { next in
+                guard value > 0 else { next.capacityPeak = nil; return }
+                var peak = next.capacityPeak ?? CapacityPeakTariff(
+                    ratePerKw: value, topPeaksCount: 3, nightDiscountFactor: 1, nightStartHour: 22, nightEndHour: 6)
+                peak.ratePerKw = value
+                next.capacityPeak = peak
+            }
+        }
+        if let peak = tariff.capacityPeak {
+            SettingsPickerRow(L10n.text("Highest days averaged"), selection: Binding(
+                get: { peak.topPeaksCount }, set: { count in update { $0.capacityPeak?.topPeaksCount = count } }),
+                              options: Array(1...31)) { Format.count($0) }
+        }
+    }
+
+    private func hourBinding(_ path: WritableKeyPath<GridTariff, Int>) -> Binding<Int> {
+        Binding(get: { tariff[keyPath: path] }, set: { hour in update { $0[keyPath: path] = hour } })
     }
 
     private var monthChips: some View {
@@ -420,7 +387,7 @@ struct SettingsGridTariffCard: View {
                      ? L10n.format("About %@ kr a month. For reference only, it is in no per-kWh figure.", amount)
                      : L10n.format("About %@ %@ a month. For reference only, it is in no per-kWh figure.",
                                    amount, tariff.region.currencySymbol))
-                    .hisType(.caption).foregroundStyle(HisingenTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
+                    .hisType(.label).foregroundStyle(HisingenTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -460,6 +427,7 @@ struct SettingsGridTariffCard: View {
             .padding(9)
             .frame(maxWidth: .infinity, alignment: .leading)
             .hisNotice(HisingenTheme.semanticWarning)
+            .padding(.vertical, 6)
     }
 
     // MARK: Comparison
@@ -474,7 +442,7 @@ struct SettingsGridTariffCard: View {
                 KVRow(L10n.format("Time tariff, last %d days", comparison.days), Format.currency(comparison.timeSek, symbol: tariff.region.currencySymbol, decimals: 0))
             }
             Text(comparisonNote(comparison))
-                .hisType(.caption).foregroundStyle(HisingenTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
+                .hisType(.label).foregroundStyle(HisingenTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -487,8 +455,11 @@ struct SettingsGridTariffCard: View {
                            Int((value.highLoadShare * 100).rounded()), Int((breakEven * 100).rounded()))
     }
 
+    static func comparesTariffs(_ kind: GridTariff.Kind) -> Bool { kind == .vattenfallSingle || kind == .vattenfallTime }
+
     private func loadComparison() async {
-        guard tariff.isPreset else { comparison = nil; return }
+        // Both sides of the comparison are Vattenfall's prices, so it answers nothing for anyone else.
+        guard Self.comparesTariffs(tariff.kind) else { comparison = nil; return }
         let to = Date()
         let from = to.addingTimeInterval(-31 * 86_400)
         guard let hours = await model.houseConsumption(from: from, to: to) else { comparison = nil; return }
@@ -499,9 +470,7 @@ struct SettingsGridTariffCard: View {
     // MARK: Field plumbing
 
     private func fieldRow(_ title: String, text: Binding<String>, commit: @escaping (Double) -> Void) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(title).hisType(.body, weight: .medium).foregroundStyle(HisingenTheme.ink)
-            Spacer(minLength: 8)
+        SettingsRow(title) {
             TextField("", text: text)
                 .hisField().frame(width: 90).multilineTextAlignment(.trailing)
                 .accessibilityLabel(title)
@@ -511,15 +480,6 @@ struct SettingsGridTariffCard: View {
                     if let number = Double(cleaned), number.isFinite, number >= 0 { commit(number) }
                 }
         }
-    }
-
-    private func hourField(_ text: Binding<String>, label: String, commit: @escaping (Int) -> Void) -> some View {
-        TextField("", text: text)
-            .hisField().frame(width: 52).multilineTextAlignment(.trailing)
-            .accessibilityLabel(label)
-            .onChange(of: text.wrappedValue) { _, value in
-                if let hour = Int(value.trimmingCharacters(in: .whitespaces)) { commit(hour) }
-            }
     }
 
     private var highLoadFeeTitle: String {
@@ -534,20 +494,20 @@ struct SettingsGridTariffCard: View {
             : L10n.format("Other time fee, %@ per kWh", feeUnitWord)
     }
 
+    @ViewBuilder
     private var tariffFileRows: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ForEach(tariff.earlierRates ?? [], id: \.until) { earlier in
-                KVRow(L10n.format("Before %@", Format.dateFormatter.string(from: earlier.until)),
-                      L10n.format("%@ öre/kWh", Format.number(earlier.peakOrePerKwh, decimals: 1)))
-            }
-            Button(L10n.text("Import tariff file…")) { importTariffFile() }
+        ForEach(tariff.earlierRates ?? [], id: \.until) { earlier in
+            KVRow(L10n.format("Before %@", Format.dateFormatter.string(from: earlier.until)),
+                  L10n.format("%@ öre/kWh", Format.number(earlier.peakOrePerKwh, decimals: 1)))
+        }
+        HStack {
+            Spacer(minLength: 0)
+            Button(L10n.text("Import tariff file…"), action: importTariffFile)
                 .buttonStyle(.hisSecondary)
                 .controlSize(.small)
-            if let tariffFileMessage {
-                Text(tariffFileMessage).hisType(.caption).foregroundStyle(HisingenTheme.inkMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
         }
+        .padding(.vertical, SettingsMetrics.rowPadding)
+        if let tariffFileMessage { SettingsNote(tariffFileMessage) }
     }
 
     private func importTariffFile() {
@@ -591,10 +551,7 @@ struct SettingsGridTariffCard: View {
         flatText = text(tariff.offPeakOrePerKwh)
         peakText = text(tariff.peakOrePerKwh)
         offPeakText = text(tariff.offPeakOrePerKwh)
-        startText = String(tariff.peakStartHour)
-        endText = String(tariff.peakEndHour)
         fixedText = text(tariff.fixedKrPerYear ?? 0)
         peakRateText = text(tariff.capacityPeak?.ratePerKw ?? 0)
-        peakCountText = tariff.capacityPeak.map { String($0.topPeaksCount) } ?? "3"
     }
 }

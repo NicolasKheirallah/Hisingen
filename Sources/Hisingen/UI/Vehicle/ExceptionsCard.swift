@@ -73,7 +73,7 @@ struct ExceptionsCard: View {
         if features.contains(.tyreAndWarnings), let tyres = state.maintenance.details?.tyres {
             let count = tyres.filter { $0.warning.needsAttention }.count
             if count > 0 {
-                rows.append(KVRow(L10n.text("Tyre Pressure"), L10n.format("%d tyre(s) need attention", count), symbol: "circle.grid.2x2", warning: true))
+                rows.append(KVRow(L10n.text("Tyre Pressure"), L10n.format("%d tyres need attention", count), symbol: "circle.grid.2x2", warning: true))
             }
         }
         if features.contains(.tyreAndWarnings) || features.contains(.vehicleHealth), let health = state.maintenance.details {
@@ -88,10 +88,9 @@ struct ExceptionsCard: View {
                 rows.append(KVRow(warning.displayName, L10n.text("Warning"), symbol: "exclamationmark.triangle.fill", warning: true))
             }
         }
-        // The portal reports climate faults as raw wire tokens; they are shown verbatim
-        // (underscores softened) rather than dropped, so a fault never renders as a healthy cabin.
-        if features.contains(.climateStatus), let errors = state.climateStatus?.errors, !errors.isEmpty {
-            let joined = errors.map { $0.replacingOccurrences(of: "_", with: " ").capitalized }.joined(separator: ", ")
+        let faults = (state.climateStatus?.errors ?? []).compactMap(VehicleClimateStatus.climateErrorName)
+        if features.contains(.climateStatus), !faults.isEmpty {
+            let joined = faults.joined(separator: ", ")
             rows.append(KVRow(L10n.text("Climate System"), joined, symbol: "exclamationmark.triangle.fill", warning: true))
         }
         if features.contains(.climateStatus), let warnings = state.climateStatus?.climateWarnings {
@@ -104,9 +103,11 @@ struct ExceptionsCard: View {
         // need no row.
         let unacknowledged = (state.energy.schedules + state.climateTimers)
             .filter { $0.syncNeedsAttention }
-            .compactMap { $0.syncStatus }
-        if let first = unacknowledged.first {
-            let label = first.replacingOccurrences(of: "_", with: " ").capitalized
+            .compactMap { schedule in
+                schedule.syncStatusKind == .pending ? L10n.text("Not confirmed by the car yet")
+                    : schedule.syncStatus.map { L10n.format("Unknown fault (%@)", $0) }
+            }
+        if let label = unacknowledged.first {
             let extra = unacknowledged.count > 1 ? L10n.format(" (+%d more)", unacknowledged.count - 1) : ""
             rows.append(KVRow(L10n.text("Timer Sync"), label + extra, symbol: "clock.badge.exclamationmark", warning: true))
         }

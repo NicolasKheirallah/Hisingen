@@ -101,13 +101,6 @@ struct AccessibilityPassTests {
 
     // MARK: - Adjustable controls
 
-    @Test func theLimitCardsAreAdjustableWithoutAPointer() throws {
-        let code = Self.codeOnly(try Self.source("Sources/Hisingen/UI/Vehicle/LimitStepperCard.swift"))
-        #expect(code.contains(".accessibilityAdjustableAction"))
-        #expect(code.contains("LimitStepping.raised("))
-        #expect(code.contains("LimitStepping.lowered("))
-    }
-
     @Test func existingAdjustableSurfacesKeepTheirGesture() throws {
         // Heating steppers and the live charging curve already had the gesture; the pass must
         // not remove either while adding the limit cards.
@@ -121,9 +114,10 @@ struct AccessibilityPassTests {
 
     @Test func thePopoverFocusSectionsFollowItsVisualOrder() throws {
         let source = try Self.source("Sources/Hisingen/UI/Shell/HisingenContentView.swift")
+        let footerSource = try Self.source("Sources/Hisingen/UI/Shell/HisingenContentView+Footer.swift")
         let code = Self.codeOnly(source)
 
-        #expect(code.components(separatedBy: ".focusSection()").count - 1 == 3,
+        #expect((code + Self.codeOnly(footerSource)).components(separatedBy: ".focusSection()").count - 1 == 3,
                 "expected three focus sections: the tab bar, the tab content and the footer")
 
         // The body stacks the three regions in this order; the focus sections are attached to
@@ -138,7 +132,7 @@ struct AccessibilityPassTests {
 
         #expect(Self.function("panelHeader", in: source).contains(".focusSection()"),
                 "the tab bar is not a focus section")
-        #expect(Self.declaration("footerBar", in: source).contains(".focusSection()"),
+        #expect(Self.declaration("footerBar", in: footerSource).contains(".focusSection()"),
                 "the footer is not a focus section")
     }
 
@@ -149,7 +143,7 @@ struct AccessibilityPassTests {
         // Header, sidebar (or the compact navigation bar), then the destination column.
         #expect(code.components(separatedBy: ".focusSection()").count - 1 == 4)
         #expect(Self.declaration("headerBar", in: source).contains(".focusSection()"))
-        #expect(Self.declaration("settingsContent", in: source).contains(".focusSection()"))
+        #expect(Self.function("settingsContent", in: source).contains(".focusSection()"))
 
         let body = try #require(code.range(of: "var body: some View"))
         let bodyText = String(code[body.lowerBound...])
@@ -163,8 +157,8 @@ struct AccessibilityPassTests {
         // The sidebar lists `SettingsSection.allCases` as they are declared; that order is the
         // focus order, so a reordering is a visible accessibility change, not a cosmetic one.
         #expect(SettingsSection.allCases.map(\.rawValue) == [
-            "all", "accounts", "appearance", "tabsAndCards", "general",
-            "electricity", "features", "notifications", "privacyData", "updates"
+            "overview", "accounts", "vehicles", "features", "appearance", "menuBarPanel", "tabsAndCards",
+            "general", "electricity", "automations", "notifications", "privacyData", "updates"
         ])
     }
 

@@ -11,7 +11,7 @@ struct HomeChargerFaultSection: View {
         let groups = model.faultLog.groups
         if !groups.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                Text(L10n.text("Charger faults")).hisType(.body, weight: .semibold)
+                Text(L10n.text("Charger faults")).hisType(.subhead)
                     .foregroundStyle(HisingenTheme.ink)
                     .accessibilityAddTraits(.isHeader)
                 ForEach(groups) { group in
@@ -30,7 +30,7 @@ struct HomeChargerFaultSection: View {
                     .accessibilityElement(children: .combine)
                 }
                 Text(L10n.text("Only faults seen while Hisingen was running are listed."))
-                    .hisType(.micro).foregroundStyle(HisingenTheme.inkMuted)
+                    .hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

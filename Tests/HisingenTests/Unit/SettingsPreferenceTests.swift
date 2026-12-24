@@ -22,7 +22,7 @@ struct SettingsPreferenceTests {
         let archive = try preferences.exportSettingsPropertyList()
         #expect(PreferencesStore(defaults: defaults).timeFormat == .twelveHour)
 
-        preferences.resetTransferableSettings()
+        preferences.resetAllSettings()
         #expect(preferences.timeFormat == .twentyFourHour)
         try preferences.importSettingsPropertyList(archive)
         #expect(preferences.timeFormat == .twelveHour)

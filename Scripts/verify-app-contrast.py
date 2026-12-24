@@ -20,6 +20,7 @@ What is checked, and against which floor:
   * ``ink`` / ``inkMuted`` against ``canvas`` and against the card        – 4.5:1 (WCAG 1.4.3 AA)
   * ``accent`` as text against the card and its own 12 % wash             – 4.5:1
   * every semantic status token as text, same two surfaces               – 4.5:1
+  * ``activeOn`` as text on ``activeFill``, and the fill against the canvas – 4.5:1 and 3:1
   * ``polestarAmber`` as text against the Polestar canvas                 – 3:1
   * the Increase Contrast card boundary against ``canvas``                – 3:1 (WCAG 1.4.11)
   * each chart series against the card, and the two that share axes        – 3:1 (WCAG 1.4.11)
@@ -324,6 +325,11 @@ def main() -> int:
         print("contrast: could not parse polestarAmber", file=sys.stderr)
         return 1
 
+    polestar_active = _find_dynamic_pair(module, "static let polestarActive")
+    if polestar_active is None:
+        print("contrast: could not parse polestarActive", file=sys.stderr)
+        return 1
+
     boundary = _find_dynamic_pair(combined, "static let cardBoundaryIncreased")
     if boundary is None:
         print("contrast: could not parse cardBoundaryIncreased", file=sys.stderr)
@@ -431,6 +437,17 @@ def main() -> int:
                     foreground.over(canvas[theme][index], TEXT_WASH),
                     TEXT_FLOOR,
                 )
+
+    # Mirrors `Palette.activeFill` and `Palette.activeOn`: amber with black text in Monochrome
+    # Precision, the accent with canvas-coloured text in every other theme.
+    print("Active cards: text on the fill (floor 4.5:1) and the fill on the canvas (floor 3:1)")
+    for theme in THEMES:
+        for appearance, index in (("light", 0), ("dark", 1)):
+            is_polestar = theme == "polestar"
+            fill = polestar_active[index] if is_polestar else accent[theme][index]
+            text = RGB(0.0, 0.0, 0.0) if is_polestar else canvas[theme][index]
+            check(f"{theme}/{appearance} activeOn on activeFill", text, fill, TEXT_FLOOR)
+            check(f"{theme}/{appearance} activeFill on canvas", fill, canvas[theme][index], GRAPHIC_FLOOR)
 
     print("Polestar amber as text on the Polestar canvas (floor 3:1, large text)")
     for appearance, index in (("light", 0), ("dark", 1)):

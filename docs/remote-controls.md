@@ -1,6 +1,6 @@
 # Remote controls
 
-Hisingen can lock the car, start climate, change charging settings and more, depending on the brand, the car and your account. Every remote control is off until you turn it on in **Settings → Features → Remote Controls**.
+Hisingen can lock the car, start climate, change charging settings and more, depending on the brand, the car and your account. Every remote control is off until you turn it on in **Settings → Data & Controls → Remote Controls**.
 
 > [!WARNING]
 > A provider can accept a command before the car carries it out, or without the car carrying it out at all. Do not rely on Hisingen for anything where safety or timing matters.
@@ -17,8 +17,8 @@ Availability always depends on the car, the account and the provider.
 | Horn and lights | Yes | Yes |
 | Windows | Yes | No |
 | Tailgate | Yes | No |
-| Cabin cleaning | Yes | No |
-| Charge target | Yes | No |
+| Air cleaning | Yes | No |
+| Charge limit | Yes | No |
 | Charging current limit | Yes | No |
 | Charge now and resume schedule | Yes | No |
 | Charging schedules | Yes | No |
@@ -33,7 +33,7 @@ All Polestar commands use interfaces that Polestar has not documented for third 
 
 ### Authorizing remote commands (Polestar)
 
-Commands need a second authorization in addition to your Polestar ID sign-in. Choose **Authorize Remote Commands** under **Settings → Accounts → Remote Command Permissions**, or use the banner that appears when a command needs it. If authorization fails, the alert names the step that failed.
+Commands need a second authorization in addition to your Polestar ID sign-in. Choose **Authorize Remote Commands** under **Settings → Connections → Remote Command Permissions**, or use the banner that appears when a command needs it. If authorization fails, the alert names the step that failed.
 
 A Developer Portal connection is read-only. To send commands, use Polestar ID or Augmented mode. See [Polestar setup](install.md#polestar-setup).
 

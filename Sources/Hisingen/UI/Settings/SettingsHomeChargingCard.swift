@@ -27,6 +27,8 @@ struct SettingsHomeChargingCard: View {
     @State var isShared = false
     @State var feeText = "0"
     @State private var confirmsErase = false
+    @State private var confirmsUnpair = false
+    @State private var confirmsSignOut = false
     @State private var showsNexBlueBackfill = false
     // The setup extension shares these fields with the connection picker.
     @State var source: ChargerSource = .homeAssistant
@@ -44,7 +46,6 @@ struct SettingsHomeChargingCard: View {
     var body: some View {
         SettingsConnectedServiceCard(
             title: "Home Charging",
-            symbol: "powerplug",
             detail: "Connect a charger to view its status, control charging, and import sessions."
         ) {
             if model.pairings.isEmpty {
@@ -95,6 +96,27 @@ struct SettingsHomeChargingCard: View {
         } message: {
             Text(L10n.text("The saved token and the charger pairing are deleted. Charging history that was already recorded stays."))
         }
+        .confirmationDialog(L10n.format("Unpair %@?", model.pairing?.chargerName ?? ""), isPresented: $confirmsUnpair, titleVisibility: .visible) {
+            Button(L10n.text("Unpair charger"), role: .destructive) {
+                Task { await model.unpairCancellingPlan(); discovery = nil }
+            }
+            Button(L10n.text("Cancel"), role: .cancel) {}
+        } message: {
+            Text(L10n.text("A plan running on this charger is cancelled. Charging history that was already recorded stays."))
+        }
+        .confirmationDialog(L10n.format("Sign out of %@?", model.pairing?.source.providerName ?? ""), isPresented: $confirmsSignOut, titleVisibility: .visible) {
+            Button(L10n.text("Sign out"), role: .destructive) {
+                do {
+                    try model.signOutDirect()
+                    directChargers = nil
+                    password = ""
+                    removalFailure = nil
+                } catch { removalFailure = CredentialEraseError().localizedDescription }
+            }
+            Button(L10n.text("Cancel"), role: .cancel) {}
+        } message: {
+            Text(L10n.text("The saved sign-in and the charger pairing are deleted. Charging history that was already recorded stays."))
+        }
         .sheet(isPresented: $showsNexBlueBackfill) {
             if let pairing = model.pairing, pairing.source == .nexBlue {
                 NexBlueHistorySheet(model: model, timeZone: pairing.timeZone)
@@ -106,13 +128,9 @@ struct SettingsHomeChargingCard: View {
 
     private var setupView: some View {
         VStack(alignment: .leading, spacing: 10) {
-            field(L10n.text("Charger connection"), detail: nil) {
-                Picker("", selection: $source) {
-                    ForEach(ChargerSource.allCases) { Text($0.providerName).tag($0) }
-                }
-                .pickerStyle(.menu)
-                .labelsHidden()
-                .accessibilityLabel(L10n.text("Charger connection"))
+            SettingsRow(L10n.text("Charger connection"), detail: nil) {
+                SettingsMenuPicker(L10n.text("Charger connection"), selection: $source,
+                                   options: Array(ChargerSource.allCases)) { $0.providerName }
                 .disabled(isSigningIn)
                 .onChange(of: source) { _, _ in directFailure = nil; directChargers = nil; failure = nil }
             }
@@ -123,7 +141,8 @@ struct SettingsHomeChargingCard: View {
     @ViewBuilder
     private var homeAssistantSetup: some View {
         VStack(alignment: .leading, spacing: 10) {
-            field(L10n.text("Home Assistant address"), detail: L10n.text("For example http://homeassistant.local:8123")) {
+            HomeAssistantFinderRow(address: $address)
+            SettingsEntryField(L10n.text("Home Assistant address"), detail: L10n.text("For example http://homeassistant.local:8123")) {
                 TextField("", text: $address)
                     .hisField()
                     .autocorrectionDisabled()
@@ -131,11 +150,11 @@ struct SettingsHomeChargingCard: View {
             }
             cleartextHTTPWarning(address)
             if HomeAssistantAddress.usesCleartextHTTP(address) {
-                toggleRow(L10n.text("Send the token without encryption"),
+                SettingsToggleRow(L10n.text("Send the token without encryption"),
                           detail: L10n.text("Anyone on the network between this Mac and Home Assistant can read it."),
                           isOn: Binding(get: { hasCleartextConsent }, set: { cleartextConsent = $0 ? address : nil }))
             }
-            field(L10n.text("Long-lived access token"),
+            SettingsEntryField(L10n.text("Long-lived access token"),
                   detail: L10n.text("Create it in your Home Assistant profile under Security. It is stored in the macOS Keychain and never exported.")) {
                 SecureField("", text: $token)
                     .hisField()
@@ -150,7 +169,7 @@ struct SettingsHomeChargingCard: View {
                           || (token.isEmpty && !model.hasToken) || !hasCleartextConsent)
                 if model.hasToken && token.isEmpty {
                     Text(L10n.text("A saved token is used."))
-                        .hisType(.caption).foregroundStyle(HisingenTheme.inkMuted)
+                        .hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
                 }
             }
             if let failure {
@@ -171,17 +190,19 @@ struct SettingsHomeChargingCard: View {
             .hisType(.label, weight: .semibold).foregroundStyle(HisingenTheme.ink)
         if !discovery.usedDeviceRegistry {
             Text(L10n.text("This token could not read the device list, so chargers were found by their entity names. An administrator token also finds the serial number."))
-                .hisType(.micro).foregroundStyle(HisingenTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
+                .hisType(.label).foregroundStyle(HisingenTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
             Text(L10n.text("Easee and Zaptec chargers are found through the device list, so they need an administrator token."))
-                .hisType(.micro).foregroundStyle(HisingenTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
+                .hisType(.label).foregroundStyle(HisingenTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
         }
 
-        field(L10n.text("Charger"), detail: discovery.chargers.isEmpty ? L10n.text("No charger was found. Map the entities by hand below.") : nil) {
+        SettingsRow(L10n.text("Charger"), detail: discovery.chargers.isEmpty ? L10n.text("No charger was found. Map the entities by hand below.") : nil) {
             Picker("", selection: $selectedCharger) {
                 Text(L10n.text("Map by hand")).tag("")
                 ForEach(discovery.chargers) { Text($0.name).tag($0.id) }
             }
             .labelsHidden()
+            .controlSize(.small)
+            .fixedSize()
             .accessibilityLabel(L10n.text("Charger"))
             .onChange(of: selectedCharger) { _, id in
                 if let charger = discovery.chargers.first(where: { $0.id == id }) {
@@ -192,7 +213,7 @@ struct SettingsHomeChargingCard: View {
             }
         }
         DisclosureGroup(L10n.text("Entities")) {
-            VStack(spacing: 6) {
+            VStack(spacing: 0) {
                 entityPicker(L10n.text("Charging state"), \.chargingState, domain: "sensor", discovery)
                 entityPicker(L10n.text("Power"), \.power, domain: "sensor", discovery)
                 entityPicker(L10n.text("Session energy"), \.sessionEnergy, domain: "sensor", discovery)
@@ -211,13 +232,15 @@ struct SettingsHomeChargingCard: View {
         .hisType(.body, weight: .medium)
 
         pairingFields(vehicleDetail: L10n.text("Sessions and plans are tied to this vehicle only. A car being near the charger is not enough."))
-        field(L10n.text("Battery sensor for percentage plans"),
-              detail: L10n.text("Optional. A sensor Home Assistant keeps on its own, for example from a Polestar integration.")) {
+        SettingsRow(L10n.text("Battery sensor for percentage plans"),
+                    detail: L10n.text("Optional. A sensor Home Assistant keeps on its own, for example from a Polestar integration.")) {
             Picker("", selection: Binding(get: { map.vehicleBattery ?? "" }, set: { map.vehicleBattery = $0.isEmpty ? nil : $0 })) {
                 Text(L10n.text("None")).tag("")
                 ForEach(discovery.batterySensors) { Text($0.name).tag($0.entityID) }
             }
             .labelsHidden()
+            .controlSize(.small)
+            .fixedSize()
             .accessibilityLabel(L10n.text("Battery sensor"))
         }
         if !map.missingRequired.isEmpty {
@@ -237,26 +260,22 @@ struct SettingsHomeChargingCard: View {
     /// the connection to it; the other keeps its last reading, with the time it was read.
     private var chargerList: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(L10n.text("Chargers"))
-                .hisType(.caption, weight: .semibold)
-                .foregroundStyle(HisingenTheme.inkMuted)
+            SettingsGroupHeading(L10n.text("Chargers"))
             ForEach(model.pairings, id: \.identity) { candidate in
                 let isLive = candidate.identity == model.pairing?.identity
                 Button { model.selectCharger(identity: candidate.identity) } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(candidate.chargerName)
-                                .hisType(.label, weight: .medium)
+                                .hisType(.body)
                                 .foregroundStyle(HisingenTheme.ink)
                             Text(chargerDetail(candidate, isLive: isLive))
-                                .hisType(.micro)
+                                .hisType(.label)
                                 .foregroundStyle(HisingenTheme.inkMuted)
                         }
                         Spacer(minLength: 6)
                         if isLive {
-                            Text(L10n.text("Live connection"))
-                                .hisType(.micro, weight: .medium)
-                                .foregroundStyle(HisingenTheme.accent)
+                            SettingsBadge(L10n.text("Live connection"))
                         }
                     }
                     .contentShape(Rectangle())
@@ -275,7 +294,7 @@ struct SettingsHomeChargingCard: View {
         if HomeAssistantAddress.usesCleartextHTTP(address) {
             Label(L10n.text("Use HTTPS to protect your Home Assistant token."),
                   systemImage: "exclamationmark.triangle")
-                .hisType(.micro)
+                .hisType(.label)
                 .foregroundStyle(HisingenTheme.semanticWarning)
                 .hisCaptionLeading()
                 .fixedSize(horizontal: false, vertical: true)
@@ -332,9 +351,9 @@ struct SettingsHomeChargingCard: View {
         HomeChargerFaultSection(model: model)
         // Charger sessions are only kept when the existing history switch is on, so it sits here
         // beside the row that reports it.
-        toggleRow(L10n.text("Charging Session History"),
+        SettingsToggleRow(L10n.text("Charging Session History"),
                   detail: L10n.text("Needed to keep charger sessions in Hisingen's local history."),
-                  isOn: binder.toggle(\.storeChargingHistory, .presentation))
+                  isOn: binder(\.storeChargingHistory, .presentation))
         HStack(spacing: 8) {
             Button { Task { await model.syncSessions() } } label: { Text(L10n.text("Import sessions now")).frame(minHeight: 24) }
                 .buttonStyle(.hisSecondary)
@@ -350,7 +369,7 @@ struct SettingsHomeChargingCard: View {
         if model.link == .unauthorized, pairing.source.isDirect {
             directReloginForm(pairing)
         } else if model.link == .unauthorized {
-            field(L10n.text("New access token"), detail: L10n.text("Home Assistant rejected the saved token. Paste a new long-lived token to reconnect.")) {
+            SettingsEntryField(L10n.text("New access token"), detail: L10n.text("Home Assistant rejected the saved token. Paste a new long-lived token to reconnect.")) {
                 HStack(spacing: 8) {
                     SecureField("", text: $token)
                         .hisField()
@@ -368,12 +387,12 @@ struct SettingsHomeChargingCard: View {
         }
         if pairing.source.isDirect && pairing.source != .nexBlue {
             Text(L10n.text("Plans run inside Home Assistant. This charger is connected directly, so it offers status, Charge now, Pause and history."))
-                .hisType(.caption).foregroundStyle(HisingenTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
+                .hisType(.label).foregroundStyle(HisingenTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
         }
         // The grid fee is entered once, under Grid Tariff. A fee saved with the charger by an earlier
         // version still wins over it, so it stays visible here until the reader lets it go.
         if pairing.networkFeeOrePerKwh > 0 {
-        field(L10n.text("Network fee, öre per kWh"), detail: L10n.text("Saved with this charger and used instead of Grid Tariff.")) {
+        SettingsEntryField(L10n.text("Network fee, öre per kWh"), detail: L10n.text("Saved with this charger and used instead of Grid Tariff.")) {
             TextField("", text: $feeText, onCommit: { model.updateNetworkFee(Double(feeText.replacingOccurrences(of: ",", with: ".")) ?? 0) })
                 .hisField().frame(width: 90).multilineTextAlignment(.trailing)
                 .accessibilityLabel(L10n.text("Network fee in öre per kWh"))
@@ -384,17 +403,10 @@ struct SettingsHomeChargingCard: View {
             .controlSize(.small)
         }
         HStack(spacing: 8) {
-            Button { Task { await model.unpairCancellingPlan(); discovery = nil } } label: { Text(L10n.text("Unpair charger")).frame(minHeight: 24) }
-                .buttonStyle(.hisSecondary)
+            Button { confirmsUnpair = true } label: { Text(L10n.text("Unpair charger")).frame(minHeight: 24) }
+                .buttonStyle(.hisSecondary(HisingenTheme.semanticCritical))
             if pairing.source.isDirect {
-                Button {
-                    do {
-                        try model.signOutDirect()
-                        directChargers = nil
-                        password = ""
-                        removalFailure = nil
-                    } catch { removalFailure = CredentialEraseError().localizedDescription }
-                } label: { Text(L10n.text("Sign out")).frame(minHeight: 24) }
+                Button { confirmsSignOut = true } label: { Text(L10n.text("Sign out")).frame(minHeight: 24) }
                     .buttonStyle(.hisSecondary(HisingenTheme.semanticCritical))
             } else {
                 Button { confirmsErase = true } label: { Text(L10n.text("Remove token")).frame(minHeight: 24) }
@@ -449,22 +461,26 @@ struct SettingsHomeChargingCard: View {
 
     @ViewBuilder
     func pairingFields(vehicleDetail: String) -> some View {
-        field(L10n.text("Vehicle"), detail: vehicleDetail) {
+        SettingsRow(L10n.text("Vehicle"), detail: vehicleDetail) {
             Picker("", selection: $vin) {
                 ForEach(fleet.vehicles, id: \.self) { Text(vehicleTitle($0)).tag($0) }
             }
             .labelsHidden()
+            .controlSize(.small)
+            .fixedSize()
             .accessibilityLabel(L10n.text("Vehicle"))
         }
-        field(L10n.text("Charge location"), detail: L10n.text("The saved location in the car where this charger stands.")) {
+        SettingsRow(L10n.text("Charge location"), detail: L10n.text("The saved location in the car where this charger stands.")) {
             Picker("", selection: $locationID) {
                 Text(L10n.text("None")).tag("")
                 ForEach(savedLocations) { Text($0.alias.isEmpty ? L10n.text("Unnamed location") : $0.alias).tag($0.id) }
             }
             .labelsHidden()
+            .controlSize(.small)
+            .fixedSize()
             .accessibilityLabel(L10n.text("Charge location"))
         }
-        toggleRow(L10n.text("Other cars also use this charger"),
+        SettingsToggleRow(L10n.text("Other cars also use this charger"),
                   detail: L10n.text("A shared charger only records a session for this vehicle when the car's own charging overlaps it."),
                   isOn: $isShared)
     }
@@ -482,42 +498,15 @@ struct SettingsHomeChargingCard: View {
 
     private func entityPicker(_ title: String, _ keyPath: WritableKeyPath<HomeChargerEntityMap, String?>, domain: String,
                               _ discovery: HomeAssistantDiscovery, optional: Bool = false) -> some View {
-        HStack {
-            Text(title).hisType(.body).foregroundStyle(HisingenTheme.inkMuted)
-            Spacer()
+        SettingsRow(title) {
             Picker("", selection: Binding(get: { map[keyPath: keyPath] ?? "" }, set: { map[keyPath: keyPath] = $0.isEmpty ? nil : $0 })) {
                 Text(optional ? L10n.text("None") : L10n.text("Choose")).tag("")
                 ForEach(discovery.entities.filter { $0.domain == domain }) { Text($0.id).tag($0.id) }
             }
             .labelsHidden()
+            .controlSize(.small)
             .frame(maxWidth: 240)
             .accessibilityLabel(title)
-        }
-    }
-
-    func field<Content: View>(_ title: String, detail: String?, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title).hisType(.body, weight: .medium).foregroundStyle(HisingenTheme.ink)
-                    if let detail {
-                        Text(detail).hisType(.caption).foregroundStyle(HisingenTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                Spacer(minLength: 8)
-            }
-            content()
-        }
-    }
-
-    func toggleRow(_ title: String, detail: String, isOn: Binding<Bool>) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).hisType(.body, weight: .medium).foregroundStyle(HisingenTheme.ink)
-                Text(detail).hisType(.caption).foregroundStyle(HisingenTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer()
-            Toggle("", isOn: isOn).toggleStyle(.switch).controlSize(.small).labelsHidden().accessibilityLabel(title)
         }
     }
 
@@ -566,6 +555,49 @@ struct SettingsHomeChargingCard: View {
         pairing.entityFingerprints = HomeChargerMappingCheck.fingerprints(map: map, states: discovery.states)
         model.pair(pairing)
         self.discovery = nil
+    }
+}
+
+/// Home Assistant servers that announce themselves on this network. Looks only when asked, because
+/// the first look makes macOS ask for access to the local network.
+@MainActor
+private struct HomeAssistantFinderRow: View {
+    @Binding var address: String
+    @State private var finder = HomeAssistantFinder()
+    @State private var isLooking = false
+
+    var body: some View {
+        SettingsRow(L10n.text("Find on this network"), detail: detail) {
+            if finder.servers.isEmpty {
+                Button(finder.isDenied ? L10n.text("Try Again") : isLooking ? L10n.text("Looking…") : L10n.text("Find")) {
+                    isLooking = true
+                    finder.start()
+                }
+                .buttonStyle(.hisSecondary)
+                .controlSize(.small)
+                .disabled(isLooking && !finder.isDenied)
+            } else {
+                SettingsMenu(L10n.text("Choose"), name: L10n.text("Find on this network")) {
+                    ForEach(finder.servers) { server in
+                        Button(L10n.format("%@ · %@", server.name, server.address)) { address = server.address }
+                    }
+                }
+            }
+        }
+        .onDisappear { finder.stop() }
+        // Servers answer one at a time, so a single one is only taken once the others had their chance,
+        // and never over an address the reader typed.
+        .task(id: finder.servers) {
+            guard finder.servers.count == 1, let only = finder.servers.first else { return }
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled, address.isEmpty { address = only.address }
+        }
+    }
+
+    private var detail: String? {
+        if finder.isDenied { return L10n.text("Allow Hisingen under Local Network in System Settings, then try again.") }
+        if !finder.servers.isEmpty { return L10n.format("%d found", finder.servers.count) }
+        return isLooking ? L10n.text("Nothing found yet. You can also type the address.") : nil
     }
 }
 

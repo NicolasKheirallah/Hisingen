@@ -6,7 +6,6 @@ import SwiftUI
 struct SettingsServiceOverview: View {
     @ObservedObject var model: HomeChargingModel
     @ObservedObject var meter: HouseMeterModel
-    let provider: String
     var brands: [VehicleBrand] = []
     var activeBrand: VehicleBrand = .polestar
     var failures: [ProviderServiceFailure] = []
@@ -61,33 +60,33 @@ struct SettingsServiceOverview: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(L10n.text("Connected Services"))
-                .hisType(.body, weight: .medium)
-                .foregroundStyle(HisingenTheme.ink)
-                .accessibilityAddTraits(.isHeader)
+        SettingsCard(L10n.text("Connected Services"), accessory: {
+            if model.isSignedIn || meter.meter != nil {
+                Button(L10n.text("Refresh")) {
+                    if model.isSignedIn { model.refreshNow() }
+                    if meter.meter != nil { meter.refreshNow() }
+                }
+                .buttonStyle(.hisSecondary)
+                .controlSize(.small)
+                .disabled(model.link == .connecting || meter.link == .connecting)
+            }
+        }, content: {
             // Services that need attention come first.
-            ForEach(rows.sorted { $0.problem && !$1.problem }) { row in
-                service(row.target, row.status, contact: row.contact, problem: row.problem)
+            ForEach(rows.filter(\.problem) + rows.filter { !$0.problem }) { row in
+                NavigationRow(title: row.title, detail: detail(row)) { open(row.target) }.settingsNavigationRow()
             }
-            HStack(spacing: 8) {
-                if let testAccount {
-                    Button(isChecking ? L10n.text("Checking…") : L10n.text("Check Connections")) {
-                        Task { await check(testAccount) }
-                    }
-                    .disabled(isChecking)
-                    .help(L10n.text("Reads from each connected service once. Nothing is changed or sent to the car."))
-                }
-                if model.isSignedIn || meter.meter != nil {
-                    Button(L10n.text("Refresh")) {
-                        if model.isSignedIn { model.refreshNow() }
-                        if meter.meter != nil { meter.refreshNow() }
-                    }
-                    .disabled(model.link == .connecting || meter.link == .connecting)
+            if let testAccount {
+                SettingsRow(L10n.text("Check Connections"),
+                            detail: L10n.text("Reads from each connected service once. Nothing is changed or sent to the car.")) {
+                    Button(isChecking ? L10n.text("Checking…") : L10n.text("Check")) { Task { await check(testAccount) } }
+                        .buttonStyle(.hisSecondary)
+                        .controlSize(.small)
+                        .disabled(isChecking)
+                        .accessibilityLabel(L10n.text("Check Connections"))
                 }
             }
-            if let checkup { result(checkup) }
-        }
+            if let checkup { result(checkup).padding(.vertical, 8) }
+        })
     }
 
     private struct Row: Identifiable {
@@ -95,6 +94,8 @@ struct SettingsServiceOverview: View {
         let status: String
         var contact: Date? = nil
         var problem = false
+        var name: String? = nil
+        var title: String { name ?? target.title }
         var id: SettingsDestination { target }
     }
 
@@ -104,8 +105,7 @@ struct SettingsServiceOverview: View {
          Row(target: .electricitySupplier, status: supplier, problem: model.tibberProblem != nil),
          Row(target: .houseMeter, status: Self.meterStatus(meter.link), contact: meter.lastContact,
              problem: Self.needsAttention(meter.link)),
-         Row(target: .electricity, status: provider),
-         Row(target: .notifications, status: phoneAlerts ? L10n.text("Saved") : L10n.text("Not set up"))]
+         Row(target: .notifications, status: phoneAlerts ? L10n.text("On") : L10n.text("Off"), name: L10n.text("Phone Alerts"))]
     }
 
     private func check(_ testAccount: (VehicleBrand) async -> ConnectionCheck) async {
@@ -128,14 +128,14 @@ struct SettingsServiceOverview: View {
                  ? L10n.format("Everything answered at %@.", Format.dateTimeFormatter.string(from: checkup.checkedAt))
                  : L10n.format("Problems found: %d. Checked %@.", checkup.problems,
                                Format.dateTimeFormatter.string(from: checkup.checkedAt)))
-                .hisType(.label, weight: .medium)
+                .hisType(.body)
             ForEach(checkup.items) { item in
                 VStack(alignment: .leading, spacing: 4) {
                     Label(item.title, systemImage: item.fix == nil ? "checkmark.circle" : "exclamationmark.triangle")
-                        .hisType(.label, weight: .medium)
+                        .hisType(.body)
                         .foregroundStyle(item.fix == nil ? HisingenTheme.ink : HisingenTheme.semanticWarning)
                     Text(item.detail)
-                        .hisType(.caption)
+                        .hisType(.label)
                         .foregroundStyle(HisingenTheme.inkMuted)
                         .fixedSize(horizontal: false, vertical: true)
                     if let fix = item.fix { fixButton(fix) }
@@ -149,6 +149,7 @@ struct SettingsServiceOverview: View {
         switch fix {
         case .signIn(let brand):
             Button(L10n.format("Sign in to %@ again", brand.displayName)) { signIn(brand) }
+                .buttonStyle(.hisSecondary)
                 .controlSize(.small)
                 .help(L10n.text("Your other cars, settings and history stay as they are."))
         case .homeCharging: settingsButton(.homeCharging)
@@ -160,13 +161,13 @@ struct SettingsServiceOverview: View {
     }
 
     private func settingsButton(_ target: SettingsDestination) -> some View {
-        Button(L10n.format("Open %@", target.title)) { open(target) }.controlSize(.small)
+        Button(L10n.format("Open %@", target.title)) { open(target) }
+            .buttonStyle(.hisSecondary)
+            .controlSize(.small)
     }
 
-    private func service(_ target: SettingsDestination, _ status: String, contact: Date? = nil,
-                         problem: Bool = false) -> some View {
-        let status = problem ? L10n.format("%@ · %@", L10n.text("Needs Attention"), status) : status
-        let detail = contact.map { L10n.format("%@ · %@", status, Format.dateTimeFormatter.string(from: $0)) } ?? status
-        return NavigationRow(title: target.title, detail: detail) { open(target) }
+    private func detail(_ row: Row) -> String {
+        let status = row.problem ? L10n.format("%@ · %@", L10n.text("Needs Attention"), row.status) : row.status
+        return row.contact.map { L10n.format("%@ · %@", status, Format.dateTimeFormatter.string(from: $0)) } ?? status
     }
 }

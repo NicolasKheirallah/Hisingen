@@ -71,13 +71,14 @@ struct AutomationRuleCheckTests {
     @Test func aReadingDuringAPauseDoesNotFireWhenItEnds() async {
         let preferences = PreferencesStore(defaults: UserDefaults(suiteName: "pause-\(UUID().uuidString)")!)
         preferences.conditionTriggers = [ConditionTrigger(event: .batteryBelow, batteryPercent: 50, command: .lock)]
-        var paused = true
+        @MainActor final class Pause { var isOn = true }
+        let pause = Pause()
         var sent = 0
         let controller = ConditionTriggerController(
             preferences: preferences, send: { _, _ in sent += 1; return .sent }, runRoutine: { _, _ in .sent },
-            currentPrice: { nil }, isPaused: { _ in paused })
+            currentPrice: { nil }, isPaused: { _ in pause.isOn })
         for level in [60.0, 40.0] { await controller.vehicleStateDidUpdate(vehicle(battery: level)) }
-        paused = false
+        pause.isOn = false
         await controller.vehicleStateDidUpdate(vehicle(battery: 39))
         #expect(sent == 0)
         for level in [60.0, 40.0] { await controller.vehicleStateDidUpdate(vehicle(battery: level)) }

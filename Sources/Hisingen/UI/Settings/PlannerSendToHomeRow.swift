@@ -11,25 +11,27 @@ struct PlannerSendToHomeRow: View {
     @State private var isWorking = false
     @State private var problem: String?
 
+    @ViewBuilder
     var body: some View {
         if model.macPlanCharger(for: vin) != nil {
-            VStack(alignment: .leading, spacing: 4) {
-                if model.ownsPlan(for: vin) {
-                    Text(L10n.text("Home Assistant is running this car’s plan. This Mac sends no start or stop."))
-                        .hisType(.caption)
-                        .foregroundStyle(HisingenTheme.inkMuted)
+            if model.ownsPlan(for: vin) {
+                SettingsRow(L10n.text("Home Assistant"),
+                            detail: L10n.text("Home Assistant is running this car’s plan. This Mac sends no start or stop."),
+                            isDependent: true) {
                     button(L10n.text("Cancel Home Assistant Plan")) { try await model.cancelPlan() }
-                } else {
-                    Text(L10n.text("Home Assistant can run these times while this Mac sleeps. Later price changes do not move them."))
-                        .hisType(.caption)
-                        .foregroundStyle(HisingenTheme.inkMuted)
+                }
+            } else {
+                SettingsRow(L10n.text("Home Assistant"),
+                            detail: L10n.text("Home Assistant can run these times while this Mac sleeps. Later price changes do not move them."),
+                            isDependent: true) {
                     button(L10n.text("Send Plan to Home Assistant")) { try await model.sendMacPlan(vin: vin) }
                 }
-                if let problem {
-                    Text(problem).hisType(.caption).foregroundStyle(HisingenTheme.semanticWarning)
-                }
             }
-            .fixedSize(horizontal: false, vertical: true)
+            if let problem {
+                InlineValidationLabel(message: problem)
+                    .padding(.leading, SettingsMetrics.dependentInset)
+                    .padding(.vertical, 6)
+            }
         }
     }
 

@@ -13,7 +13,7 @@ struct HomeChargerMappingFindings: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(finding.role.title).hisType(.body, weight: .medium).foregroundStyle(HisingenTheme.ink)
                     if let entity = finding.entityID {
-                        Text(entity).hisType(.micro).foregroundStyle(HisingenTheme.inkMuted)
+                        Text(entity).hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
                     }
                     Text(finding.explanation)
                         .hisType(.label)
@@ -73,12 +73,13 @@ struct HomeChargerMappingSection: View {
             }
             HomeChargerMappingFindings(findings: report.findings)
             DisclosureGroup(L10n.text("Change entities")) {
-                VStack(spacing: 6) {
+                VStack(spacing: 0) {
                     ForEach(HomeChargerEntityRole.allCases, id: \.self) { picker($0, report) }
                 }
                 .padding(.top, 6)
             }
-            .hisType(.body, weight: .medium)
+            .disclosureGroupStyle(WholeRowDisclosureStyle())
+        .hisType(.body)
             ForEach(report.findings.filter { $0.suggestion != nil && map[keyPath: $0.role.keyPath] == $0.entityID }) { finding in
                 if let suggestion = finding.suggestion {
                     Button { map[keyPath: finding.role.keyPath] = suggestion } label: {
@@ -101,9 +102,7 @@ struct HomeChargerMappingSection: View {
     private func picker(_ role: HomeChargerEntityRole, _ report: HomeChargerMappingReport) -> some View {
         let current = map[keyPath: role.keyPath] ?? ""
         let choices = report.states.filter { $0.domain == role.domain }.map(\.entityID).sorted()
-        return HStack {
-            Text(role.title).hisType(.body).foregroundStyle(HisingenTheme.inkMuted)
-            Spacer()
+        return SettingsRow(role.title) {
             Picker("", selection: Binding(get: { current },
                                           set: { map[keyPath: role.keyPath] = $0.isEmpty ? nil : $0 })) {
                 Text(role.isRequired ? L10n.text("Choose") : L10n.text("None")).tag("")
@@ -112,6 +111,7 @@ struct HomeChargerMappingSection: View {
                 ForEach(choices, id: \.self) { Text($0).tag($0) }
             }
             .labelsHidden()
+            .controlSize(.small)
             .frame(maxWidth: 240)
             .accessibilityLabel(role.title)
         }

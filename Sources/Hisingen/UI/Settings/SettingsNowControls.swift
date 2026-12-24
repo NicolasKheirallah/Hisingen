@@ -17,58 +17,38 @@ struct SettingsNowControls: View {
     /// Which control cards sit under the car on Now, drawn as the cards themselves. A chosen tile
     /// carries its position on Now; the order is the order the reader picked them in.
     var body: some View {
-        return VStack(alignment: .leading, spacing: 8) {
-            Text(L10n.text("Controls on Now"))
-                .hisType(.label, weight: .semibold)
-                .foregroundStyle(HisingenTheme.ink)
-                .accessibilityAddTraits(.isHeader)
-            Text(L10n.text("Choose the control cards shown under the car. Each still needs its remote feature turned on."))
-                .hisType(.caption)
-                .foregroundStyle(HisingenTheme.inkMuted)
-                .fixedSize(horizontal: false, vertical: true)
-            Toggle(L10n.text("Compact summary"), isOn: binder.toggle(\.compactNowSummary, .panelLayout))
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .settingsMatch(L10n.text("Compact summary"))
-            if !vin.isEmpty {
-                Toggle(L10n.text("Customize controls for this vehicle"), isOn: Binding(
-                    get: { preferences.customNowControls(for: vin) != nil },
-                    set: { enabled in
-                        preferences.setCustomNowControls(enabled ? preferences.nowQuickControls : nil, for: vin)
-                        binder.bump()
-                        binder.notify(.panelLayout)
-                    }
-                ))
-                .toggleStyle(.switch)
-                .settingsMatch(L10n.text("Customize controls for this vehicle"))
-                .controlSize(.small)
-            }
-            if let first = chosen.first, chosen.count > 1 {
-                Picker(L10n.text("First control"), selection: Binding(
-                    get: { first },
-                    set: { primary in save([primary] + chosen.filter { $0 != primary }) }
-                )) {
-                    ForEach(chosen, id: \.self) { Text($0.title).tag($0) }
-                }
-                .settingsMatch(L10n.text("First control"))
-            }
+        SettingsCard(L10n.text("Controls on Now"),
+                     note: L10n.text("Choose the control cards shown under the car. Each still needs its remote feature turned on.")) {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), spacing: 8, alignment: .top)],
                       alignment: .leading, spacing: 8) {
                 ForEach(NowQuickControl.allCases, id: \.self) { control in
                     nowControlTile(control, position: chosen.firstIndex(of: control).map { $0 + 1 })
                 }
             }
-            Picker(L10n.text("Limit step"), selection: binder(\.nowLimitStep, .panelLayout)) {
-                ForEach(LimitStep.allCases, id: \.self) { step in
-                    Text(step.title).tag(step)
-                }
+            .padding(.vertical, 8)
+            if let first = chosen.first, chosen.count > 1 {
+                SettingsPickerRow(L10n.text("First control"), selection: Binding(
+                    get: { first },
+                    set: { primary in save([primary] + chosen.filter { $0 != primary }) }
+                ), options: chosen) { $0.title }
             }
-            .settingsMatch(L10n.text("Limit step"))
-            .padding(.top, 4)
-            Text(L10n.text("How far each press of minus or plus moves a limit, as a share of the highest value your car allows."))
-                .hisType(.caption)
-                .foregroundStyle(HisingenTheme.inkMuted)
-                .fixedSize(horizontal: false, vertical: true)
+            if !vin.isEmpty {
+                SettingsToggleRow(
+                    L10n.text("Customize controls for this vehicle"),
+                    detail: L10n.text("Your other vehicles keep the shared set."),
+                    isOn: Binding(
+                        get: { preferences.customNowControls(for: vin) != nil },
+                        set: { enabled in
+                            preferences.setCustomNowControls(enabled ? preferences.nowQuickControls : nil, for: vin)
+                            binder.bump()
+                            binder.notify(.panelLayout)
+                        }))
+            }
+            SettingsToggleRow(L10n.text("Compact summary"), isOn: binder(\.compactNowSummary, .panelLayout))
+            SettingsPickerRow(
+                L10n.text("Limit step"),
+                detail: L10n.text("How far each press of minus or plus moves a limit, as a share of the highest value your car allows."),
+                selection: binder(\.nowLimitStep, .panelLayout), options: LimitStep.allCases) { $0.title }
         }
     }
 

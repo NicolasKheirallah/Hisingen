@@ -18,6 +18,7 @@ struct HomeChargerSection: View {
     var onOpenPlan: (() -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.announce) private var announce
     @State private var showsPlanEditor = false
     @State private var showsNexBlueTimer = false
 
@@ -33,6 +34,9 @@ struct HomeChargerSection: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .hisAnimation(Motion.stateChange, value: card.tone)
                 .accessibilityElement(children: .contain)
+            }
+            .onChange(of: input.command) { _, phase in
+                if let spoken = card.announcement(for: phase) { announce(spoken) }
             }
             .sheet(isPresented: $showsPlanEditor) {
                 HomeChargingPlanSheet(state: state, model: model)
@@ -154,10 +158,9 @@ struct HomeChargerSection: View {
             ZaptecInstallationControl(model: model, chargerID: input.pairing.chargerID)
                 .id(input.pairing.chargerID)
         } else if input.pairing.entities.currentLimitNumber != nil,
-                  input.pairing.identity == model.pairing?.identity, let first = choices.first {
-            let reported = input.telemetry.currentLimitAmps?.value ?? Double(first)
+                  input.pairing.identity == model.pairing?.identity, !choices.isEmpty {
             HomeChargerCurrentLimitRow(
-                initialAmps: reported, choices: choices,
+                reportedAmps: input.telemetry.currentLimitAmps?.value, choices: choices, isLive: input.link == .live,
                 apply: { amps in
                     guard model.pairing?.identity == input.pairing.identity else {
                         return L10n.text("The charger is unavailable in Home Assistant.")
@@ -165,7 +168,7 @@ struct HomeChargerSection: View {
                     return await model.setChargerCurrentLimit(amps)
                 }
             )
-            .id(choices)
+            .id(input.pairing.chargerID)
         }
     }
 
@@ -273,49 +276,96 @@ struct HomeChargerCard: View {
 }
 
 
+/// What the current-limit row may show and send. A charger that has not reported its limit has no
+/// starting value, so nothing is shown as one and nothing is sent until the reader picks it.
+struct ChargerLimitChoice: Equatable {
+    let choices: [Int]
+    let reported: Int?
+    let selected: Int?
+
+    init(choices: [Int], reportedAmps: Double?, selected: Int?) {
+        self.choices = choices
+        reported = reportedAmps.flatMap { amps in choices.min { abs(Double($0) - amps) < abs(Double($1) - amps) } }
+        self.selected = selected.flatMap { choices.contains($0) ? $0 : nil }
+    }
+
+    var shown: Int? { selected ?? reported }
+    /// The amps Apply would send, or nil when there is nothing to change.
+    var pending: Int? { selected == reported ? nil : selected }
+
+    func neighbour(_ offset: Int) -> Int? {
+        guard let shown, let index = choices.firstIndex(of: shown),
+              choices.indices.contains(index + offset) else { return nil }
+        return choices[index + offset]
+    }
+}
+
 /// A stepper plus Apply for the charger's current ceiling. It reports its own failure text instead
 /// of pretending the write landed, because the reading comes back on the next poll and a silent
 /// failure would look like "the charger ignored me".
 @MainActor
 private struct HomeChargerCurrentLimitRow: View {
+    let reportedAmps: Double?
     let choices: [Int]
+    let isLive: Bool
     let apply: (Int) async -> String?
 
-    @State private var index: Int
-    @State private var isSending = false
+    @Environment(\.announce) private var announce
+    @State private var draft = CommandDraft<Int>()
     @State private var failure: String?
 
-    init(initialAmps: Double, choices: [Int], apply: @escaping (Int) async -> String?) {
-        self.choices = choices
-        self.apply = apply
-        let nearest = choices.indices.min { abs(Double(choices[$0]) - initialAmps) < abs(Double(choices[$1]) - initialAmps) }
-        _index = State(initialValue: nearest ?? 0)
+    private var choice: ChargerLimitChoice {
+        ChargerLimitChoice(choices: choices, reportedAmps: reportedAmps, selected: draft.value)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                Text(L10n.text("Current limit"))
+                Text(L10n.text("Current Limit"))
                     .hisType(.label, weight: .medium)
                     .foregroundStyle(HisingenTheme.inkMuted)
                 Spacer()
-                Stepper(value: $index, in: 0...(choices.count - 1)) {
-                    Text(L10n.format("%d A", choices[index]))
-                        .hisType(.label, weight: .medium)
-                        .monospacedDigit()
+                if let shown = choice.shown {
+                    Stepper {
+                        Text(Format.amps(shown))
+                            .hisType(.label, weight: .medium)
+                            .monospacedDigit()
+                    } onIncrement: {
+                        if let next = choice.neighbour(1) { draft.edit(next) }
+                    } onDecrement: {
+                        if let next = choice.neighbour(-1) { draft.edit(next) }
+                    }
+                    .fixedSize()
+                    .accessibilityLabel(L10n.text("Current Limit"))
+                    .accessibilityValue(Format.amps(shown))
+                } else {
+                    Text(L10n.text("Not reported"))
+                        .hisType(.label)
+                        .foregroundStyle(HisingenTheme.inkMuted)
+                    SettingsMenu(L10n.text("Choose…"), name: L10n.text("Current Limit")) {
+                        ForEach(choices, id: \.self) { amps in
+                            Button(Format.amps(amps)) { draft.edit(amps) }
+                        }
+                    }
                 }
-                .fixedSize()
                 Button(L10n.text("Apply")) {
-                    isSending = true
+                    guard let amps = draft.commit(over: choice.reported) else { return }
                     failure = nil
-                    let amps = choices[index]
                     Task {
                         failure = await apply(amps)
-                        isSending = false
+                        guard draft.stage == .sent else { return }
+                        // A refused value stays picked, so Apply can be pressed again.
+                        if failure == nil { draft.resolve(succeeded: true) } else { draft.edit(amps) }
+                        announce(failure ?? L10n.text("Waiting for the charger"))
                     }
                 }
                 .buttonStyle(.hisSecondary)
-                .disabled(isSending)
+                .disabled(draft.stage != .editing || !isLive || choice.pending == nil)
+            }
+            if draft.stage == .accepted {
+                Text(L10n.text("Waiting for the charger"))
+                    .hisType(.micro)
+                    .foregroundStyle(HisingenTheme.inkMuted)
             }
             if let failure {
                 Text(failure)
@@ -324,6 +374,13 @@ private struct HomeChargerCurrentLimitRow: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .onChange(of: reportedAmps) { draft.reported() }
+        // A charger that never answers must not leave the sent value standing as its own.
+        .task(id: draft.stage) {
+            guard draft.stage == .accepted, let patience = draft.patience else { return }
+            try? await Task.sleep(for: patience)
+            if !Task.isCancelled { draft.expire(commandIsRunning: false) }
+        }
     }
 }
 
@@ -331,6 +388,7 @@ private struct HomeChargerCurrentLimitRow: View {
 private struct ZaptecInstallationControl: View {
     @ObservedObject var model: HomeChargingModel
     let chargerID: String
+    @Environment(\.announce) private var announce
     @State private var installation: ZaptecProvider.Installation?
     @State private var amps = 6
     @State private var confirming = false
@@ -340,7 +398,7 @@ private struct ZaptecInstallationControl: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let installation {
-                Text(installation.name + " · " + L10n.format("%d A", installation.available))
+                Text(Self.summary(installation))
                     .hisType(.label).fixedSize(horizontal: false, vertical: true)
                 Stepper(value: $amps, in: 6...min(installation.maximum, 32)) {
                     Text(L10n.text("Installation current") + " · " + L10n.format("%d A", amps))
@@ -365,6 +423,10 @@ private struct ZaptecInstallationControl: View {
         .disabled(busy || model.link != .live)
     }
 
+    private static func summary(_ installation: ZaptecProvider.Installation) -> String {
+        installation.name + " · " + L10n.format("%d A", installation.available)
+    }
+
     private func request(_ expected: ZaptecProvider.Installation?) {
         guard !busy else { return }
         busy = true
@@ -380,9 +442,11 @@ private struct ZaptecInstallationControl: View {
                 }
                 installation = result
                 amps = min(32, max(6, result.available))
+                announce(Self.summary(result))
             } catch {
                 installation = nil
                 failure = error.localizedDescription
+                announce(error.localizedDescription)
             }
         }
     }

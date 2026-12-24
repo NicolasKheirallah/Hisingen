@@ -60,7 +60,7 @@ struct ParkingMapView: View {
         }
     }
 
-    static func ageText(_ observedAt: Date?, now: Date = Date()) -> String {
+    nonisolated static func ageText(_ observedAt: Date?, now: Date = Date()) -> String {
         guard let observedAt else { return L10n.text("Position age not reported.") }
         return L10n.format("Position reported %@.", Format.relativeAge(since: observedAt, now: now))
     }

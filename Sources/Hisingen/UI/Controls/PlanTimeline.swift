@@ -96,6 +96,38 @@ struct PlanTimeline: View {
         return [kind, start, end, occurrence, schedule.locationName ?? ""].joined(separator: "|")
     }
 
+    /// When each charging window that is open right now closes, saved locations included. A one-time
+    /// window that has begun is no longer an upcoming entry, so the inactive ones are asked too and
+    /// ``openWindowEnd(of:at:calendar:)`` sorts them out.
+    static func openWindowEnds(for state: VehicleState, at now: Date, calendar: Calendar = .current) -> [Date] {
+        Set(entries(for: state, now: now, calendar: calendar, includeInactive: true)
+            .compactMap { openWindowEnd(of: $0.schedule, at: now, calendar: calendar) }).sorted()
+    }
+
+    /// When a charging window that is open right now closes. ``nextStart(of:after:calendar:)`` skips to
+    /// the next one, which would leave a window that began last night off the day line.
+    static func openWindowEnd(of schedule: VehicleSchedule, at now: Date, calendar: Calendar = .current) -> Date? {
+        guard schedule.isActive, schedule.kind == .globalCharging || schedule.kind == .locationCharging else { return nil }
+        func end(from start: Date) -> Date? {
+            guard start <= now, let end = PlanDayTimeline.windowEnd(after: start, hour: schedule.endHour,
+                                                                    minute: schedule.endMinute, calendar: calendar),
+                  end > now else { return nil }
+            return end
+        }
+        if let once = schedule.oneShotDate { return end(from: once) }
+        guard let hour = schedule.startHour else { return nil }
+        guard !schedule.weekdays.isEmpty || schedule.kind == .globalCharging else { return nil }
+        let wanted = Set(schedule.weekdays.map { ($0.rawValue % 7) + 1 })
+        for offset in [0, -1] {
+            guard let day = calendar.date(byAdding: .day, value: offset, to: now),
+                  wanted.isEmpty || wanted.contains(calendar.component(.weekday, from: day)),
+                  let start = calendar.date(bySettingHour: hour, minute: schedule.startMinute ?? 0, second: 0, of: day),
+                  let end = end(from: start) else { continue }
+            return end
+        }
+        return nil
+    }
+
     static func nextStart(of schedule: VehicleSchedule, after now: Date, calendar: Calendar) -> Date? {
         guard schedule.isActive else { return nil }
         if let once = schedule.oneShotDate { return once > now ? once : nil }
@@ -448,7 +480,7 @@ struct PlanTimeline: View {
     }
 
     private func detailText(_ entry: Entry) -> String {
-        var parts = [L10n.text("Vehicle")]
+        var parts: [String] = []
         if !entry.schedule.isActive { parts.append(L10n.text("Off")) }
         if entry.schedule.kind == .globalCharging && entry.schedule.weekdays.isEmpty {
             parts.append(L10n.text("Daily"))

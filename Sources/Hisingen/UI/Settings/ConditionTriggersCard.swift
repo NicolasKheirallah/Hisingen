@@ -16,35 +16,15 @@ struct ConditionTriggersCard: View {
     private var triggers: [ConditionTrigger] { preferences.conditionTriggers }
 
     var body: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 10) {
-                CardHeaderWithAccessory(
-                    heading: CardHeader(symbol: "bolt.badge.clock", title: L10n.text("Battery, Cable & Price"),
-                                        color: HisingenTheme.chartAttention)
-                ) {
-                    Button(L10n.text("Add")) {
-                        write(triggers + [ConditionTrigger(event: .batteryBelow, command: .startChargingOverride)])
-                    }
-                    .buttonStyle(.pressable)
-                    .hisType(.caption, weight: .medium)
-                    .help(L10n.text("Add condition trigger"))
-                    .accessibilityLabel(L10n.text("Add condition trigger"))
-                }
-                Text(L10n.text("Runs once each time the reading changes to what you chose. Hisingen checks while it is running and this Mac is awake."))
-                    .hisType(.micro)
-                    .foregroundStyle(.secondary)
-                    .hisCaptionLeading()
-                    .fixedSize(horizontal: false, vertical: true)
-                if triggers.isEmpty {
-                    Text(L10n.text("No battery, cable or price triggers yet."))
-                        .hisType(.micro)
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(Array(triggers.enumerated()), id: \.element.id) { index, trigger in
-                        if index > 0 { Divider().opacity(HisingenTheme.dividerOpacity) }
-                        row(index: index, trigger: trigger)
-                    }
-                }
+        AutomationRuleCard(
+            L10n.text("Battery, Cable & Price"),
+            note: L10n.text("Runs once each time the reading changes to what you chose. Hisingen checks while it is running and this Mac is awake."),
+            addLabel: L10n.text("Add condition trigger")
+        ) {
+            write(triggers + [ConditionTrigger(event: .batteryBelow, command: .startChargingOverride, isEnabled: false)])
+        } content: {
+            ForEach(Array(triggers.enumerated()), id: \.element.id) { index, trigger in
+                row(index: index, trigger: trigger)
             }
         }
         .task {
@@ -56,64 +36,59 @@ struct ConditionTriggersCard: View {
     }
 
     private func row(index: Int, trigger: ConditionTrigger) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Toggle("", isOn: Binding(get: { trigger.isEnabled }, set: { on in mutate(index) { $0.isEnabled = on } }))
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
-                    .accessibilityLabel(L10n.format("Enable %@", automationActionTitle(
-                        command: trigger.command, routineID: trigger.routineID, routines: preferences.commandRoutines)))
-                Picker("", selection: Binding(get: { trigger.event }, set: { event in
-                    mutate(index) {
-                        $0.event = event
-                        if event.watchesPrice, let priceCurrency { $0.currency = priceCurrency }
-                    }
-                })) {
-                    ForEach(events(including: trigger.event), id: \.self) { Text($0.title).tag($0) }
-                }
-                .labelsHidden()
-                .controlSize(.small)
-                .frame(maxWidth: 170)
-                .accessibilityLabel(L10n.text("Condition"))
-                value(index: index, trigger: trigger)
-                Spacer(minLength: 0)
-                Button {
-                    var updated = triggers
-                    updated.remove(at: index)
-                    write(updated)
-                } label: {
-                    Image(systemName: "trash")
-                        .hisType(.caption)
-                        .foregroundStyle(HisingenTheme.inkMuted)
-                }
-                .buttonStyle(.pressable)
-                .help(L10n.text("Delete"))
-                .accessibilityLabel(L10n.text("Delete"))
-            }
+        AutomationRuleRow(
+            title: automationRuleTitle(trigger.id, command: trigger.command, routineID: trigger.routineID, preferences: preferences),
+            detail: summary(trigger),
+            isEnabled: Binding(get: { trigger.isEnabled }, set: { on in mutate(index) { $0.isEnabled = on } }),
+            onDelete: { write(triggers.filter { $0.id != trigger.id }) }
+        ) {
             RuleActionPicker(ruleID: trigger.id, command: trigger.command, routineID: trigger.routineID,
                              binder: binder, kind: trigger.event.title) { command, routineID in
                 mutate(index) { $0.command = command; $0.routineID = routineID }
             }
+            SettingsPickerRow(L10n.text("Condition"), isDependent: true, selection: Binding(get: { trigger.event }, set: { event in
+                mutate(index) {
+                    $0.event = event
+                    if event.watchesPrice, let priceCurrency { $0.currency = priceCurrency }
+                }
+            }), options: events(including: trigger.event)) { $0.title }
+            value(index: index, trigger: trigger)
             requirementRows(index: index, trigger: trigger)
             AutomationVehiclePicker(fleet: fleet, targetVIN: Binding(
                 get: { trigger.targetVIN }, set: { vin in mutate(index) { $0.targetVIN = vin } }))
         }
     }
 
+    private func summary(_ trigger: ConditionTrigger) -> String {
+        let title = trigger.event.title
+        if trigger.event.watchesBattery {
+            return L10n.format("%@ %@", title, Format.percent(Double(trigger.batteryPercent)))
+        }
+        if trigger.event.watchesPrice {
+            return L10n.format("%@ %@", title, Format.currency(
+                trigger.pricePerKwh, symbol: chargingCurrency(trigger.currency) ?? trigger.currency, decimals: 2))
+        }
+        return title
+    }
+
     @ViewBuilder
     private func value(index: Int, trigger: ConditionTrigger) -> some View {
         if trigger.event.watchesBattery {
-            Picker("", selection: Binding(get: { trigger.batteryPercent }, set: { level in mutate(index) { $0.batteryPercent = level } })) {
-                ForEach(Array(stride(from: 5, through: 100, by: 5)), id: \.self) { Text(Format.percent(Double($0))).tag($0) }
-            }
-            .labelsHidden()
-            .controlSize(.small)
-            .frame(maxWidth: 76)
-            .accessibilityLabel(L10n.text("Battery level"))
+            SettingsPickerRow(L10n.text("Battery level"), isDependent: true,
+                              selection: Binding(get: { trigger.batteryPercent }, set: { level in mutate(index) { $0.batteryPercent = level } }),
+                              options: Array(stride(from: 5, through: 100, by: 5))) { Format.percent(Double($0)) }
         } else if trigger.event.watchesPrice {
-            PriceField(price: trigger.pricePerKwh) { price in mutate(index) { $0.pricePerKwh = price } }
-            Text(L10n.format("%@/kWh", chargingCurrency(trigger.currency) ?? trigger.currency)).hisType(.caption).foregroundStyle(.secondary)
+            SettingsFieldRow(
+                L10n.text("Price per kWh"), placeholder: "1.00",
+                unit: L10n.format("%@/kWh", chargingCurrency(trigger.currency) ?? trigger.currency), width: 70, isDependent: true,
+                value: trigger.pricePerKwh.formatted(.number.locale(L10n.displayLocale).grouping(.never).precision(.fractionLength(0...3)))
+            ) { text in
+                guard let price = NumberParsing.decimal(from: text), (-100...1_000).contains(price) else {
+                    return L10n.text("Enter a price between -100 and 1,000.")
+                }
+                mutate(index) { $0.pricePerKwh = price }
+                return nil
+            }
         }
     }
 
@@ -121,36 +96,39 @@ struct ConditionTriggersCard: View {
     private func requirementRows(index: Int, trigger: ConditionTrigger) -> some View {
         let requirements = trigger.requirements ?? []
         ForEach(requirements) { requirement in
-            HStack(spacing: 8) {
-                Text(L10n.format("Only if: %@", requirement.kind.title)).hisType(.caption)
-                requirementValue(index: index, requirement: requirement)
-                Spacer(minLength: 0)
-                Button {
-                    mutate(index) { $0.requirements?.removeAll { $0.id == requirement.id } }
-                } label: {
-                    Image(systemName: "minus.circle").hisType(.caption).foregroundStyle(HisingenTheme.inkMuted)
-                }
-                .buttonStyle(.pressable)
-                .help(L10n.text("Delete"))
-                .accessibilityLabel(L10n.format("Remove condition: %@", requirement.kind.title))
-            }
-        }
-        Menu(L10n.text("Add Requirement")) {
-            ForEach(ConditionRequirement.Kind.allCases.filter { kind in !requirements.contains { $0.kind == kind } }, id: \.self) { kind in
-                Button(kind.title) {
-                    let value = kind == .batteryBelow ? 50 : 0
-                    mutate(index) { $0.requirements = ($0.requirements ?? []) + [ConditionRequirement(kind: kind, value: value)] }
+            SettingsRow(L10n.format("Only if: %@", requirement.kind.title), isDependent: true) {
+                HStack(spacing: 6) {
+                    requirementValue(index: index, requirement: requirement)
+                    Button {
+                        mutate(index) { $0.requirements?.removeAll { $0.id == requirement.id } }
+                    } label: {
+                        Image(systemName: "minus.circle").hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
+                            .frame(minWidth: 24, minHeight: 24)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.pressable)
+                    .help(L10n.text("Delete"))
+                    .accessibilityLabel(L10n.format("Remove condition: %@", requirement.kind.title))
                 }
             }
         }
-        .menuStyle(.borderlessButton)
-        .controlSize(.small)
-        .fixedSize()
+        let unused = ConditionRequirement.Kind.allCases.filter { kind in !requirements.contains { $0.kind == kind } }
+        if !unused.isEmpty {
+            SettingsRow(L10n.text("Add Requirement"), isDependent: true) {
+                SettingsMenu(L10n.text("Add"), name: L10n.text("Add Requirement")) {
+                    ForEach(unused, id: \.self) { kind in
+                        Button(kind.title) {
+                            let value = kind == .batteryBelow ? 50 : 0
+                            mutate(index) { $0.requirements = ($0.requirements ?? []) + [ConditionRequirement(kind: kind, value: value)] }
+                        }
+                    }
+                }
+            }
+        }
         if let reason = preferences.conditionTriggerBlock(for: trigger.id), !requirements.isEmpty {
-            Text(L10n.format("Did not run last time. %@", reason))
-                .hisType(.micro)
-                .foregroundStyle(HisingenTheme.semanticWarning)
-                .fixedSize(horizontal: false, vertical: true)
+            InlineValidationLabel(message: L10n.format("Did not run last time. %@", reason))
+                .padding(.leading, SettingsMetrics.dependentInset)
+                .padding(.vertical, 6)
         }
     }
 
@@ -160,34 +138,36 @@ struct ConditionTriggersCard: View {
         case .batteryBelow:
             picker(index: index, requirement: requirement, values: Array(stride(from: 10, through: 100, by: 5))) { Format.percent(Double($0)) }
         case .colderThan:
-            picker(index: index, requirement: requirement, values: Array(stride(from: -20, through: 30, by: 5))) { Format.temperature(celsius: Double($0), unit: preferences.temperatureUnit, decimals: 0) }
-        case .atPlace:
-            Picker("", selection: Binding(get: { requirement.placeID }, set: { id in
-                change(index, requirement.id) { $0.placeID = id }
-            })) {
-                Text(L10n.text("Any saved charge location")).tag(nil as String?)
-                ForEach(locations) { Text($0.alias.isEmpty ? L10n.text("Saved charge location") : $0.alias).tag(Optional($0.id)) }
-                ForEach(places) { Text($0.name).tag(Optional($0.locationID)) }
+            picker(index: index, requirement: requirement, values: Array(stride(from: -20, through: 30, by: 5))) {
+                Format.temperature(celsius: Double($0), unit: preferences.temperatureUnit, decimals: 0)
             }
-            .labelsHidden()
-            .controlSize(.small)
-            .frame(maxWidth: 170)
-            .accessibilityLabel(L10n.text("Saved charge location"))
+        case .atPlace:
+            SettingsMenuPicker(L10n.text("Saved charge location"), selection: Binding(get: { requirement.placeID }, set: { id in
+                change(index, requirement.id) { $0.placeID = id }
+            }), options: placeOptions(including: requirement.placeID), label: placeTitle)
         case .pluggedIn:
             EmptyView()
         }
     }
 
+    /// A place that was removed stays listed, so the rule still says what it was waiting for.
+    private func placeOptions(including current: String?) -> [String?] {
+        var options: [String?] = [nil] + locations.map { Optional($0.id) } + places.map { Optional($0.locationID) }
+        if !options.contains(current) { options.append(current) }
+        return options
+    }
+
+    private func placeTitle(_ id: String?) -> String {
+        guard let id else { return L10n.text("Any saved charge location") }
+        if let place = places.first(where: { $0.locationID == id }) { return place.name }
+        guard let alias = locations.first(where: { $0.id == id })?.alias else { return L10n.text("Removed place") }
+        return alias.isEmpty ? L10n.text("Saved charge location") : alias
+    }
+
     private func picker(index: Int, requirement: ConditionRequirement, values: [Int], title: @escaping (Int) -> String) -> some View {
-        Picker("", selection: Binding(get: { requirement.value }, set: { picked in
+        SettingsMenuPicker(requirement.kind.title, selection: Binding(get: { requirement.value }, set: { picked in
             change(index, requirement.id) { $0.value = picked }
-        })) {
-            ForEach(values, id: \.self) { Text(title($0)).tag($0) }
-        }
-        .labelsHidden()
-        .controlSize(.small)
-        .frame(maxWidth: 86)
-        .accessibilityLabel(requirement.kind.title)
+        }), options: values, label: title)
     }
 
     private func change(_ index: Int, _ id: UUID, _ edit: (inout ConditionRequirement) -> Void) {
@@ -212,26 +192,5 @@ struct ConditionTriggersCard: View {
         preferences.conditionTriggers = updated
         binder.bump()
         binder.notify(.automation)
-    }
-}
-
-/// Keeps what the reader is typing until it reads as a number.
-private struct PriceField: View {
-    let price: Double
-    let commit: (Double) -> Void
-    @State private var text = ""
-
-    var body: some View {
-        HisTextField("1.00", text: Binding(get: { text }, set: { typed in
-            text = typed
-            if let value = NumberParsing.decimal(from: typed), (-100...1_000).contains(value) { commit(value) }
-        }))
-        .frame(width: 60)
-        .multilineTextAlignment(.trailing)
-        .controlSize(.small)
-        .accessibilityLabel(L10n.text("Price per kWh"))
-        .onAppear {
-            text = price.formatted(.number.locale(L10n.displayLocale).grouping(.never).precision(.fractionLength(0...3)))
-        }
     }
 }

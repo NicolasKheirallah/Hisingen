@@ -25,13 +25,16 @@ struct HomePriceScheduleSection: View {
     var body: some View {
         DisclosureGroup(L10n.text("Price source for plans")) {
             VStack(alignment: .leading, spacing: 8) {
-                Picker("", selection: $choice) {
-                    Text(L10n.text("Tibber in Home Assistant")).tag("")
-                    Text(L10n.text("Price sensor")).tag(HomePriceSchedule.Kind.sensor.rawValue)
-                    Text(L10n.text("Fixed time bands")).tag(HomePriceSchedule.Kind.bands.rawValue)
+                SettingsPickerRow(
+                    L10n.text("Price source for plans"), selection: $choice,
+                    options: ["", HomePriceSchedule.Kind.sensor.rawValue, HomePriceSchedule.Kind.bands.rawValue]
+                ) { kind in
+                    switch HomePriceSchedule.Kind(rawValue: kind) {
+                    case nil: L10n.text("Tibber in Home Assistant")
+                    case .sensor: L10n.text("Price sensor")
+                    case .bands: L10n.text("Fixed time bands")
+                    }
                 }
-                .labelsHidden()
-                .accessibilityLabel(L10n.text("Price source for plans"))
                 if choice == HomePriceSchedule.Kind.sensor.rawValue { sensorPicker }
                 if choice == HomePriceSchedule.Kind.bands.rawValue { bandEditor }
                 if let problem {
@@ -42,29 +45,31 @@ struct HomePriceScheduleSection: View {
                     .buttonStyle(.hisSecondary)
                     .disabled(draft == pairing.priceSchedule)
                 Text(L10n.text("Used by the next plan you start. A running plan keeps its prices."))
-                    .hisType(.micro).foregroundStyle(HisingenTheme.inkMuted)
+                    .hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.top, 6)
             .task { await loadChoices() }
         }
-        .hisType(.body, weight: .medium)
+        .disclosureGroupStyle(WholeRowDisclosureStyle())
+        .hisType(.body)
         .onAppear(perform: seed)
         .onChange(of: pairing.identity) { _, _ in seed() }
     }
 
     private var sensorPicker: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        SettingsRow(L10n.text("Price sensor"),
+                    detail: L10n.text("The sensor needs a price per kWh or MWh, a timestamp on every price and the currency Home Assistant uses."),
+                    isDependent: true) {
             Picker("", selection: $sensor) {
                 Text(L10n.text("Choose")).tag("")
                 if !sensor.isEmpty && !sensors.contains(where: { $0.id == sensor }) { Text(sensor).tag(sensor) }
                 ForEach(sensors) { Text($0.id).tag($0.id) }
             }
             .labelsHidden()
+            .controlSize(.small)
+            .frame(maxWidth: 240)
             .accessibilityLabel(L10n.text("Price sensor"))
-            Text(L10n.text("The sensor needs a price per kWh or MWh, a timestamp on every price and the currency Home Assistant uses."))
-                .hisType(.micro).foregroundStyle(HisingenTheme.inkMuted)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -78,7 +83,7 @@ struct HomePriceScheduleSection: View {
                         .accessibilityLabel(L10n.text("End time"))
                     TextField("0", text: $row.price).hisField().frame(width: 80)
                         .accessibilityLabel(L10n.text("Price per kWh"))
-                    if let currency { Text(currency).hisType(.micro).foregroundStyle(HisingenTheme.inkMuted) }
+                    if let currency { Text(currency).hisType(.label).foregroundStyle(HisingenTheme.inkMuted) }
                     Spacer()
                     Button { rows.removeAll { $0.id == row.id } } label: {
                         Image(systemName: "minus.circle").frame(minWidth: 24, minHeight: 24)
@@ -92,7 +97,7 @@ struct HomePriceScheduleSection: View {
             }
             .buttonStyle(.hisSecondary)
             Text(L10n.text("Home time. A band may run past midnight. Hours without a band count as unknown."))
-                .hisType(.micro).foregroundStyle(HisingenTheme.inkMuted)
+                .hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

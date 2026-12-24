@@ -93,8 +93,10 @@ struct LogSearchControl: View {
     let truncated: Bool
     let loading: Bool
     let entries: (Bool) -> [LogMatch]
-    let canOpenSession: Bool
-    let openSession: (String) -> Void
+    /// The period the entries come from, named in the sheet: nothing outside it is searched.
+    var scope = ""
+    let canOpen: (LogFilter.Category) -> Bool
+    let open: (LogMatch) -> Void
     @Environment(\.preferencesStore) private var store
     @State private var showLogSearch = false
 
@@ -112,9 +114,9 @@ struct LogSearchControl: View {
             SearchPrivacyScope { redacted in
                 LogSearchSheet(vin: vin, truncated: truncated, loading: loading,
                                entries: loading ? [] : entries(redacted),
-                               canOpenSession: canOpenSession) { key in
+                               scope: scope, canOpen: canOpen) { entry in
                     guard redacted == store.privacyRedactionEnabled else { return }
-                    openSession(key)
+                    open(entry)
                     showLogSearch = false
                 }
                 .id(vin)
@@ -126,20 +128,33 @@ struct LogSearchControl: View {
 
 extension HistoryDashboardView {
     var logSearchButton: some View {
-        LogSearchControl(vin: state.identity.vin, truncated: snapshot.truncated,
+        LogSearchControl(vin: state.identity.vin, truncated: snapshot.completeSince != nil,
                          loading: isLoading || loadedLifetimeKey != lifetimeLoadKey,
                          entries: { logEntries(redacted: $0) },
-                         canOpenSession: draws(.historyChargingCurve),
-                         openSession: { openLogSession($0) })
+                         scope: periodTitle,
+                         canOpen: { category in
+                             usesPages && draws(.historyTimeline) || category == .charging && draws(.historyChargingCurve)
+                         },
+                         open: { openLogEntry($0) })
     }
 
-    private func openLogSession(_ id: String) {
-        guard chargingSessions.contains(where: { $0.id == id }) else { return }
-        sessionFilter = nil
-        sessionSearchText = ""
-        sectionGroup = .charging
-        selectedSessionID = id
-        requestHistoryJump("charging-curve")
+    /// Opens an entry on its day in the timeline. A layout without the timeline opens a charge's curve.
+    private func openLogEntry(_ match: LogMatch) {
+        if match.category == .charging {
+            guard chargingSessions.contains(where: { $0.id == match.key }) else { return }
+            selectedSessionID = match.key
+        }
+        if match.category == .trips { expandedTripIDs.insert(match.key) }
+        if usesPages, draws(.historyTimeline) {
+            focusedDay = Calendar.current.startOfDay(for: match.date)
+            timelineFilter = .all
+            requestHistoryJump("timeline")
+        } else {
+            sessionFilter = nil
+            sessionSearchText = ""
+            sectionGroup = .charging
+            requestHistoryJump("charging-curve")
+        }
     }
 
     private func logEntries(redacted: Bool) -> [LogMatch] {
@@ -148,6 +163,10 @@ extension HistoryDashboardView {
         for trip in snapshot.trips where !hidden.contains(trip.id) {
             var detail = Format.distance(km: trip.distanceKm, decimals: 1, unit: preferences.distanceUnit)
             if let purpose = snapshot.tripPurposes[trip.id] { detail += " · " + purpose.displayName }
+            if !redacted {
+                if let route = tripEnds(trip).route { detail += " · " + route }
+                if let note = tripDetails[trip.id]?.note, !note.isEmpty { detail += " · " + note }
+            }
             rows.append(LogMatch(category: .trips, key: trip.id, date: trip.endedAt, detail: detail))
         }
         for session in chargingSessions {
@@ -162,7 +181,7 @@ extension HistoryDashboardView {
                                  detail: fields.joined(separator: " · ")))
         }
         for record in commands {
-            let action = record.command.replacingOccurrences(of: "-", with: " ").capitalized
+            let action = RemoteCommand.title(forIdentifier: record.command)
             rows.append(LogMatch(category: .commands, key: record.id, date: record.executedAt,
                                  detail: L10n.format("%@ · %@", action, auditOutcome(record.status).label)))
         }
@@ -180,8 +199,9 @@ struct LogSearchSheet: View {
     let truncated: Bool
     let loading: Bool
     let index: [(entry: LogMatch, label: String)]
-    let canOpenSession: Bool
-    let openSession: (String) -> Void
+    let scope: String
+    let canOpen: (LogFilter.Category) -> Bool
+    let open: (LogMatch) -> Void
     @Environment(\.preferencesStore) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var filter = LogFilter()
@@ -189,13 +209,14 @@ struct LogSearchSheet: View {
 
     @FocusState private var focused: Bool
 
-    init(vin: String, truncated: Bool, loading: Bool, entries: [LogMatch],
-         canOpenSession: Bool, openSession: @escaping (String) -> Void) {
+    init(vin: String, truncated: Bool, loading: Bool, entries: [LogMatch], scope: String = "",
+         canOpen: @escaping (LogFilter.Category) -> Bool, open: @escaping (LogMatch) -> Void) {
         self.vin = vin
         self.truncated = truncated
         self.loading = loading
-        self.canOpenSession = canOpenSession
-        self.openSession = openSession
+        self.scope = scope
+        self.canOpen = canOpen
+        self.open = open
         let formatter = Format.dateTimeFormatter
         index = entries.map { entry in
             let text = [entry.category.title, formatter.string(from: entry.date), entry.detail]
@@ -211,9 +232,8 @@ struct LogSearchSheet: View {
                 TextField(L10n.text("Search Log"), text: $filter.text)
                     .focused($focused)
                     .onSubmit {
-                        guard canOpenSession, matches.count == 1, let entry = matches.first?.entry,
-                              entry.category == .charging else { return }
-                        openSession(entry.key)
+                        guard matches.count == 1, let entry = matches.first?.entry, canOpen(entry.category) else { return }
+                        open(entry)
                     }
                 Button(L10n.text("Done")) { dismiss() }.keyboardShortcut(.cancelAction)
             }
@@ -245,7 +265,14 @@ struct LogSearchSheet: View {
             if loading {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                Text(L10n.format("%d shown", matches.count)).hisType(.label)
+                HStack(spacing: 6) {
+                    Text(L10n.format("%d shown", matches.count))
+                    if !scope.isEmpty {
+                        Text("· " + L10n.format("Only the chosen period is searched: %@", scope))
+                            .foregroundStyle(HisingenTheme.inkMuted)
+                    }
+                }
+                .hisType(.label)
             }
             if !loading && matches.isEmpty {
                 ContentUnavailableView(L10n.text("No matching records"), systemImage: "magnifyingglass")
@@ -255,8 +282,8 @@ struct LogSearchSheet: View {
                         ForEach(matches, id: \.entry.id) { item in
                             let entry = item.entry
                             let title = L10n.format("%@ · %@", entry.category.title, Format.dateTimeFormatter.string(from: entry.date))
-                            if entry.category == .charging, canOpenSession {
-                                NavigationRow(title: title, detail: entry.detail) { openSession(entry.key) }
+                            if canOpen(entry.category) {
+                                NavigationRow(title: title, detail: entry.detail) { open(entry) }
                             } else {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(title).hisType(.body, weight: .medium)

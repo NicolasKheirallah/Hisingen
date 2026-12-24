@@ -3,6 +3,7 @@ import Testing
 @testable import HisingenDomain
 @testable import HisingenSupport
 
+@MainActor
 struct SettingsSectionSearchTests {
     @Test
     func authorizationSearchFindsTheAccountEditor() {

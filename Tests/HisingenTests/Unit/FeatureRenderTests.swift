@@ -293,7 +293,7 @@ struct FeatureRenderTests {
         }
     }
 
-    private func seedChartViews(_ database: VehicleDatabase, vin: String, now: Date) throws -> String {
+    func seedChartViews(_ database: VehicleDatabase, vin: String, now: Date) throws -> String {
         let calendar = Calendar.current
         let history = database.history
         var odometer = 12_000.0
@@ -511,7 +511,7 @@ struct FeatureRenderTests {
                 [LogMatch(category: .charging, key: "a", date: .distantPast,
                           detail: redacted ? "12 kWh" : "12 kWh Café"),
                  LogMatch(category: .charging, key: "b", date: .distantPast, detail: energy)]
-            }, canOpenSession: true, openSession: { opened.append($0) })
+            }, canOpen: { _ in true }, open: { opened.append($0.key) })
                 .environment(\.preferencesStore, scoped.store)
                 .frame(width: 520, height: 640)
         }
@@ -687,7 +687,7 @@ struct FeatureRenderTests {
         let suite = TestDefaults.suite("io.kheirallah.hisingen.tests.features.\(UUID())")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let keychain = KeychainStore(service: suite)
+        let keychain = KeychainStore(service: "io.kheirallah.hisingen.tests.\(UUID())")
         let preferences = PreferencesStore(defaults: defaults, keychain: keychain)
         preferences.activeBrand = .polestar
         preferences.features = FeatureSelection(
@@ -808,7 +808,7 @@ struct FeatureRenderTests {
         }
     }
 
-    private func write<V: View>(_ view: V, named name: String, dark: Bool, window: NSWindow,
+    func write<V: View>(_ view: V, named name: String, dark: Bool, window: NSWindow,
                                 output: URL, settle: Duration) async throws {
         let appearance = try #require(NSAppearance(named: dark ? .darkAqua : .aqua))
         window.appearance = appearance

@@ -27,6 +27,7 @@ struct SettingsTibberCard: View {
     @State var selection = ""
     @State private var failure: String?
     @State private var removalFailure: String?
+    @State private var confirmsDisconnect = false
     @State private var clientID = ""
     @State private var clientSecret = ""
     @State private var gridSignIn: Task<Void, Never>?
@@ -35,7 +36,6 @@ struct SettingsTibberCard: View {
     var body: some View {
         SettingsConnectedServiceCard(
             title: "Electricity Supplier",
-            symbol: "bolt",
             detail: "Optional. Connects Tibber to plan charging and price sessions from its own 15-minute prices, without Home Assistant."
         ) {
             if let home = model.tibberHome {
@@ -48,16 +48,29 @@ struct SettingsTibberCard: View {
                 setupView
             }
         }
+        .confirmationDialog(L10n.text("Disconnect Tibber?"), isPresented: $confirmsDisconnect, titleVisibility: .visible) {
+            Button(L10n.text("Disconnect Tibber"), role: .destructive) {
+                do {
+                    try model.disconnectTibber()
+                    isReplacingToken = false
+                    clearDraft()
+                    removalFailure = nil
+                } catch { removalFailure = CredentialEraseError().localizedDescription }
+            }
+            Button(L10n.text("Cancel"), role: .cancel) {}
+        } message: {
+            Text(L10n.text("The saved token is deleted. The planner and new sessions use market prices until you connect again."))
+        }
     }
 
     // MARK: Setup
 
     private var setupView: some View {
         VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(L10n.text("Tibber access token")).hisType(.body, weight: .medium).foregroundStyle(HisingenTheme.ink)
-                Text(L10n.text("Create it at developer.tibber.com. It is stored in the macOS Keychain and never exported."))
-                    .hisType(.caption).foregroundStyle(HisingenTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
+            SettingsEntryField(
+                L10n.text("Tibber access token"),
+                detail: L10n.text("Create it at developer.tibber.com. It is stored in the macOS Keychain and never exported.")
+            ) {
                 SecureField("", text: $token)
                     .hisField()
                     .accessibilityLabel(L10n.text("Tibber access token"))
@@ -80,12 +93,13 @@ struct SettingsTibberCard: View {
                     Text(L10n.text("This token has no Tibber home that Hisingen can read."))
                         .hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
                 } else {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(L10n.text("Home")).hisType(.body, weight: .medium).foregroundStyle(HisingenTheme.ink)
+                    SettingsRow(L10n.text("Home")) {
                         Picker("", selection: $selection) {
                             ForEach(homes) { Text($0.name).tag($0.id) }
                         }
                         .labelsHidden()
+                        .controlSize(.small)
+                        .fixedSize()
                         .accessibilityLabel(L10n.text("Home"))
                     }
                     Button { save(homes) } label: { Text(L10n.text("Use this home")).frame(minHeight: 24) }
@@ -126,16 +140,7 @@ struct SettingsTibberCard: View {
                 .buttonStyle(.hisSecondary)
                 .disabled(isConnecting)
 
-                Button {
-                    do {
-                        try model.disconnectTibber()
-                        isReplacingToken = false
-                        clearDraft()
-                        removalFailure = nil
-                    } catch { removalFailure = CredentialEraseError().localizedDescription }
-                } label: {
-                    Text(L10n.text("Disconnect Tibber"))
-                }
+                Button(L10n.text("Disconnect Tibber")) { confirmsDisconnect = true }
                 .buttonStyle(.hisSecondary(HisingenTheme.semanticCritical))
                 .disabled(isConnecting)
             }
@@ -151,10 +156,10 @@ struct SettingsTibberCard: View {
 
     private var gridPricesView: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(L10n.text("Grid Prices From Tibber")).hisType(.subhead, weight: .medium).foregroundStyle(HisingenTheme.ink)
+            Text(L10n.text("Grid Prices From Tibber")).hisType(.subhead).foregroundStyle(HisingenTheme.ink)
+                .accessibilityAddTraits(.isHeader)
             if model.hasTibberGridPrices {
-                Text(L10n.text("Grid fee and energy tax come from Tibber and replace the grid tariff. A fee set on a paired charger still wins."))
-                    .hisType(.caption).foregroundStyle(HisingenTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
+                SettingsNote(L10n.text("Grid fee and energy tax come from Tibber and replace the grid tariff. A fee set on a paired charger still wins."))
                 Button(L10n.text("Disconnect Grid Prices")) {
                     do {
                         try model.disconnectTibberGridPrices()
@@ -164,33 +169,35 @@ struct SettingsTibberCard: View {
                 .buttonStyle(.hisSecondary(HisingenTheme.semanticCritical))
                 .controlSize(.small)
             } else {
-                Text(L10n.text("Until this is connected, the grid tariff is added to Tibber's price, without energy tax. Create a client at data-api.tibber.com/clients/manage with the redirect URI and scopes below. Both values are stored in the macOS Keychain and never exported."))
-                    .hisType(.caption).foregroundStyle(HisingenTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
-                Text(verbatim: TibberDataClient.redirectURI + "\n" + TibberDataClient.scope)
-                    .hisType(.micro).foregroundStyle(HisingenTheme.inkMuted)
-                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                TextField("", text: $clientID, prompt: Text(verbatim: "Client ID"))
-                    .hisField()
-                    .accessibilityLabel(Text(verbatim: "Client ID"))
-                SecureField("", text: $clientSecret, prompt: Text(verbatim: "Client Secret"))
-                    .hisField()
-                    .accessibilityLabel(Text(verbatim: "Client Secret"))
-                HStack(spacing: 8) {
-                    Button { signInForGridPrices() } label: {
-                        Text(gridSignIn == nil ? L10n.text("Sign in with Tibber") : L10n.text("Waiting for your browser…"))
-                            .frame(minHeight: 24)
-                    }
-                    .buttonStyle(.hisProminent)
-                    .disabled(gridSignIn != nil || clientID.trimmingCharacters(in: .whitespaces).isEmpty
-                              || clientSecret.trimmingCharacters(in: .whitespaces).isEmpty)
-                    if let gridSignIn {
-                        Button(L10n.text("Cancel")) { gridSignIn.cancel() }.buttonStyle(.hisSecondary)
-                    }
-                }
+                gridSignInFields
             }
-            if let gridFailure {
-                Text(gridFailure).hisType(.label).foregroundStyle(HisingenTheme.semanticCritical)
-                    .fixedSize(horizontal: false, vertical: true)
+            if let gridFailure { InlineValidationLabel(message: gridFailure) }
+        }
+    }
+
+    @ViewBuilder
+    private var gridSignInFields: some View {
+        SettingsNote(L10n.text("Until this is connected, the grid tariff is added to Tibber's price, without energy tax. Create a client at data-api.tibber.com/clients/manage with the redirect URI and scopes below. Both values are stored in the macOS Keychain and never exported."))
+        Text(verbatim: TibberDataClient.redirectURI + "\n" + TibberDataClient.scope)
+            .hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
+            .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+        // Named as Tibber's own page names them, in every language.
+        SettingsEntryField("Client ID") {
+            TextField("", text: $clientID).hisField().accessibilityLabel(Text(verbatim: "Client ID"))
+        }
+        SettingsEntryField("Client Secret") {
+            SecureField("", text: $clientSecret).hisField().accessibilityLabel(Text(verbatim: "Client Secret"))
+        }
+        HStack(spacing: 8) {
+            Button { signInForGridPrices() } label: {
+                Text(gridSignIn == nil ? L10n.text("Sign in with Tibber") : L10n.text("Waiting for your browser…"))
+                    .frame(minHeight: 24)
+            }
+            .buttonStyle(.hisProminent)
+            .disabled(gridSignIn != nil || clientID.trimmingCharacters(in: .whitespaces).isEmpty
+                      || clientSecret.trimmingCharacters(in: .whitespaces).isEmpty)
+            if let gridSignIn {
+                Button(L10n.text("Cancel")) { gridSignIn.cancel() }.buttonStyle(.hisSecondary)
             }
         }
     }
@@ -267,12 +274,25 @@ struct TibberEnergySection: View {
 
     @ScaledMetric(relativeTo: .body) private var chartHeight: CGFloat = 112
     @ScaledMetric(relativeTo: .body) private var levelChartHeight: CGFloat = 80
+    @AppStorage("settingsHouseEnergyShown") private var isShown = false
 
+    /// Folded: the page is for the connection, and the charts are a reading.
+    @ViewBuilder
     var body: some View {
+        if showsTitle { folded } else { charts }
+    }
+
+    private var folded: some View {
+        DisclosureGroup(isExpanded: $isShown) {
+            charts.padding(.top, 10)
+        } label: {
+            Text(L10n.text("House Energy")).hisType(.body).foregroundStyle(HisingenTheme.ink)
+        }
+        .padding(.vertical, 8)
+    }
+
+    private var charts: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if showsTitle {
-                Text(L10n.text("House Energy")).hisType(.subhead, weight: .medium).foregroundStyle(HisingenTheme.ink)
-            }
             if let problem = model.problem {
                 Text(problem)
                     .hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
@@ -295,7 +315,7 @@ struct TibberEnergySection: View {
                     }
                 }
                 if let cost = content.cost {
-                    KVRow(L10n.text("House Cost"), Format.currency(cost.amount, symbol: cost.currency, decimals: 0),
+                    KVRow(L10n.text("House cost"), Format.currency(cost.amount, symbol: cost.currency, decimals: 0),
                           info: L10n.text("What Tibber billed for these days of energy, taxes included. The grid fee is not in it."))
                 }
             }

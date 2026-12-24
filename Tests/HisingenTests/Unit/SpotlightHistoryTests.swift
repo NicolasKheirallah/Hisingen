@@ -9,17 +9,17 @@ import Testing
 struct SpotlightHistoryTests {
     private let vin = "YSMSPOTLIGHT00001"
 
-    private func trip(_ id: String) -> TripHistoryEntry {
+    private func trip(_ id: String, endingAfter seconds: Double = 3_600) -> TripHistoryEntry {
         TripHistoryEntry(
             id: id, vin: vin, startedAt: Date(timeIntervalSince1970: 1_700_000_000),
-            endedAt: Date(timeIntervalSince1970: 1_700_003_600), distanceKm: 12, averageConsumption: nil,
+            endedAt: Date(timeIntervalSince1970: 1_700_000_000 + seconds), distanceKm: 12, averageConsumption: nil,
             ambientTemperatureCelsius: nil, startLatitude: 57.123456, startLongitude: 11.9,
             endLatitude: nil, endLongitude: nil)
     }
 
     @Test
     func privateTripsStayOutAndNothingIdentifyingGoesIn() {
-        let trips = [trip("\(vin)-a"), trip("\(vin)-b")]
+        let trips = [trip("\(vin)-a"), trip("\(vin)-b", endingAfter: 7_200)]
         let purposes: [String: TripPurpose] = ["\(vin)-a": .privateTrip]
         func entries(includingPrivate: Bool) -> [SpotlightHistoryEntry] {
             SpotlightHistoryIndexer.entries(

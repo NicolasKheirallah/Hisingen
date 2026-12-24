@@ -206,9 +206,11 @@ extension AccountCredentialsForm {
             }
 
             if foldManualCredentials {
-                DisclosureGroup(L10n.text("Sign in with your Polestar ID email and password."), isExpanded: $manualExpanded) {
+                DisclosureGroup(isExpanded: $manualExpanded) {
                     manualCredentials
                     polestarActionButtons
+                } label: {
+                    Text(L10n.text("Sign in with your Polestar ID email and password.")).hisType(.body)
                 }
                 .padding(.top, 6)
             } else {
@@ -224,7 +226,7 @@ extension AccountCredentialsForm {
 
     private var manualCredentials: some View {
         VStack(alignment: .leading, spacing: 8) {
-            labeledField(L10n.text("Polestar ID (Email)")) {
+            SettingsEntryField(L10n.text("Polestar ID (Email)")) {
                 HisTextField("name@example.com", text: model.binding(\.polestarEmail),
                              label: L10n.text("Polestar ID (Email)"))
                     .textContentType(.username)
@@ -233,7 +235,7 @@ extension AccountCredentialsForm {
                 InlineValidationLabel(message: L10n.text("Enter a valid email address."))
             }
 
-            labeledField(L10n.text("Password")) {
+            SettingsEntryField(L10n.text("Password")) {
                 HisSecureField(polestarPasswordPrompt, text: model.binding(\.polestarPassword),
                                label: L10n.text("Password"))
                     .textContentType(.password)
@@ -331,15 +333,15 @@ extension AccountCredentialsForm {
                 polestarDataPortalStatusBanner
             }
 
-            labeledField(L10n.text("Account ID (x-client-id)")) {
+            SettingsEntryField(L10n.text("Account ID (x-client-id)")) {
                 HisTextField("0a7f033f-...", text: model.binding(\.polestarDataPortalAccountID))
             }
 
-            labeledField(L10n.text("Client ID")) {
+            SettingsEntryField(L10n.text("Client ID")) {
                 HisTextField("client-id", text: model.binding(\.polestarDataPortalClientID))
             }
 
-            labeledField(L10n.text("Client Secret")) {
+            SettingsEntryField(L10n.text("Client Secret")) {
                 HisSecureField(L10n.text("•••••••• (only to update credentials)"), text: model.binding(\.polestarDataPortalClientSecret))
             }
 
@@ -351,7 +353,7 @@ extension AccountCredentialsForm {
 
     private var polestarSharedFields: some View {
         VStack(alignment: .leading, spacing: 8) {
-            labeledField(L10n.text("VIN (Optional, auto-detected)")) {
+            SettingsEntryField(L10n.text("VIN (Optional, auto-detected)")) {
                 HisTextField("YSM...", text: model.binding(\.polestarVIN))
             }
             if shouldShowVINError {

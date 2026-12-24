@@ -24,13 +24,14 @@ struct HomeEnergySourceSection: View {
                     Text(problem).hisType(.label).foregroundStyle(HisingenTheme.semanticWarning)
                 }
                 Text(L10n.text("Choose power sensors in W or kW that count this direction as positive. Read only."))
-                    .hisType(.micro).foregroundStyle(HisingenTheme.inkMuted)
+                    .hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
             }
             .fixedSize(horizontal: false, vertical: true)
             .padding(.top, 6)
             .task { await load() }
         }
-        .hisType(.body, weight: .medium)
+        .disclosureGroupStyle(WholeRowDisclosureStyle())
+        .hisType(.body)
     }
 
     private func row(_ reading: HomeEnergyReading, now: Date) -> some View {
@@ -38,7 +39,7 @@ struct HomeEnergySourceSection: View {
         return VStack(alignment: .leading, spacing: 1) {
             KVRow(reading.role.title, reading.valueText)
             Text(measured(reading, stale: stale))
-                .hisType(.micro)
+                .hisType(.label)
                 .foregroundStyle(stale ? HisingenTheme.semanticWarning : HisingenTheme.inkMuted)
         }
         .accessibilityElement(children: .combine)
@@ -52,20 +53,26 @@ struct HomeEnergySourceSection: View {
 
     private func picker(_ role: HomeEnergySources.Role) -> some View {
         let selected = pairing.energySources?[role] ?? ""
-        return Picker(role.title, selection: Binding(
-            get: { selected },
-            set: { entity in
-                model.updatePairing { pairing in
-                    var sources = pairing.energySources ?? HomeEnergySources()
-                    sources[role] = entity
-                    pairing.energySources = sources.entities.isEmpty ? nil : sources
+        return SettingsRow(role.title) {
+            Picker("", selection: Binding(
+                get: { selected },
+                set: { entity in
+                    model.updatePairing { pairing in
+                        var sources = pairing.energySources ?? HomeEnergySources()
+                        sources[role] = entity
+                        pairing.energySources = sources.entities.isEmpty ? nil : sources
+                    }
+                    model.refreshNow()
+                })) {
+                    Text(L10n.text("Not set")).tag("")
+                    if !selected.isEmpty && !choices.contains(where: { $0.id == selected }) { Text(selected).tag(selected) }
+                    ForEach(choices) { Text($0.id).tag($0.id) }
                 }
-                model.refreshNow()
-            })) {
-                Text(L10n.text("Not set")).tag("")
-                if !selected.isEmpty && !choices.contains(where: { $0.id == selected }) { Text(selected).tag(selected) }
-                ForEach(choices) { Text($0.id).tag($0.id) }
-            }
+                .labelsHidden()
+                .controlSize(.small)
+                .frame(maxWidth: 240)
+                .accessibilityLabel(role.title)
+        }
     }
 
     private func load() async {

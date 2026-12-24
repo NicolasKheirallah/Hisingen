@@ -37,7 +37,7 @@ Check battery, estimated range, weather and locks. Use the cards below the car t
 
 ## Plan
 
-Check charging before departure, see timers on a 24-hour ruler, and adjust the charge target or current limit.
+Check charging before departure, see timers on a 24-hour ruler, and adjust the charge limit or current limit.
 
 <img src="../assets/screenshots/plan.png" width="620" loading="lazy" alt="Plan tab with the departure check, a 24-hour timeline, a weekday climate timer, an overnight charging window, and battery and current limits">
 
@@ -50,7 +50,7 @@ Check charging before departure, see timers on a 24-hour ruler, and adjust the c
 
 **Charging and comfort.** Adjust limits, override a charging schedule, manage charge locations or use the climate controls supported by the car.
 
-<img src="../assets/screenshots/tour/plan-charging.png" width="560" loading="lazy" alt="Plan charging controls with charge target, current presets, Charge Now, Resume Schedule and saved charge locations">
+<img src="../assets/screenshots/tour/plan-charging.png" width="560" loading="lazy" alt="Plan charging controls with charge limit, current presets, Charge Now, Resume Schedule and saved charge locations">
 
 <img src="../assets/screenshots/tour/plan-comfort.png" width="560" loading="lazy" alt="Plan showing timers, climate and conditioning controls, and the Routines section">
 
@@ -127,7 +127,7 @@ The charger card shows when NexBlue has accepted a start or pause request and is
 
 ## Log
 
-Pick a period to review charging, driving, climate and vehicle status. The charge-level chart shows where each session started and ended.
+Timeline lists each day's drives, charges and events, Trends holds the charts, and Reports the reports, budget and year in review. Pick a period to review charging, driving, climate and vehicle status. The charge-level chart shows where each session started and ended.
 
 <img src="../assets/screenshots/log.png" width="620" loading="lazy" alt="Log tab showing 30 days of estimated charging energy, four charge-level ranges and a month-to-month comparison">
 

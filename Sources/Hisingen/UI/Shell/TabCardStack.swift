@@ -3,6 +3,48 @@ import SwiftUI
 @testable import HisingenDomain
 @testable import HisingenSupport
 
+/// Everything a card reads or does, built once per panel draw and handed to every card.
+@MainActor
+struct CardContext {
+    let state: VehicleState
+    let preferences: PreferencesStore
+    let history: HistoryWorkspace
+    let reverseGeocoder: ReverseGeocoder
+    let imageCache: CarImageCache
+    let brand: VehicleBrand
+    let cars: [CarSummary]
+    let activeVin: String?
+    let error: String?
+    let remoteCommandInProgress: Bool
+    let inFlightCommandID: String?
+    var onRefresh: (() -> Void)? = nil
+    let onRemoteCommand: (RemoteCommand) -> Void
+    let onSelectCar: (String) -> Void
+    let onDismissCommandReceipt: (UUID) -> Void
+    /// Re-reads the vehicle so an acknowledged receipt can settle. Without it the Verify button is left out.
+    var onVerifyReceipt: ((UUID) -> Void)? = nil
+    var onOpenPlan: ((TabItemID) -> Void)? = nil
+    var onOpenCar: ((TabItemID) -> Void)? = nil
+    var onOpenSession: ((String) -> Void)? = nil
+
+    var gate: ControlsCommandGate {
+        ControlsCommandGate(state: state, brand: brand, preferences: preferences,
+                            remoteCommandInProgress: remoteCommandInProgress,
+                            inFlightCommandID: inFlightCommandID, onRemoteCommand: onRemoteCommand)
+    }
+}
+
+/// How one card is drawn where it stands, as opposed to what it reads.
+struct CardPresentation {
+    var viewType: CardViewType = .full
+    var showsHomePlan = true
+    var repeatsDisconnectedStatus = true
+    var showsExceptions = false
+    var showsWeatherIcon = false
+    var usesCompactNow = false
+    var dismissedSoftwareEventIdentifier: String?
+}
+
 /// The cards a reader can place on a tab of their own, drawn by the same views the shipped
 /// tabs use.
 ///
@@ -13,40 +55,18 @@ import SwiftUI
 /// that gives them that state and stay there. A tab of the reader's own names one it cannot
 /// draw instead of dropping it silently.
 @MainActor
-enum ComposableCards {
-    @ViewBuilder
-    static func view(
-        _ item: TabItemID,
-        state: VehicleState,
-        preferences: PreferencesStore,
-        history: HistoryWorkspace,
-        reverseGeocoder: ReverseGeocoder,
-        imageCache: CarImageCache,
-        brand: VehicleBrand,
-        cars: [CarSummary],
-        activeVin: String?,
-        error: String?,
-        remoteCommandInProgress: Bool,
-        inFlightCommandID: String?,
-        onRefresh: (() -> Void)? = nil,
-        onRemoteCommand: @escaping (RemoteCommand) -> Void,
-        onSelectCar: @escaping (String) -> Void,
-        onDismissCommandReceipt: @escaping (UUID) -> Void,
-        onVerifyReceipt: ((UUID) -> Void)? = nil,
-        feedback: RemoteCommandFeedback? = nil,
-        onAuthorizeRemoteCommands: (() -> Void)? = nil,
-        onOpenPlan: ((TabItemID) -> Void)? = nil,
-        onOpenCar: ((TabItemID) -> Void)? = nil,
-        onOpenSession: ((String) -> Void)? = nil,
-        viewType: CardViewType = .full,
-        showsHomePlan: Bool = true,
-        repeatsDisconnectedStatus: Bool = true,
-        showsExceptions: Bool = false,
-        showsCommandReceipts: Bool = false,
-        showsWeatherIcon: Bool = false,
-        usesCompactNow: Bool = false,
-        dismissedSoftwareEventIdentifier: String? = nil
-    ) -> some View {
+struct ComposableCard: View {
+    let item: TabItemID
+    let context: CardContext
+    var presentation = CardPresentation()
+
+    var body: some View {
+        let state = context.state
+        let preferences = context.preferences
+        let viewType = presentation.viewType
+        let onOpenPlan = context.onOpenPlan
+        let onOpenCar = context.onOpenCar
+        let dismissedSoftwareEventIdentifier = presentation.dismissedSoftwareEventIdentifier
         // A card whose data the reader switched off must not draw, and must not start work:
         // the planner's `.task` fetches spot prices. One declared rule, consulted in one place.
         let composition = preferences.displayedTabComposition
@@ -59,18 +79,15 @@ enum ComposableCards {
         if availability != .switchedOff || item == .vehicleHero || item == .vehicleCharging {
             switch item {
             case .vehicleSwitcher:
-                GarageChipStrip(cars: cars, activeVin: activeVin, brand: brand, onSelectCar: onSelectCar)
+                GarageChipStrip(cars: context.cars, activeVin: context.activeVin, brand: context.brand, onSelectCar: context.onSelectCar)
 
             case .vehicleHero:
                 NowInstrument(
-                    state: state, imageCache: imageCache,
-                    commandGate: gate(state, preferences, brand, remoteCommandInProgress,
-                                      inFlightCommandID, onRemoteCommand),
-                    feedback: feedback, onAuthorizeRemoteCommands: onAuthorizeRemoteCommands,
-                    showsAttention: usesCompactNow ? showsExceptions : !showsExceptions,
-                    showsCommandReceipts: showsCommandReceipts,
-                    showsWeatherIcon: showsWeatherIcon,
-                    usesCompactOverview: usesCompactNow,
+                    state: state, imageCache: context.imageCache,
+                    commandGate: context.gate,
+                    showsAttention: presentation.usesCompactNow ? presentation.showsExceptions : !presentation.showsExceptions,
+                    showsWeatherIcon: presentation.showsWeatherIcon,
+                    usesCompactOverview: presentation.usesCompactNow,
                     carSectionAction: { section in
                         guard carItems.contains(section), let onOpenCar else { return nil }
                         return { onOpenCar(section) }
@@ -80,8 +97,8 @@ enum ComposableCards {
 
             case .vehicleCharging:
                 VehicleChargingCard(
-                    state: state, history: history, repeatsDisconnectedStatus: repeatsDisconnectedStatus,
-                    onOpenSession: onOpenSession,
+                    state: state, history: context.history, repeatsDisconnectedStatus: presentation.repeatsDisconnectedStatus,
+                    onOpenSession: context.onOpenSession,
                     onOpenBattery: (carItems.contains(.infoBatteryDiagnostics) ? onOpenCar : nil)
                         .map { navigate in { navigate(.infoBatteryDiagnostics) } }
                 )
@@ -95,7 +112,7 @@ enum ComposableCards {
 
             case .vehicleChargingPlanner, .controlsChargingPlanner:
                 ChargingPlannerCard(
-                    state: state, showsHomePlan: showsHomePlan,
+                    state: state, showsHomePlan: presentation.showsHomePlan,
                     onOpenPlanner: (viewType == .summary && planItems.contains(.controlsChargingPlanner) ? onOpenPlan : nil).map { navigate in
                         { navigate(.controlsChargingPlanner) }
                     }
@@ -116,7 +133,7 @@ enum ComposableCards {
 
             case .vehicleReadiness:
                 if viewType == .summary, let onOpenPlan {
-                    DepartureSummary(state: state, compact: usesCompactNow) { onOpenPlan(.vehicleReadiness) }
+                    DepartureSummary(state: state, compact: presentation.usesCompactNow) { onOpenPlan(.vehicleReadiness) }
                 } else if viewType == .summary {
                     DepartureCheckDisclosure(state: state).padding(.horizontal, HisingenTheme.cardPadding)
                 } else {
@@ -126,7 +143,7 @@ enum ComposableCards {
             case .vehicleLocation:
                 ComposableLocationCard(
                     state: state,
-                    reverseGeocoder: reverseGeocoder,
+                    reverseGeocoder: context.reverseGeocoder,
                     compact: viewType == .summary,
                     onOpenCar: (viewType == .summary && carItems.contains(.infoLocation) ? onOpenCar : nil)
                         .map { navigate in { navigate(.infoLocation) } }
@@ -136,13 +153,13 @@ enum ComposableCards {
                 NowWeatherReadout(state: state)
 
             case .vehicleReceipts, .controlsReceipts:
-                CommandReceiptsView(state: state, onDismiss: onDismissCommandReceipt,
-                                    onVerify: onVerifyReceipt)
+                CommandReceiptsView(state: state, onDismiss: context.onDismissCommandReceipt,
+                                    onVerify: context.onVerifyReceipt)
 
             case .vehicleAttention:
                 ComposableAttentionCard(
-                    state: state, error: error, onRefresh: onRefresh, showsReadingIssues: true,
-                    exceptions: showsExceptions ? ExceptionsCard.attentionRows(
+                    state: state, error: context.error, onRefresh: context.onRefresh, showsReadingIssues: true,
+                    exceptions: presentation.showsExceptions ? ExceptionsCard.attentionRows(
                         state: state, features: preferences.features,
                         dismissedSoftwareEventIdentifier: dismissedSoftwareEventIdentifier
                     ) : []
@@ -150,7 +167,7 @@ enum ComposableCards {
 
             case .vehicleExceptions:
                 ComposableAttentionCard(
-                    state: state, error: nil, onRefresh: onRefresh, showsReadingIssues: false,
+                    state: state, error: nil, onRefresh: context.onRefresh, showsReadingIssues: false,
                     exceptions: ExceptionsCard.attentionRows(
                         state: state, features: preferences.features,
                         dismissedSoftwareEventIdentifier: dismissedSoftwareEventIdentifier
@@ -160,47 +177,24 @@ enum ComposableCards {
             case .controlsClimate:
                 ClimateControlCard(
                     state: state,
-                    gate: gate(state, preferences, brand, remoteCommandInProgress,
-                               inFlightCommandID, onRemoteCommand),
-                    onShowSchedule: { _ in onOpenPlan?(.vehicleReadiness) },
-                    settingsOnly: onOpenPlan == nil
+                    gate: context.gate,
+                    onShowSchedule: onOpenPlan.map { open in { _ in open(.vehicleReadiness) } }
                 )
 
             case .controlsAccess:
-                AccessControlsCard(state: state, gate: gate(state, preferences, brand, remoteCommandInProgress,
-                                                            inFlightCommandID, onRemoteCommand))
+                AccessControlsCard(state: state, gate: context.gate)
 
             case .controlsWindowsLocate:
-                WindowsLocateCard(state: state, gate: gate(state, preferences, brand, remoteCommandInProgress,
-                                                           inFlightCommandID, onRemoteCommand))
+                WindowsLocateCard(state: state, gate: context.gate)
 
             case .controlsOTA:
-                OTAControlsCard(state: state, gate: gate(state, preferences, brand, remoteCommandInProgress,
-                                                         inFlightCommandID, onRemoteCommand),
-                                onRefresh: { onRefresh?() })
+                OTAControlsCard(state: state, gate: context.gate,
+                                onRefresh: { context.onRefresh?() })
 
             default:
                 EmptyView()
             }
         }
-    }
-
-    private static func gate(
-        _ state: VehicleState,
-        _ preferences: PreferencesStore,
-        _ brand: VehicleBrand,
-        _ remoteCommandInProgress: Bool,
-        _ inFlightCommandID: String?,
-        _ onRemoteCommand: @escaping (RemoteCommand) -> Void
-    ) -> ControlsCommandGate {
-        ControlsCommandGate(
-            state: state,
-            brand: brand,
-            preferences: preferences,
-            remoteCommandInProgress: remoteCommandInProgress,
-            inFlightCommandID: inFlightCommandID,
-            onRemoteCommand: onRemoteCommand
-        )
     }
 }
 
@@ -231,26 +225,9 @@ struct ReorderDrag: Equatable {
 @MainActor
 struct TabCardStack: View {
     let tab: TabRef
-    let state: VehicleState
-    let preferences: PreferencesStore
-    let history: HistoryWorkspace
-    let reverseGeocoder: ReverseGeocoder
-    let imageCache: CarImageCache
-    let cars: [CarSummary]
-    let activeVin: String?
-    let error: String?
-    let remoteCommandInProgress: Bool
-    let inFlightRemoteCommandID: String?
-    let onRefresh: () -> Void
-    let onRemoteCommand: (RemoteCommand) -> Void
-    let onSelectCar: (String) -> Void
-    let onDismissCommandReceipt: (UUID) -> Void
-    var brand: VehicleBrand? = nil
-    var feedback: RemoteCommandFeedback? = nil
-    var onAuthorizeRemoteCommands: (() -> Void)? = nil
-    var onOpenPlan: ((TabItemID) -> Void)? = nil
-    var onOpenCar: ((TabItemID) -> Void)? = nil
-    var onOpenSession: ((String) -> Void)? = nil
+    let context: CardContext
+
+    private var preferences: PreferencesStore { context.preferences }
 
     /// Bumped after every drag move so the stack re-reads the composition. The preferences
     /// store is unobserved by design, and a pure reorder changes no feature membership, so
@@ -288,33 +265,10 @@ struct TabCardStack: View {
     var body: some View {
         VStack(spacing: HisingenTheme.sectionSpacing) {
             ForEach(placed, id: \.self) { item in
-                ComposableCards.view(
-                    item,
-                    state: state,
-                    preferences: preferences,
-                    history: history,
-                    reverseGeocoder: reverseGeocoder,
-                    imageCache: imageCache,
-                    brand: brand ?? preferences.activeBrand,
-                    cars: cars,
-                    activeVin: activeVin,
-                    error: error,
-                    remoteCommandInProgress: remoteCommandInProgress,
-                    inFlightCommandID: inFlightRemoteCommandID,
-                    onRefresh: onRefresh,
-                    onRemoteCommand: onRemoteCommand,
-                    onSelectCar: onSelectCar,
-                    onDismissCommandReceipt: onDismissCommandReceipt,
-                    onVerifyReceipt: { _ in onRefresh() },
-                    feedback: feedback,
-                    onAuthorizeRemoteCommands: onAuthorizeRemoteCommands,
-                    onOpenPlan: onOpenPlan,
-                    onOpenCar: onOpenCar,
-                    onOpenSession: onOpenSession,
+                ComposableCard(item: item, context: context, presentation: CardPresentation(
                     viewType: composition.viewType(for: item, on: tab),
-                    showsHomePlan: !placed.contains(.vehicleHomeCharger),
-                    showsCommandReceipts: placed.contains(.vehicleReceipts)
-                )
+                    showsHomePlan: !placed.contains(.vehicleHomeCharger)
+                ))
                 .transition(.opacity)
                 // Attached before the drag transforms, so what it reports is the resting
                 // layout, never the card's own offset.

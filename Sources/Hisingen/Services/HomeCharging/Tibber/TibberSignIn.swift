@@ -22,7 +22,7 @@ final class TibberSignIn {
                 self.continuation = continuation
                 listener.newConnectionHandler = { [weak self] connection in
                     connection.start(queue: .main)
-                    connection.receive(minimumIncompleteLength: 1, maximumLength: 8_192) { data, _, _, _ in
+                    connection.receive(minimumIncompleteLength: 1, maximumLength: 8_192) { [weak self] data, _, _, _ in
                         let request = data.map { String(decoding: $0, as: UTF8.self) } ?? ""
                         let answer = Self.answer(to: request, state: state)
                         let status = answer == nil ? "404 Not Found" : "200 OK"

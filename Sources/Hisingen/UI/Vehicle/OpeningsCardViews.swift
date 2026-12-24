@@ -720,7 +720,7 @@ struct LocationCardView: View {
                                         .foregroundStyle(HisingenTheme.inkMuted)
                                 }
                                 if let hum = weather.relativeHumidity {
-                                    Text("· \(hum)%")
+                                    Text("· \(Format.percent(Double(hum)))")
                                         .hisType(.micro)
                                         .foregroundStyle(HisingenTheme.inkMuted)
                                 }

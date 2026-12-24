@@ -251,9 +251,9 @@ struct ListSavedChargeLocationsIntent: AppIntent {
         let name = nick.isEmpty ? (state.identity.modelName ?? state.model.brand.displayName) : nick
         let lines = locations.map { location -> String in
             var parts = [location.alias.isEmpty ? L10n.text("Unnamed location") : location.alias]
-            if location.ampLimit > 0 { parts.append(L10n.format("%d A", location.ampLimit)) }
-            if location.minimumSoc > 0 { parts.append(L10n.format("%d%% minimum", location.minimumSoc)) }
-            if location.optimisedChargingEnabled { parts.append(L10n.text("Optimised charging")) }
+            if let amps = location.setAmpLimit { parts.append(L10n.format("%d A", amps)) }
+            if let soc = location.minimumSoc, soc > 0 { parts.append(L10n.format("%d%% minimum", soc)) }
+            if location.optimisedChargingEnabled == true { parts.append(L10n.text("Optimised charging")) }
             return parts.joined(separator: " · ")
         }
         let summary = L10n.format("%@: %@", name, lines.joined(separator: "; "))

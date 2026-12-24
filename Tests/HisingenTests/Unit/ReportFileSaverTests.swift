@@ -36,7 +36,9 @@ struct ReportFileSaverTests {
         try ReportFileSaver.write(report(month: 2), to: folder)
 
         let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
-        #expect(names.count == 2)
+        #expect(names.count == 2 && names.allSatisfy { $0.hasSuffix(".pdf") })
+        let file = try Data(contentsOf: folder.appendingPathComponent(names[0]))
+        #expect(file.starts(with: Data("%PDF".utf8)))
         #expect(names.allSatisfy { !$0.contains("YSMREPORTFILE0001") })
     }
 

@@ -93,9 +93,9 @@ enum VehicleDashboardRows {
             // The fuel card warned below 12 %; the row keeps exactly that threshold.
             tint = level <= 12 ? HisingenTheme.semanticWarning : HisingenTheme.ink
             if let range = state.fuelSystem.rangeKm {
-                value = "\(String(format: "%.0f%%", locale: L10n.displayLocale, level)) · \(Format.distance(km: range, unit: distanceUnit))"
+                value = "\(Format.percent(level)) · \(Format.distance(km: range, unit: distanceUnit))"
             } else {
-                value = String(format: "%.0f%%", locale: L10n.displayLocale, level)
+                value = Format.percent(level)
             }
         } else if let running {
             symbol = "engine.combustion"

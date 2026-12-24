@@ -168,9 +168,6 @@ struct AccountCredentialsForm: View {
                     ProgressView().controlSize(.mini)
                         .frame(width: 10, height: 10)
                         .transition(.opacity)
-                } else {
-                    // The notice's coloured edge carries the state; no dot beside it.
-                    EmptyView()
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
@@ -207,7 +204,7 @@ struct AccountCredentialsForm: View {
                         .hisType(.caption, weight: .semibold)
                     }
                     .buttonStyle(.hisProminent)
-                    .controlSize(.mini)
+                    .controlSize(.small)
                 }
             }
 
@@ -226,7 +223,7 @@ struct AccountCredentialsForm: View {
                         }
                     }
                     .buttonStyle(.hisSecondary)
-                    .controlSize(.mini)
+                    .controlSize(.small)
 
                     if model.isConnected(selectedBrand) {
                         Button {
@@ -235,7 +232,7 @@ struct AccountCredentialsForm: View {
                             Text(L10n.text("Test"))
                         }
                         .buttonStyle(.hisSecondary)
-                        .controlSize(.mini)
+                        .controlSize(.small)
                         .disabled(isTestingConnection)
                     }
 
@@ -259,10 +256,6 @@ struct AccountCredentialsForm: View {
         .padding(10)
         .padding(.leading, 2)
         .hisNotice(statusColor)
-        .overlay(
-            RoundedRectangle(cornerRadius: 0)
-                .stroke(statusColor.opacity(0.25), lineWidth: 0.5)
-        )
         // The Test flow mutates state from a Task continuation with no surrounding
         // transaction; this binding powers the spinner↔dot swap and result row.
         .hisAnimation(Motion.stateChange, value: isTestingConnection)
@@ -279,11 +272,11 @@ struct AccountCredentialsForm: View {
         if prominent {
             Button { onSettingsChanged(.reauthenticate(selectedBrand)) } label: { label }
                 .buttonStyle(.hisProminent(HisingenTheme.semanticWarning))
-                .controlSize(.mini)
+                .controlSize(.small)
         } else {
             Button { onSettingsChanged(.reauthenticate(selectedBrand)) } label: { label }
                 .buttonStyle(.hisSecondary)
-                .controlSize(.mini)
+                .controlSize(.small)
         }
     }
 
@@ -299,15 +292,6 @@ struct AccountCredentialsForm: View {
             return L10n.format("Vehicle: %@ · Polestar ID & Developer Portal active", activeLabel)
         }
         return L10n.format("Vehicle: %@", activeLabel)
-    }
-
-    func labeledField<Content: View>(_ label: String, @ViewBuilder field: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(label)
-                .hisType(.label)
-                .foregroundStyle(HisingenTheme.inkMuted)
-            field()
-        }
     }
 
     func testCurrentConnection() {

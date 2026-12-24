@@ -389,7 +389,7 @@ struct ChargingPlannerCard: View {
                             }
                         }
                         if onOpenPlanner == nil {
-                            priceFigures(model)
+                            if !isFlatRate { priceFigures(model) }
                         Text(model.savingsLine)
                             .hisType(.label, weight: .semibold)
                             .foregroundStyle(model.savings > 0 ? HisingenTheme.ink : HisingenTheme.inkMuted)
@@ -418,10 +418,12 @@ struct ChargingPlannerCard: View {
 
                 if onOpenPlanner == nil {
                     let calendar = basis == .fixed ? Calendar.current : resolved?.calendar ?? ElectricityPriceService.stockholmCalendar
+                    if !isFlatRate {
                     PriceCurveView(points: priceSeries, plan: plan, currencySymbol: resolvedCurrencySymbol,
                                    granularity: basis.granularity, caption: basis.chartCaption,
                                    expectedEnd: ElectricityPriceService.requiredCoverageEnd(after: Date(), calendar: calendar),
                                    solar: forecastPoints, calendar: calendar)
+                    }
                     solarSection(plan: plan)
                     solarAdvice
                     if let gridCarbon {
@@ -695,6 +697,9 @@ struct ChargingPlannerCard: View {
         )
     }
 
+    /// One price around the clock: there is no cheaper hour to show, so a chart would be a flat line.
+    private var isFlatRate: Bool { basis == .fixed && !preferences.nightTariffEnabled }
+
     private var plan: ChargingPlan? { smartPlan?.plan }
 
     private var smartPlan: SmartChargingPlan? {
@@ -824,7 +829,7 @@ struct ChargingPlannerCard: View {
         case .cheapest:
             savingsLine = plan.savings > 0.5
                 ? L10n.format("Saves %@", Format.currency(plan.savings, symbol: resolvedCurrencySymbol))
-                : L10n.text("Charging now is cheapest")
+                : (isFlatRate ? L10n.text("The price is the same all day, so charging can start now.") : L10n.text("Charging now is cheapest"))
         }
 
         return PlannerModel(

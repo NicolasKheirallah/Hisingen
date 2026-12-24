@@ -170,9 +170,16 @@ struct PurposeSuggestionsView: View {
         enabled = preferences.tripPurposeSuggestionsEnabled
         excluded = preferences.tripSuggestionExcludedPlaces
         places = history.namedPlaces()
-        rules = enabled ? PurposeRule.rules(
-            trips: context.trips, purposes: history.tripPurposes(for: context.vin),
-            places: places, excludedPlaceIDs: excluded) : []
+        guard enabled else { return rules = [] }
+        let settings = preferences.logSettings(for: context.vin)
+        let purposes = history.tripPurposes(for: context.vin)
+        // Trips a rule covers but the Log has not loaded yet belong to the rule as well.
+        let ruled = settings.rulePurposes(for: context.trips, classified: purposes,
+                                          details: history.database.history.tripDetails(for: context.vin), places: places)
+        rules = PurposeRule.rules(
+            trips: context.trips, purposes: purposes, places: places, excludedPlaceIDs: excluded,
+            ruleMadeTripIDs: settings.ruleMadeTripIDs(among: purposes).union(ruled.keys),
+            exemptTripIDs: settings.ruleExemptTripIDs)
     }
 }
 

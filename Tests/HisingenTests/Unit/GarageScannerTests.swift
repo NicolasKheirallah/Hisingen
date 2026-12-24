@@ -243,6 +243,54 @@ struct GarageScannerTests {
         #expect(context.capturedStates.isEmpty)
     }
 
+    /// Regression: any error left the car loop, so a car that failed every time kept the cars
+    /// listed after it from ever being refreshed.
+    @Test(arguments: [VehicleServiceError.server(statusCode: 500), .network(URLError(.timedOut)),
+                      .decoding(provider: .polestar, operation: "state")])
+    func aFailingCarDoesNotStopTheCarsAfterIt(_ failure: VehicleServiceError) async throws {
+        let (attempted, context, diagnostics) = try await scanThreeCars(firstFailsWith: failure)
+
+        #expect(attempted == ["P1", "P2", "P3"])
+        #expect(context.capturedStates.map(\.vin) == ["P2", "P3"])
+        #expect(context.completePassCount == 1)
+        #expect(diagnostics.brands[.polestar]?.failures == 1, "the failure must still reach diagnostics")
+        #expect(diagnostics.lastPassWasPartial)
+    }
+
+    /// A failure the whole account shares would only repeat for each remaining car.
+    @Test(arguments: [VehicleServiceError.rateLimited(retryAfter: 60), .network(URLError(.notConnectedToInternet)),
+                      .authenticationRequired(provider: .polestar, reason: .invalidCredentials),
+                      .keychainConsentRequired])
+    func anAccountWideFailureEndsTheBrand(_ failure: VehicleServiceError) async throws {
+        let (attempted, context, diagnostics) = try await scanThreeCars(firstFailsWith: failure)
+
+        #expect(attempted == ["P1"])
+        #expect(context.capturedStates.isEmpty)
+        #expect(diagnostics.brands[.polestar]?.failures == 1)
+    }
+
+    private func scanThreeCars(
+        firstFailsWith failure: VehicleServiceError
+    ) async throws -> ([String], RecordingScanContext, GarageScanDiagnostics) {
+        let (defaults, suite) = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = PreferencesStore(defaults: defaults)
+        preferences.activeBrand = .polestar
+        preferences.setVin("PSELECTED", for: .polestar)
+        let context = RecordingScanContext()
+        let diagnostics = GarageScanDiagnosticsStore()
+        let provider = StubProvider(brand: .polestar, vins: ["P1", "P2", "P3"], failures: ["P1": failure])
+        let scanner = GarageScanner(
+            context: context, preferences: preferences,
+            provider: { _ in provider },
+            hasResumableSession: { $0 == .polestar },
+            restoreDormantSession: { _ in },
+            diagnosticsStore: diagnostics)
+
+        await scanner.scanNow()
+        return (await provider.fetchedVINs, context, await diagnostics.current())
+    }
+
     /// A scan started while a command is already in progress never begins.
     @Test
     func scanIsSuppressedWhileACommandIsInProgress() async throws {
@@ -380,13 +428,18 @@ private actor StubProvider: VehicleProviding {
     let warm: Bool
     /// Returns readings three hours old, as a parked car that is asleep does.
     let reportsOldData: Bool
+    /// The error each listed car answers with, by VIN.
+    let failures: [String: VehicleServiceError]
     private(set) var fetchSelections: [FeatureSelection] = []
+    private(set) var fetchedVINs: [String] = []
 
-    init(brand: VehicleBrand, vins: [String], warm: Bool = false, reportsOldData: Bool = false) {
+    init(brand: VehicleBrand, vins: [String], warm: Bool = false, reportsOldData: Bool = false,
+         failures: [String: VehicleServiceError] = [:]) {
         self.brand = brand
         self.vins = vins
         self.warm = warm
         self.reportsOldData = reportsOldData
+        self.failures = failures
     }
 
     var cars: [CarSummary] { vins.map { CarSummary(vin: $0, title: $0) } }
@@ -399,6 +452,8 @@ private actor StubProvider: VehicleProviding {
     func reloadVehicleMetadata(vin: String, features: FeatureSelection) async throws {}
     func fetchVehicleState(vin: String, features: FeatureSelection) async throws -> VehicleState {
         fetchSelections.append(features)
+        fetchedVINs.append(vin)
+        if let failure = failures[vin] { throw failure }
         var state = vehicle(vin: vin, brand: brand)
         if reportsOldData {
             let old = Date().addingTimeInterval(-3 * 3_600)

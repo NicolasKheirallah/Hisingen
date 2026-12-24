@@ -844,7 +844,7 @@
     <value>공조 중지</value>
   </data>
   <data name="RemoteCommand.StartPreCleaning" xml:space="preserve">
-    <value>Start air cleaning</value>
+    <value>공기 정화 시작</value>
   </data>
   <data name="RemoteCommand.StopPreCleaning" xml:space="preserve">
     <value>공기 정화 중지</value>
@@ -883,7 +883,7 @@
     <value>경적 울리기</value>
   </data>
   <data name="RemoteCommand.SetChargeTarget" xml:space="preserve">
-    <value>충전 목표 설정</value>
+    <value>충전 한도 설정</value>
   </data>
   <data name="RemoteCommand.SetAmpLimit" xml:space="preserve">
     <value>Set amp limit</value>
@@ -931,7 +931,7 @@
     <value>Delete charge location</value>
   </data>
   <data name="RemoteCommand.StartEngine" xml:space="preserve">
-    <value>엔진 시동</value>
+    <value>시동 걸기</value>
   </data>
   <data name="RemoteCommand.StopEngine" xml:space="preserve">
     <value>엔진 정지</value>
@@ -1720,7 +1720,7 @@
     <value>Remote commands can't be allowed from here yet. You can allow them later in Settings.</value>
   </data>
   <data name="NowTargetLabel.Text" xml:space="preserve">
-    <value>목표 {0}%</value>
+    <value>한도 {0}%</value>
   </data>
   <data name="NowReadingNotReported.Text" xml:space="preserve">
     <value>{0}, not reported</value>
@@ -1741,7 +1741,7 @@
     <value>The start date must not be after the end date.</value>
   </data>
   <data name="LogEnergyLabel.Text" xml:space="preserve">
-    <value>Energy charged</value>
+    <value>충전한 에너지</value>
   </data>
   <data name="LogTrendLabel.Text" xml:space="preserve">
     <value>Efficiency trend, kWh/100 km per day</value>
@@ -2449,7 +2449,7 @@
     <value>요금</value>
   </data>
   <data name="Settings.Automation.PriceLevel" xml:space="preserve">
-    <value>Price level</value>
+    <value>가격 기준</value>
   </data>
   <data name="Settings.Automation.Radius" xml:space="preserve">
     <value>Radius (m)</value>
@@ -2572,7 +2572,7 @@
     <value>주간</value>
   </data>
   <data name="Settings.Backup.Export" xml:space="preserve">
-    <value>설정 내보내기…</value>
+    <value>Export settings…</value>
   </data>
   <data name="Settings.Backup.ExportFailed" xml:space="preserve">
     <value>Settings could not be exported.</value>
@@ -2590,7 +2590,7 @@
     <value>Hisingen 설정</value>
   </data>
   <data name="Settings.Backup.Import" xml:space="preserve">
-    <value>설정 가져오기…</value>
+    <value>Import settings…</value>
   </data>
   <data name="Settings.Backup.ImportConfirm" xml:space="preserve">
     <value>This replaces transferable preferences on this machine. Accounts, consent and credentials are never imported.</value>
@@ -2605,10 +2605,10 @@
     <value>Replaces the transferable settings in the file.</value>
   </data>
   <data name="Settings.Backup.ImportTitle" xml:space="preserve">
-    <value>설정 가져오기?</value>
+    <value>Import settings?</value>
   </data>
   <data name="Settings.Backup.Imported" xml:space="preserve">
-    <value>설정을 가져왔습니다.</value>
+    <value>Settings imported.</value>
   </data>
   <data name="Settings.Backup.NoWindow" xml:space="preserve">
     <value>A window is needed before a file can be chosen.</value>
@@ -2629,7 +2629,7 @@
     <value>아래로 이동</value>
   </data>
   <data name="Settings.ChargingOrder.Draw" xml:space="preserve">
-    <value>소비 전류</value>
+    <value>충전 전류</value>
   </data>
   <data name="Settings.ChargingOrder.Limit" xml:space="preserve">
     <value>전류 제한</value>
@@ -3406,7 +3406,7 @@
     <value>Notification claims</value>
   </data>
   <data name="Settings.LocalData.Erase" xml:space="preserve">
-    <value>Erase</value>
+    <value>지우기</value>
   </data>
   <data name="Settings.LocalData.EraseEverything" xml:space="preserve">
     <value>차량의 모든 로컬 데이터를 지울까요…</value>
@@ -3427,7 +3427,7 @@
     <value>Erase saved history, cached car images, command receipts, logs, every per-vehicle setting and the sign-in browser profile on this PC? Connected accounts are kept. This cannot be undone.</value>
   </data>
   <data name="Settings.LocalData.ExportBackup" xml:space="preserve">
-    <value>데이터베이스 백업 내보내기…</value>
+    <value>Export database backup…</value>
   </data>
   <data name="Settings.LocalData.ExportCsvHelp" xml:space="preserve">
     <value>Export the available history rows as CSV.</value>
@@ -3598,7 +3598,7 @@
     <value>Openings alert after (minutes)</value>
   </data>
   <data name="Settings.Notifications.Options" xml:space="preserve">
-    <value>Delivery</value>
+    <value>전달 방식</value>
   </data>
   <data name="Settings.Notifications.Permission" xml:space="preserve">
     <value>Notification permission</value>
@@ -3667,7 +3667,7 @@
     <value>오래된 차량 데이터</value>
   </data>
   <data name="Settings.Notifications.Test" xml:space="preserve">
-    <value>테스트 알림 보내기…</value>
+    <value>Send test notification…</value>
   </data>
   <data name="Settings.Notifications.TestBody" xml:space="preserve">
     <value>This is a test notification.</value>
@@ -3709,16 +3709,16 @@
     <value>Close the panel</value>
   </data>
   <data name="Settings.Panel.CustomHeight" xml:space="preserve">
-    <value>높이</value>
+    <value>Height</value>
   </data>
   <data name="Settings.Panel.CustomSize" xml:space="preserve">
-    <value>사용자 지정 크기</value>
+    <value>Custom size</value>
   </data>
   <data name="Settings.Panel.CustomSizeNote" xml:space="preserve">
     <value>Overrides the preset with an exact width and height.</value>
   </data>
   <data name="Settings.Panel.CustomWidth" xml:space="preserve">
-    <value>너비</value>
+    <value>Width</value>
   </data>
   <data name="Settings.Panel.Density" xml:space="preserve">
     <value>콘텐츠 밀도</value>
@@ -3874,10 +3874,10 @@
     <value>Central lock and unlock.</value>
   </data>
   <data name="Settings.RemoteFeatures.NeedsAuthorization" xml:space="preserve">
-    <value>Needs authorization</value>
+    <value>승인 필요</value>
   </data>
   <data name="Settings.RemoteFeatures.NotSupported" xml:space="preserve">
-    <value>Not supported by vehicle</value>
+    <value>차량이 지원하지 않음</value>
   </data>
   <data name="Settings.RemoteFeatures.Note" xml:space="preserve">
     <value>Each command keeps its own switch. Commands the selected car cannot run stay unavailable.</value>
@@ -3898,7 +3898,7 @@
     <value>Run PM2.5 pre-cleaning filtration.</value>
   </data>
   <data name="Settings.RemoteFeatures.RequiresApproval" xml:space="preserve">
-    <value>Requires approval</value>
+    <value>허가 필요</value>
   </data>
   <data name="Settings.RemoteFeatures.Schedules" xml:space="preserve">
     <value>충전 및 실내 온도 타이머</value>
@@ -3997,7 +3997,7 @@
     <value>Cabin and outside particles.</value>
   </data>
   <data name="Settings.VehicleData.All" xml:space="preserve">
-    <value>안전 기능 모두 추가</value>
+    <value>Add all safe features</value>
   </data>
   <data name="Settings.VehicleData.AllHelp" xml:space="preserve">
     <value>Add every data permission that is not a remote command. Nothing is switched off.</value>
@@ -4090,7 +4090,7 @@
     <value>Use live streaming when the car supports it, with polling as fallback.</value>
   </data>
   <data name="Settings.VehicleData.Recommended" xml:space="preserve">
-    <value>권장 항목 추가</value>
+    <value>Add recommended</value>
   </data>
   <data name="Settings.VehicleData.RecommendedHelp" xml:space="preserve">
     <value>Add the settings a new installation starts with. Nothing is switched off.</value>
@@ -4234,7 +4234,7 @@
     <value>WLTP 참조 주행거리 (km)</value>
   </data>
   <data name="Settings.VehicleReferences.WltpError" xml:space="preserve">
-    <value>WLTP 기준 주행거리는 50~1,200km 사이여야 합니다.</value>
+    <value>WLTP reference range must be between 50 and 1,200 km.</value>
   </data>
   <data name="SettingsDetailCard.AutomationProperties.HelpText" xml:space="preserve">
     <value>The destination shown in the sidebar</value>
@@ -4810,7 +4810,7 @@
     <value>잠금 해제</value>
   </data>
   <data name="Parity.Vehicles" xml:space="preserve">
-    <value>Vehicles</value>
+    <value>차량</value>
   </data>
   <data name="Parity.VersionLine" xml:space="preserve">
     <value>Hisingen {0} · Nicolas Kheirallah · Windows · {1}</value>
@@ -5077,7 +5077,7 @@
     <value>충전 출력이 비정상적으로 낮습니다.</value>
   </data>
   <data name="Notification.SoftwareAvailableBody" xml:space="preserve">
-    <value>Version {0} is available.</value>
+    <value>버전 {0}을(를) 사용할 수 있습니다.</value>
   </data>
   <data name="Notification.SoftwareAvailableBodyGeneric" xml:space="preserve">
     <value>A vehicle software update is available.</value>
@@ -5173,7 +5173,7 @@
     <value>끔</value>
   </data>
   <data name="Settings.Tray.AnimationsOn" xml:space="preserve">
-    <value>On</value>
+    <value>켬</value>
   </data>
   <data name="Settings.Tray.Preview" xml:space="preserve">
     <value>미리보기</value>
@@ -5371,7 +5371,7 @@
     <value>충전 한도</value>
   </data>
   <data name="NowCardTitleCurrentLimit.Text" xml:space="preserve">
-    <value>현재 제한</value>
+    <value>전류 제한</value>
   </data>
   <data name="NowCardTitleAirCleaning.Text" xml:space="preserve">
     <value>공기 정화</value>
@@ -5641,7 +5641,7 @@
     <value>타이어 공기압</value>
   </data>
   <data name="NowExceptionTyreCount" xml:space="preserve">
-    <value>타이어 {0}개 확인 필요</value>
+    <value>{0} tyre(s) need attention</value>
   </data>
   <data name="NowExceptionWarning" xml:space="preserve">
     <value>경고</value>
@@ -5812,7 +5812,7 @@
     <value>끔</value>
   </data>
   <data name="PlanHeatOn.Content" xml:space="preserve">
-    <value>On</value>
+    <value>켬</value>
   </data>
   <data name="PlanNumberRangeHint" xml:space="preserve">
     <value>Enter a whole number from {0} to {1}.</value>
@@ -5971,7 +5971,7 @@
     <value>끔</value>
   </data>
   <data name="PlanChargerTimerOn" xml:space="preserve">
-    <value>On</value>
+    <value>켬</value>
   </data>
   <data name="PlanChargerTimerPreview" xml:space="preserve">
     <value>{0} · {1:00}:{2:00}–{3:00}:{4:00} · {5}</value>
@@ -6289,7 +6289,7 @@
     <value>끔</value>
   </data>
   <data name="PlanOn" xml:space="preserve">
-    <value>On</value>
+    <value>켬</value>
   </data>
   <data name="PlanOtaGroupName" xml:space="preserve">
     <value>Software update controls</value>
@@ -6427,7 +6427,7 @@
     <value>{0} was saved.</value>
   </data>
   <data name="PlanRoutineSetChargeTarget" xml:space="preserve">
-    <value>충전 목표를 {0}%로 설정</value>
+    <value>Set charge target to {0}%</value>
   </data>
   <data name="PlanRoutineStartClimate" xml:space="preserve">
     <value>공조 시작 (자동)</value>
@@ -6442,7 +6442,7 @@
     <value>Add at least one step.</value>
   </data>
   <data name="PlanRoutineStopped" xml:space="preserve">
-    <value>{0}이(가) {1}/{2} 단계에서 중단되었습니다. 그 전에 {3}개 단계를 보냈습니다.</value>
+    <value>{0} stopped at step {1} of {2}. {3} steps were sent before it.</value>
   </data>
   <data name="PlanRoutineTargetOutOfRange" xml:space="preserve">
     <value>The charge target must be between {0} and {1} percent on this vehicle, in steps of 10.</value>
@@ -6565,7 +6565,7 @@
     <value>Saving the schedule change…</value>
   </data>
   <data name="PlanScheduleDetail.On" xml:space="preserve">
-    <value>On</value>
+    <value>켬</value>
   </data>
   <data name="PlanScheduleDstInvalid" xml:space="preserve">
     <value>That clock time does not exist on a daylight-saving change. Choose another time.</value>
@@ -6625,7 +6625,7 @@
     <value>명령을 보냈습니다</value>
   </data>
   <data name="PlanSetChargeTarget" xml:space="preserve">
-    <value>충전 목표를 {0}%로 설정</value>
+    <value>Set charge target to {0}%</value>
   </data>
   <data name="PlanSetClimatePreset" xml:space="preserve">
     <value>목표를 {0}로 설정</value>
@@ -6853,7 +6853,7 @@
     <value>History is still loading. Editing is available when the read finishes.</value>
   </data>
   <data name="LogEmissionsAssumptions" xml:space="preserve">
-    <value>참고용입니다: {0} g CO₂/kWh 전력망 강도와 {1} g CO₂/km 가솔린 차(웰투휠)를 가정합니다. 설정 → 일반 → Grid Carbon Intensity에서 전력망 값을 설정할 수 있습니다.</value>
+    <value>Indicative only: assumes {0} g CO₂/kWh grid intensity and a {1} g CO₂/km petrol car, well-to-wheel. Set the grid figure in Settings → General → Grid Carbon Intensity.</value>
   </data>
   <data name="LogEmissionsHeading" xml:space="preserve">
     <value>가솔린 대비 배출량</value>
@@ -7021,7 +7021,7 @@
     <value>기간 보고서</value>
   </data>
   <data name="LogExport.Place" xml:space="preserve">
-    <value>Place</value>
+    <value>장소</value>
   </data>
   <data name="LogExport.PowerKw" xml:space="preserve">
     <value>출력 (kW)</value>
@@ -7114,7 +7114,7 @@
     <value>예</value>
   </data>
   <data name="LogFooterExport.Content" xml:space="preserve">
-    <value>Export history</value>
+    <value>기록 내보내기</value>
   </data>
   <data name="LogFullHistoryNoteButton.AutomationProperties.Name" xml:space="preserve">
     <value>About full history</value>
@@ -7702,10 +7702,10 @@
     <value>{0} ({1:0}°)</value>
   </data>
   <data name="Car.Info.Hero.Name" xml:space="preserve">
-    <value>차량 표시</value>
+    <value>Vehicle presentation</value>
   </data>
   <data name="Car.Info.HeroIdle" xml:space="preserve">
-    <value>차량 표시</value>
+    <value>Vehicle presentation</value>
   </data>
   <data name="Car.Info.IdentityMissing" xml:space="preserve">
     <value>The factory build record did not report identity fields for this category.</value>
@@ -7729,7 +7729,7 @@
     <value>Jump to</value>
   </data>
   <data name="Car.Info.LastChecked" xml:space="preserve">
-    <value>Last checked</value>
+    <value>마지막 확인</value>
   </data>
   <data name="Car.Info.LastCheckedMissing" xml:space="preserve">
     <value>The provider did not report when software was last checked</value>
@@ -8008,7 +8008,7 @@
     <value>차량 방향 (나침반)</value>
   </data>
   <data name="Car.Info.Version" xml:space="preserve">
-    <value>Version</value>
+    <value>버전</value>
   </data>
   <data name="Car.Info.View.Exterior" xml:space="preserve">
     <value>Exterior view</value>
@@ -8362,10 +8362,10 @@
     <value>모든 기능</value>
   </data>
   <data name="Settings.Capability.Filter" xml:space="preserve">
-    <value>기능 필터</value>
+    <value>Capability filter</value>
   </data>
   <data name="Settings.Capability.Export" xml:space="preserve">
-    <value>기능 표 내보내기…</value>
+    <value>Export matrix…</value>
   </data>
   <data name="Settings.Capability.ExportName" xml:space="preserve">
     <value>hisingen-capabilities</value>
@@ -8404,7 +8404,7 @@
     <value>이 필터와 맞는 기능이 없습니다.</value>
   </data>
   <data name="Settings.Capability.Exported" xml:space="preserve">
-    <value>기능 표를 내보냈습니다.</value>
+    <value>Capability matrix exported.</value>
   </data>
   <data name="Settings.Capability.ExportFailed" xml:space="preserve">
     <value>Could not export the capability matrix.</value>
@@ -8425,7 +8425,7 @@
     <value>공조 타이머</value>
   </data>
   <data name="Settings.Capability.Row.preCleaning" xml:space="preserve">
-    <value>실내 사전 정화</value>
+    <value>Cabin pre-cleaning</value>
   </data>
   <data name="Settings.Capability.Row.chargeTarget" xml:space="preserve">
     <value>충전 목표</value>
@@ -8701,10 +8701,10 @@
     <value>원격 명령 권한</value>
   </data>
   <data name="Settings.garage.Label" xml:space="preserve">
-    <value>차고 및 차량군</value>
+    <value>Garage &amp; Fleet</value>
   </data>
   <data name="Settings.garage.AutomationProperties.Name" xml:space="preserve">
-    <value>차고 및 차량군</value>
+    <value>Garage &amp; Fleet</value>
   </data>
   <data name="Settings.vehicleReferences.Label" xml:space="preserve">
     <value>차량 기준값</value>
@@ -8713,16 +8713,16 @@
     <value>차량 기준값</value>
   </data>
   <data name="Settings.appearance.Label" xml:space="preserve">
-    <value>모양 및 테마</value>
+    <value>Appearance &amp; Themes</value>
   </data>
   <data name="Settings.appearance.AutomationProperties.Name" xml:space="preserve">
-    <value>모양 및 테마</value>
+    <value>Appearance &amp; Themes</value>
   </data>
   <data name="Settings.vehicleAppearance.Label" xml:space="preserve">
-    <value>차량 표시</value>
+    <value>Vehicle Presentation</value>
   </data>
   <data name="Settings.vehicleAppearance.AutomationProperties.Name" xml:space="preserve">
-    <value>차량 표시</value>
+    <value>Vehicle Presentation</value>
   </data>
   <data name="Settings.menuBar.Label" xml:space="preserve">
     <value>Tray</value>
@@ -8791,10 +8791,10 @@
     <value>지금 화면의 제어</value>
   </data>
   <data name="Settings.chargingLayout.Label" xml:space="preserve">
-    <value>충전 정보 순서</value>
+    <value>Charging Stat Order</value>
   </data>
   <data name="Settings.chargingLayout.AutomationProperties.Name" xml:space="preserve">
-    <value>충전 정보 순서</value>
+    <value>Charging Stat Order</value>
   </data>
   <data name="Settings.vehicleData.Label" xml:space="preserve">
     <value>차량 데이터</value>
@@ -8809,10 +8809,10 @@
     <value>원격 제어</value>
   </data>
   <data name="Settings.vehicleCapabilities.Label" xml:space="preserve">
-    <value>차량 기능 지원 매트릭스</value>
+    <value>Vehicle Capability Matrix</value>
   </data>
   <data name="Settings.vehicleCapabilities.AutomationProperties.Name" xml:space="preserve">
-    <value>차량 기능 지원 매트릭스</value>
+    <value>Vehicle Capability Matrix</value>
   </data>
   <data name="Settings.automation.Label" xml:space="preserve">
     <value>자동화</value>
@@ -8839,16 +8839,16 @@
     <value>개인정보 보호</value>
   </data>
   <data name="Settings.localData.Label" xml:space="preserve">
-    <value>SQLite 저장소 및 데이터</value>
+    <value>SQLite Storage &amp; Data</value>
   </data>
   <data name="Settings.localData.AutomationProperties.Name" xml:space="preserve">
-    <value>SQLite 저장소 및 데이터</value>
+    <value>SQLite Storage &amp; Data</value>
   </data>
   <data name="Settings.backup.Label" xml:space="preserve">
-    <value>설정 백업</value>
+    <value>Settings Backup</value>
   </data>
   <data name="Settings.backup.AutomationProperties.Name" xml:space="preserve">
-    <value>설정 백업</value>
+    <value>Settings Backup</value>
   </data>
   <data name="Settings.diagnostics.Label" xml:space="preserve">
     <value>진단</value>
@@ -8869,10 +8869,10 @@
     <value>전체</value>
   </data>
   <data name="Settings.Section.accounts" xml:space="preserve">
-    <value>계정</value>
+    <value>Accounts</value>
   </data>
   <data name="Settings.Section.accountsName" xml:space="preserve">
-    <value>계정</value>
+    <value>Accounts</value>
   </data>
   <data name="Settings.Section.appearance" xml:space="preserve">
     <value>화면 표시</value>
@@ -8917,10 +8917,10 @@
     <value>개인정보 및 데이터</value>
   </data>
   <data name="Settings.Section.updates" xml:space="preserve">
-    <value>업데이트</value>
+    <value>Updates</value>
   </data>
   <data name="Settings.Section.updatesName" xml:space="preserve">
-    <value>업데이트</value>
+    <value>Updates</value>
   </data>
   <data name="Tab.Now.Header" xml:space="preserve">
     <value>지금</value>
@@ -9565,13 +9565,13 @@
     <value>루틴</value>
   </data>
   <data name="Card.controls-banners.AccessibleName" xml:space="preserve">
-    <value>명령 상태 배너</value>
+    <value>Command status banners</value>
   </data>
   <data name="Card.controls-banners.HighContrast" xml:space="preserve">
-    <value>명령 상태 배너</value>
+    <value>Command status banners</value>
   </data>
   <data name="Card.controls-banners.AutomationProperties.Name" xml:space="preserve">
-    <value>명령 상태 배너</value>
+    <value>Command status banners</value>
   </data>
   <data name="Card.vehicle-switcher.AccessibleName" xml:space="preserve">
     <value>차량 전환</value>

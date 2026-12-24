@@ -26,32 +26,28 @@ struct PhoneAlertRows: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 0) {
             NotificationToggleRow(
-                symbol: "iphone", title: "Phone Alerts",
+                title: "Phone Alerts",
                 detail: "Also send these alerts to your phone. The text passes through the service you choose.",
                 isOn: Binding(get: { preferences.phoneAlertsEnabled }, set: { on in
                     preferences.phoneAlertsEnabled = on
                     binder.bump()
                 }))
             if preferences.phoneAlertsEnabled {
-                VStack(alignment: .leading, spacing: 8) {
-                    Picker(L10n.text("Service"), selection: $service) {
-                        Text("ntfy").tag(Service.ntfy)
-                        Text("Home Assistant").tag(Service.homeAssistant)
-                    }
-                    .pickerStyle(.segmented)
-                    .controlSize(.small)
+                VStack(alignment: .leading, spacing: 0) {
+                    SettingsPickerRow(L10n.text("Phone service"), isDependent: true, selection: $service,
+                                      options: [.ntfy, .homeAssistant]) { $0 == .ntfy ? "ntfy" : "Home Assistant" }
                     if service == .ntfy {
                         field(L10n.text("Server"), prompt: PhoneAlertTarget.defaultServer, text: $server)
-                        field(L10n.text("Topic"), prompt: "hisingen-4f9c2a", text: $topic)
-                        row(L10n.text("Access token (optional)")) {
-                            HisSecureField("", text: $token, label: L10n.text("Access token (optional)"))
+                        field(L10n.text("Topic"), detail: L10n.text("Anyone who knows the topic can read its alerts, so pick a name that is hard to guess. Subscribe to it in the ntfy app."),
+                              prompt: "hisingen-4f9c2a", text: $topic)
+                        SettingsRow(L10n.text("Access token (optional)"), isDependent: true) {
+                            HisSecureField("", text: $token, label: L10n.text("Access token (optional)")).frame(width: Self.fieldWidth)
                         }
-                        note(L10n.text("Anyone who knows the topic can read its alerts, so pick a name that is hard to guess. Subscribe to it in the ntfy app."))
                     } else {
-                        field(L10n.text("Action"), prompt: "notify.mobile_app_my_phone", text: $action)
-                        note(L10n.text("Uses the Home Assistant connection from Home Charging and the companion app on your phone."))
+                        field(L10n.text("Action"), detail: L10n.text("Uses the Home Assistant connection from Home Charging and the companion app on your phone."),
+                              prompt: "notify.mobile_app_my_phone", text: $action)
                     }
                     privacyRows
                     HStack(spacing: 8) {
@@ -67,61 +63,55 @@ struct PhoneAlertRows: View {
                         }
                         if busy { ProgressView().controlSize(.small) }
                     }
+                    .padding(.leading, SettingsMetrics.dependentInset)
+                    .padding(.vertical, SettingsMetrics.rowPadding)
                     if let message {
-                        if failed { InlineValidationLabel(message: message) } else { note(message) }
+                        SettingsFeedbackLine(message: message, isError: failed).padding(.leading, SettingsMetrics.dependentInset)
                     }
                 }
-                .padding(.leading, 24)
                 .task { await load() }
             }
         }
     }
 
+    private static let fieldWidth: CGFloat = 230
+
     private var destination: PhoneDestination { service == .ntfy ? .ntfy : .homeAssistant }
 
     /// The choice for the selected service, and the lock-screen message it will produce.
+    @ViewBuilder
     private var privacyRows: some View {
         let forced = preferences.privateNotificationDetails
         let generic = preferences.genericPhoneDestinations.contains(destination)
         let sample = PhoneAlert(title: L10n.text("Vehicle left open"), body: L10n.text("Driver door"))
         let shown = generic ? sample.generic : sample
-        return VStack(alignment: .leading, spacing: 4) {
-            Toggle(L10n.text("Send only a generic message"), isOn: Binding(
-                get: { generic },
-                set: { on in
-                    preferences.setGenericPhoneAlerts(on, for: destination)
-                    binder.bump()
-                }))
-                .controlSize(.small)
-                .disabled(forced)
-            if forced { note(L10n.text("On because private notification details is on.")) }
-            note(L10n.text("Lock screen preview"))
+        SettingsToggleRow(
+            L10n.text("Send only a generic message"),
+            detail: forced ? L10n.text("On because private notification details is on.") : nil,
+            isDependent: true,
+            isOn: Binding(get: { generic }, set: { on in
+                preferences.setGenericPhoneAlerts(on, for: destination)
+                binder.bump()
+            }))
+            .disabled(forced)
+        SettingsRow(L10n.text("Lock screen preview"),
+                    detail: generic ? nil : L10n.text("Example. Real alerts carry the car's name and details."),
+                    isDependent: true) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(shown.title).hisType(.label, weight: .semibold)
-                Text(shown.body).hisType(.micro)
+                Text(shown.body).hisType(.label)
             }
             .padding(8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.primary.opacity(0.04))
+            .frame(width: Self.fieldWidth, alignment: .leading)
+            .background(HisingenTheme.palette.studioFill)
             .accessibilityElement(children: .combine)
-            if !generic { note(L10n.text("Example. Real alerts carry the car's name and details.")) }
         }
     }
 
-    private func field(_ title: String, prompt: String, text: Binding<String>) -> some View {
-        row(title) { HisTextField(prompt, text: text).accessibilityLabel(title) }
-    }
-
-    private func row(_ title: String, @ViewBuilder control: () -> some View) -> some View {
-        HStack(spacing: 8) {
-            Text(title).hisType(.label).foregroundStyle(.secondary)
-            Spacer()
-            control().controlSize(.small).frame(maxWidth: 230)
+    private func field(_ title: String, detail: String? = nil, prompt: String, text: Binding<String>) -> some View {
+        SettingsRow(title, detail: detail, isDependent: true) {
+            HisTextField(prompt, text: text, label: title).frame(width: Self.fieldWidth)
         }
-    }
-
-    private func note(_ text: String) -> some View {
-        Text(text).hisType(.micro).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 
     private func load() async {

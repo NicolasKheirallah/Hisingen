@@ -55,7 +55,7 @@ struct PlannerExecutorRow: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 0) {
             picker
             TimelineView(.periodic(from: .now, by: 5)) { context in
                 VStack(alignment: .leading, spacing: 6) {
@@ -73,11 +73,10 @@ struct PlannerExecutorRow: View {
             note(L10n.format("Moving to %@. %@ keeps the plan until it is safe.",
                              Self.name(handover.target, chargers: chargers), Self.name(chosen, chargers: chargers)))
             if timedOut { note(L10n.text("The move has not completed. Keep the current device or switch anyway.")) }
-            HStack {
+            HStack(spacing: 8) {
                 Button(L10n.format("Keep %@", Self.name(chosen, chargers: chargers))) {
                     apply { prefs.setPlannerHandover(nil, for: vin) }
                 }
-                .buttonStyle(.hisSecondary)
                 if timedOut {
                     Button(L10n.text("Switch anyway")) {
                         apply {
@@ -85,9 +84,10 @@ struct PlannerExecutorRow: View {
                             prefs.setPlannerHandover(nil, for: vin)
                         }
                     }
-                    .buttonStyle(.hisSecondary)
                 }
             }
+            .buttonStyle(.hisSecondary)
+            .controlSize(.small)
         }
     }
 
@@ -99,15 +99,11 @@ struct PlannerExecutorRow: View {
                 apply { prefs.setUnconfirmedPlannerStop(nil, for: vin) }
             }
             .buttonStyle(.hisSecondary)
+            .controlSize(.small)
         }
     }
 
-    private func note(_ text: String) -> some View {
-        Text(text)
-            .hisType(.caption)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-    }
+    private func note(_ text: String) -> some View { SettingsNote(text).padding(.top, 6) }
 
     private func apply(_ change: () -> Void) {
         change()
@@ -118,23 +114,16 @@ struct PlannerExecutorRow: View {
     @ViewBuilder
     private var picker: some View {
         if model.ownsPlan(for: vin) {
-            row {
-                Text(L10n.text("Home Assistant")).hisType(.body)
-            } detail: {
-                L10n.text("Home Assistant runs the current plan, also while this Mac sleeps.")
+            SettingsRow(L10n.text("Planner Controls"),
+                        detail: L10n.text("Home Assistant runs the current plan, also while this Mac sleeps.")) {
+                Text(L10n.text("Home Assistant")).hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
             }
         } else if choices.count > 1 {
-            row {
-                Picker("", selection: Binding(get: { chosen }, set: { if $0 != chosen { pending = $0 } })) {
-                    ForEach(choices, id: \.self) { Text(Self.name($0, chargers: chargers)).tag($0) }
-                }
-                .labelsHidden()
-                .controlSize(.small)
-                .frame(maxWidth: 180)
-                .accessibilityLabel(L10n.text("Planner Controls"))
-            } detail: {
-                Self.explanation(chosen, chargers: chargers, carAcceptsStart: carAcceptsStart)
-            }
+            SettingsPickerRow(
+                L10n.text("Planner Controls"),
+                detail: Self.explanation(chosen, chargers: chargers, carAcceptsStart: carAcceptsStart),
+                selection: Binding(get: { chosen }, set: { if $0 != chosen { pending = $0 } }),
+                options: choices) { Self.name($0, chargers: chargers) }
             .confirmationDialog(
                 L10n.format("Send planned charging commands to %@?", pending.map { Self.name($0, chargers: chargers) } ?? ""),
                 isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
@@ -152,25 +141,7 @@ struct PlannerExecutorRow: View {
                      + " " + L10n.text("A window that is already running ends on the device that started it."))
             }
         } else if carAcceptsStart == false {
-            Text(Self.explanation(.vehicle, chargers: [], carAcceptsStart: false))
-                .hisType(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private func row<Trailing: View>(@ViewBuilder trailing: () -> Trailing, detail: () -> String) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(L10n.text("Planner Controls")).hisType(.body, weight: .medium)
-                Text(detail())
-                    .hisType(.caption)
-                    .hisCaptionLeading()
-                    .fixedSize(horizontal: false, vertical: true)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            trailing()
+            note(Self.explanation(.vehicle, chargers: [], carAcceptsStart: false))
         }
     }
 }

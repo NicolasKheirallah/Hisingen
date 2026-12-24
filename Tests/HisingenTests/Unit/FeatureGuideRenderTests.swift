@@ -114,7 +114,7 @@ struct FeatureGuideRenderTests {
         try await stage.write(ReportComparison(history: history, fleet: fleet, vin: Self.vin,
                                                period: ReportCadence.monthly.period(containing: now)), "report-comparison", width: 560)
         try await stage.write(LogSearchSheet(vin: Self.vin, truncated: false, loading: false, entries: matches,
-                                             canOpenSession: true, openSession: { _ in }), "log-search", width: 520)
+                                             canOpen: { _ in true }, open: { _ in }), "log-search", width: 520)
 
         let calendar = Calendar.current
         let midnight = calendar.startOfDay(for: now)
@@ -159,7 +159,7 @@ struct FeatureGuideRenderTests {
         model.houseMeter.select(try #require(meters.first))
         stage.preferences.demandPlanCapKw = 8
         let zone = try #require(TimeZone(identifier: "Europe/Stockholm"))
-        try await stage.write(SettingsDemandPeaksCard(model: model, preferences: stage.preferences), "demand-peaks", width: 560)
+        try await stage.write(SettingsDemandPeaksCard(model: model, binder: stage.binder), "demand-peaks", width: 560)
         try await stage.write(EaseeScheduleSheet(model: model, current: EaseeNightSchedule(
             startMinute: 23 * 60, stopMinute: 6 * 60, maximumAmps: 16, timeZone: zone)), "easee-night-hours", width: 420)
     }

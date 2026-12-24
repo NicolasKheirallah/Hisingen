@@ -391,7 +391,7 @@ Changing the markup reprices earlier sessions that have a stored market price. O
 
 ### The Charging Planner
 
-The planner shows the price curve and the cheapest window to reach your charge target. These rules are optional:
+The planner shows the price curve and the cheapest window to reach your charge limit. These rules are optional:
 
 - **Ready By:** charging finishes before this time each day, even if no cheap window ends in time.
 - **Minimum charge:** below this level the car charges at once, at any price.

@@ -109,6 +109,20 @@ enum CustomThemeStore {
         cache.lock.unlock()
     }
 
+    /// Makes the database match the preferences, deletions included, after an undo put an earlier
+    /// list there. Unlike ``reconcile(defaults:database:)`` it trusts the preferences alone.
+    static func adoptPreferences(defaults: UserDefaults, database: VehicleDatabase? = nil) {
+        if let database = database ?? Self.database(for: defaults) {
+            let wanted = defaults.data(forKey: key)
+                .flatMap { try? JSONDecoder().decode([CustomThemeDefinition].self, from: $0) } ?? []
+            for stored in database.customThemes.all() where !wanted.contains(where: { $0.id == stored.id }) {
+                database.customThemes.delete(id: stored.id)
+            }
+            wanted.forEach { database.customThemes.upsert($0) }
+        }
+        invalidate()
+    }
+
     private static func reconcileOnce() {
         cache.lock.lock()
         let pending = !cache.reconciled

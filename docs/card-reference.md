@@ -61,7 +61,7 @@ The planner uses published Swedish spot prices or connected Tibber prices where 
 
 ## Log
 
-Pick a period or a custom date range, then filter by Charging, Driving, Climate or Status. The overview and reports use readings stored on this Mac. A connected charger can supply measured session energy. Hisingen labels estimates derived from vehicle observations.
+Log has three pages: Timeline, Trends and Reports. Pick a period or a custom date range, then filter by Charging, Driving, Climate or Status. The overview and reports use readings stored on this Mac. A connected charger can supply measured session energy. Hisingen labels estimates derived from vehicle observations.
 
 <details>
 <summary>Full Log screenshot and individual cards</summary>
@@ -71,6 +71,10 @@ Pick a period or a custom date range, then filter by Charging, Driving, Climate 
 | Card screenshot | What it does |
 | --- | --- |
 | [Overview](../assets/screenshots/live/log/overview.png) | Summarises the selected period and plots start and end battery levels for charge sessions. Use Export for the available period reports. |
+| Timeline | Lists drives, charges, warnings, commands and changes under each day, with the day's totals. |
+| Budget and Lease | Shows the charging budget, lease distance, petrol comparison and charging plans you set up. |
+| Places and Routes | Lists drives you have made at least three times and maps where the car stopped. |
+| Year in Review | Shows a square for each day of the year, with the year's totals and records. |
 | [Observed Changes](../assets/screenshots/live/log/observed-changes.png) | Lists changes Hisingen observed while it was collecting data, such as charging starting or the locks changing state. |
 | [Warning Timeline](../assets/screenshots/live/log/warning-timeline.png) | Shows when a warning first appeared, cleared or was last still reported. |
 | [This Month vs Last](../assets/screenshots/live/log/this-month-vs-last.png) | Compares distance, energy and consumption for the elapsed part of this month against the same span last month. |
@@ -87,7 +91,7 @@ Pick a period or a custom date range, then filter by Charging, Driving, Climate 
 | [Odometer History](../assets/screenshots/live/log/odometer-history.png) | Charts recorded odometer readings, monthly distance and daily average. |
 | [Battery Health Trend](../assets/screenshots/live/log/battery-health-trend.png) | Tracks estimated degradation and usable capacity with the mileage at which estimates were recorded. |
 | [Cabin Air Quality Trend](../assets/screenshots/live/log/cabin-air-quality-trend.png) | Charts observed CleanZone air quality across the selected period. |
-| [Automation & Commands](../assets/screenshots/live/log/automation-and-commands.png) | Lists remote command results, timing, confirmations and recent failures alongside command totals. |
+| [Automation & Commands](../assets/screenshots/live/log/automation-and-commands.png) | Lists remote commands by name with their result and the reason for a failure, alongside command totals. |
 
 </details>
 

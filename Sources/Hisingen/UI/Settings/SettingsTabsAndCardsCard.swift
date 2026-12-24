@@ -17,6 +17,7 @@ struct SettingsTabsAndCardsCard: View {
     @Environment(\.homeCharging) private var homeCharging
     @State private var searchText = ""
     @State private var showAddItems = false
+    @State private var showsPreview = false
     @State private var renamingTabID: String?
     @State private var renameText = ""
     @State private var showNewTabSheet = false
@@ -24,12 +25,16 @@ struct SettingsTabsAndCardsCard: View {
     @State private var newTabSymbol = CustomTab.symbolChoices[0]
     @State private var pendingTabDeletion: TabRef?
     @State private var pendingHide: PendingHide?
+    /// The arrangement before a button that changed the whole tab at once.
+    @State private var taken: (message: String, before: TabComposition)?
+    @Environment(\.settingsStacksRows) private var stacks
 
     /// A layout change held back until the reader has seen what relies on the hidden readings.
     private struct PendingHide {
         var composition: TabComposition
         var lost: Set<AppFeature>
         var affected: [DataDependency]
+        var message: String?
     }
 
     /// The last tab this pane was looking at. The selection is a stored key rather than a
@@ -42,21 +47,22 @@ struct SettingsTabsAndCardsCard: View {
     private var prefs: PreferencesStore { binder.preferences }
     private var composition: TabComposition { prefs.tabComposition }
 
-    private func save(_ updated: TabComposition) {
+    /// `message` names a change the reader can take back in one press.
+    private func save(_ updated: TabComposition, undoMessage message: String? = nil) {
         let lost = composition.shownFeatures.subtracting(updated.shownFeatures)
             .intersection(prefs.features.enabled)
         let affected = DataDependency.affected(by: lost, inUse: prefs.dataDependenciesInUse)
         guard affected.isEmpty else {
-            pendingHide = PendingHide(composition: updated, lost: lost, affected: affected)
+            pendingHide = PendingHide(composition: updated, lost: lost, affected: affected, message: message)
             return
         }
-        apply(updated)
+        apply(updated, message: message)
     }
 
     private func finishHide(stoppingReads: Bool) {
         guard let pending = pendingHide else { return }
         pendingHide = nil
-        apply(pending.composition)
+        apply(pending.composition, message: pending.message)
         if stoppingReads,
            prefs.stopFetchingUnusedFeatures(pending.lost, keeping: pending.composition.shownFeatures) {
             binder.bump()
@@ -64,51 +70,45 @@ struct SettingsTabsAndCardsCard: View {
         }
     }
 
-    private func apply(_ updated: TabComposition) {
+    private func apply(_ updated: TabComposition, message: String?) {
+        let before = composition
         prefs.tabComposition = updated
+        taken = message.map { ($0, before) }
         binder.bump()
         binder.notify(.presentation)
     }
 
-    private var simpleModeRow: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Picker(L10n.text("Mode"), selection: Binding(
-                get: { prefs.simpleMode },
-                set: { prefs.simpleMode = $0; binder.bump(); binder.notify(.presentation) })) {
-                Text(L10n.text("Full")).tag(false)
-                Text(L10n.text("Simple")).tag(true)
-            }
-            .pickerStyle(.segmented)
-            .fixedSize()
-            if prefs.simpleMode {
-                Text(L10n.text("Simple mode shows a short set of cards with every warning. Your own layout is kept for Full mode."))
-                    .hisType(.micro).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .settingsMatch(L10n.text("Mode"))
+    private func saveUndoable(_ updated: TabComposition, message: String) {
+        guard updated != composition else { return }
+        save(updated, undoMessage: message)
     }
 
     var body: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 12) {
-                simpleModeRow
-                if !prefs.simpleMode {
-                    header
-                    SavedLayoutsView(binder: binder).settingsMatch(L10n.text("Saved layouts"))
-                    wideCardLayoutRow
-                    tabStrip
-                    Divider().opacity(HisingenTheme.dividerOpacity)
-
-                    if selectedTab == .settings {
-                        settingsTabNotice
-                    } else {
-                        // `tabControls` ends with the card list. Rendering `itemRows` again here drew
-                        // every card twice.
-                        tabControls
+        SettingsCard(L10n.text("Tabs & Cards"),
+                     note: L10n.text("Choose which cards each tab shows and in what order. Which data Hisingen fetches is set under Data & Controls.")) {
+            SettingsPickerRow(
+                L10n.text("Mode"),
+                detail: prefs.simpleMode
+                    ? L10n.text("Simple mode shows a short set of cards with every warning. Your own layout is kept for Full mode.") : nil,
+                selection: binder(\.simpleMode, .presentation), options: [false, true]
+            ) { $0 ? L10n.text("Simple") : L10n.text("Full") }
+            if !prefs.simpleMode {
+                SavedLayoutsView(binder: binder).settingsMatch(L10n.text("Saved layouts"))
+                SettingsPickerRow(L10n.text("Card Layout"), detail: L10n.text("How mid-size cards flow on wide panels"),
+                                  selection: binder(\.wideCardLayout, .presentation), options: WideCardLayout.allCases) { $0.title }
+                tabStrip.padding(.vertical, 14)
+                if let taken {
+                    SettingsNotice(symbol: "arrow.uturn.backward", title: taken.message, tint: HisingenTheme.accent,
+                                   button: L10n.text("Undo")) {
+                        save(taken.before)
                     }
+                    .padding(.bottom, 12)
+                    .transition(.hisDrop)
                 }
+                if selectedTab == .settings { settingsTabNotice } else { tabControls }
             }
         }
+        .hisAnimation(Motion.layout, value: taken?.message)
         .sheet(isPresented: $showAddItems) {
             TabItemPickerSheet(
                 tab: selectedTab,
@@ -155,40 +155,7 @@ struct SettingsTabsAndCardsCard: View {
         }
     }
 
-    // MARK: - Header
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            CardHeader(symbol: "rectangle.3.group", title: L10n.text("Tabs & Cards"), color: HisingenTheme.chartInfo)
-            Text(L10n.text("Choose which cards each tab shows and in what order. Manage data requests in Features."))
-                .hisType(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
     // MARK: - Tab strip
-
-    private var wideCardLayoutRow: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(L10n.text("Card Layout"))
-                    .hisType(.body, weight: .medium)
-                Text(L10n.text("How mid-size cards flow on wide panels"))
-                    .hisType(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            Picker(L10n.text("Card Layout"), selection: binder(\.wideCardLayout, .presentation)) {
-                ForEach(WideCardLayout.allCases, id: \.self) { layout in
-                    Text(layout.title).tag(layout)
-                }
-            }
-            .labelsHidden()
-            .controlSize(.small)
-            .frame(maxWidth: 160)
-        }
-    }
 
     private var tabStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -203,13 +170,12 @@ struct SettingsTabsAndCardsCard: View {
                     showNewTabSheet = true
                 } label: {
                     Image(systemName: "plus")
-                        .hisType(.micro, weight: .semibold)
+                        .hisType(.label, weight: .semibold)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 6)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.pressable)
-                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 0, style: .continuous))
                 .help(L10n.text("New tab"))
                 .accessibilityLabel(L10n.text("New tab"))
 
@@ -220,13 +186,12 @@ struct SettingsTabsAndCardsCard: View {
                         save(updated)
                     } label: {
                         Image(systemName: "arrow.uturn.backward")
-                            .hisType(.micro, weight: .semibold)
+                            .hisType(.label, weight: .semibold)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 6)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.pressable)
-                    .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 0, style: .continuous))
                     .help(L10n.text("Restore Tab Order"))
                     .accessibilityLabel(L10n.text("Restore Tab Order"))
                 }
@@ -254,13 +219,12 @@ struct SettingsTabsAndCardsCard: View {
             withAnimation(Motion.resolve(Motion.selection)) { selectedTabKey = tab.storageKey }
         } label: {
             HStack(spacing: 4) {
-                HisSymbol(composition.symbol(for: tab)).hisType(.micro)
                 Text(composition.title(for: tab))
-                    .hisType(.caption, weight: selected ? .semibold : .regular)
+                    .hisType(.subhead, weight: selected ? .semibold : .regular)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
                 if hidden {
-                    Image(systemName: "eye.slash").hisType(.nano)
+                    Image(systemName: "eye.slash").hisType(.micro)
                         .accessibilityHidden(true)
                 }
             }
@@ -269,11 +233,10 @@ struct SettingsTabsAndCardsCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
-        .foregroundStyle(selected ? HisingenTheme.accent : .secondary)
-        .background(
-            selected ? HisingenTheme.accent.opacity(0.12) : Color.primary.opacity(0.04),
-            in: RoundedRectangle(cornerRadius: 0, style: .continuous)
-        )
+        .foregroundStyle(selected ? HisingenTheme.ink : HisingenTheme.inkMuted)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(selected ? HisingenTheme.ink : Color.clear).frame(height: 2).accessibilityHidden(true)
+        }
         .opacity(hidden && !selected ? 0.65 : 1)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityValue(hidden ? L10n.text("Hidden") : "")
@@ -287,7 +250,7 @@ struct SettingsTabsAndCardsCard: View {
                 .accessibilityAction(named: L10n.text("Move Right")) { moveTab(tab, 1) }
                 .draggable(TabDragPayload(tab: tab)) {
                     Label(composition.title(for: tab), hisSymbol: composition.symbol(for: tab))
-                        .hisType(.caption)
+                        .hisType(.label)
                         .padding(4)
                 }
                 .dropDestination(for: TabDragPayload.self) { payload, _ in
@@ -345,8 +308,8 @@ struct SettingsTabsAndCardsCard: View {
 
     private var settingsTabNotice: some View {
         Text(L10n.text("Settings is where tabs are managed, so it cannot be hidden or rearranged."))
-            .hisType(.caption)
-            .foregroundStyle(.secondary)
+            .hisType(.label)
+            .foregroundStyle(HisingenTheme.inkMuted)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 8)
     }
@@ -355,92 +318,60 @@ struct SettingsTabsAndCardsCard: View {
 
     private var tabControls: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                HisSymbol(composition.symbol(for: selectedTab))
-                    .hisType(.caption)
-                    .foregroundStyle(.secondary)
-                Text(composition.title(for: selectedTab))
-                    .hisType(.label, weight: .semibold)
-                if selectedTab != .settings { tabOptions(selectedTab) }
-                Spacer()
-                HStack(spacing: 4) {
-                    Text(L10n.text("Enabled"))
-                    Text(L10n.format("%d of %d cards", enabledCount, totalCount))
-                }
-                .hisType(.micro)
-                .foregroundStyle(.secondary)
-                .accessibilityElement(children: .combine)
-            }
-
             if selectedTab.customID != nil, let id = selectedTab.customID, let tab = composition.customTab(id) {
                 customTabEditor(tab)
                 Text(L10n.text("A tab of your own draws the cards that stand on their own: the vehicle cards and the remote controls. Cards that own a tab's own state (history charts, the Info section bars) stay on the tab they came from."))
-                    .hisType(.micro)
-                    .foregroundStyle(.secondary)
+                    .hisType(.label)
+                    .foregroundStyle(HisingenTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            HStack(spacing: 6) {
-                Button {
-                    showAddItems = true
-                } label: {
-                    Label(L10n.text("Add Cards…"), systemImage: "plus.circle")
-                        .hisType(.micro, weight: .medium)
-                }
-                .buttonStyle(.hisSecondary)
-                .controlSize(.small)
+            toolbar
+            searchField
+            itemRows
+        }
+    }
 
-                Menu {
+    private var toolbar: some View {
+        let layout = stacks ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            HStack(spacing: 8) {
+                Button(L10n.text("Add Cards…")) { showAddItems = true }
+                    .buttonStyle(.hisSecondary)
+                    .controlSize(.small)
+                SettingsMenu(L10n.text("Show or Hide All")) {
                     Button(L10n.text("Show All")) { setAllItems(shown: true) }
                     Button(L10n.text("Hide All")) { setAllItems(shown: false) }
                         .disabled(!composition.renderableItems(for: selectedTab).contains {
                             composition.shows($0, on: selectedTab)
                         })
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(L10n.text("Show or Hide All")).hisType(.label)
-                        Image(systemName: "chevron.down").hisType(.micro)
-                    }
-                    .frame(minHeight: 28)
                 }
-                .menuStyle(.button)
-                .buttonStyle(.pressable)
-                .menuIndicator(.hidden)
-                .fixedSize()
-
-                Spacer()
-
-                if let builtIn = selectedTab.builtIn {
-                    Button {
-                        var updated = composition
-                        let shipped = TabItemCatalog.defaultItems(for: builtIn)
-                        updated.setItems(shipped, for: selectedTab)
-                        updated.clearViewTypes(on: selectedTab)
-                        for entry in shipped { updated.setItem(entry, shown: true, on: selectedTab) }
-                        save(updated)
-                    } label: {
-                        Label(L10n.text("Reset Tab"), systemImage: "arrow.uturn.backward")
-                            .hisType(.micro, weight: .medium)
-                    }
+                Button(L10n.text("Preview")) { showsPreview = true }
                     .buttonStyle(.hisSecondary)
                     .controlSize(.small)
-                    .help(L10n.text("Restores this tab's original cards and order."))
-                } else {
-                    Button(role: .destructive) {
-                        pendingTabDeletion = selectedTab
-                    } label: {
-                        Label(L10n.text("Delete Tab"), systemImage: "trash")
-                            .hisType(.micro, weight: .medium)
+                    .popover(isPresented: $showsPreview, arrowEdge: .bottom) {
+                        TabArrangementPreview(composition: composition, tab: selectedTab)
+                            .padding(16)
+                            .background(HisingenTheme.canvas)
                     }
-                    .buttonStyle(.hisSecondary)
-                    .controlSize(.small)
-                }
             }
-
-            searchField
-
-            itemRows
+            if !stacks { Spacer(minLength: 8) }
+            HStack(spacing: 8) {
+                Text(L10n.format("%d of %d cards", enabledCount, totalCount))
+                    .hisType(.label)
+                    .foregroundStyle(HisingenTheme.inkMuted)
+                tabOptions(selectedTab)
+            }
         }
+    }
+
+    private func resetTab(_ builtIn: BuiltInTab) {
+        var updated = composition
+        let shipped = TabItemCatalog.defaultItems(for: builtIn)
+        updated.setItems(shipped, for: selectedTab)
+        updated.clearViewTypes(on: selectedTab)
+        for entry in shipped { updated.setItem(entry, shown: true, on: selectedTab) }
+        saveUndoable(updated, message: L10n.format("%@ is back to its original cards.", builtIn.title))
     }
 
     private func customTabEditor(_ tab: CustomTab) -> some View {
@@ -463,14 +394,14 @@ struct SettingsTabsAndCardsCard: View {
                 .controlSize(.small)
             } else {
                 Text(L10n.text("Name"))
-                    .hisType(.micro)
-                    .foregroundStyle(.secondary)
+                    .hisType(.label)
+                    .foregroundStyle(HisingenTheme.inkMuted)
                 Button(tab.name) {
                     renameText = tab.name
                     renamingTabID = tab.id
                 }
                 .buttonStyle(.pressable)
-                .hisType(.micro, weight: .medium)
+                .hisType(.label, weight: .medium)
                 .help(L10n.text("Rename this tab"))
             }
             Spacer()
@@ -521,7 +452,7 @@ struct SettingsTabsAndCardsCard: View {
                 }
             }
         } label: {
-            HisSymbol(tab.symbol).hisType(.micro)
+            HisSymbol(tab.symbol).hisType(.label)
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
@@ -532,21 +463,20 @@ struct SettingsTabsAndCardsCard: View {
 
     private var searchField: some View {
         HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").hisType(.micro).foregroundStyle(.secondary)
+            Image(systemName: "magnifyingglass").hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
             TextField(L10n.text("Filter cards"), text: $searchText)
                 .textFieldStyle(.plain)
-                .hisType(.micro)
+                .hisType(.label)
             if !searchText.isEmpty {
                 Button { searchText = "" } label: {
-                    Image(systemName: "xmark.circle.fill").hisType(.micro).foregroundStyle(.secondary)
+                    Image(systemName: "xmark.circle.fill").hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
                 }
                 .buttonStyle(.pressable)
                 .accessibilityLabel(L10n.text("Clear Search"))
             }
         }
-        .padding(.horizontal, 7)
-        .padding(.vertical, 5)
-        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 0, style: .continuous))
+        .frame(minHeight: 34)
+        .overlay(alignment: .bottom) { PanelRule() }
     }
 
     // MARK: - Rows
@@ -560,13 +490,13 @@ struct SettingsTabsAndCardsCard: View {
     }
 
     private var itemRows: some View {
-        VStack(spacing: 3) {
+        VStack(spacing: 0) {
             if tabItems.isEmpty {
                 Text(searchText.isEmpty
                      ? L10n.text("This tab has no cards yet. Use Add Cards to place some.")
                      : L10n.text("No cards match this filter."))
-                    .hisType(.micro)
-                    .foregroundStyle(.secondary)
+                    .hisType(.label)
+                    .foregroundStyle(HisingenTheme.inkMuted)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 8)
             }
@@ -574,13 +504,6 @@ struct SettingsTabsAndCardsCard: View {
                 row(item)
             }
         }
-    }
-
-    private func cardSettingsButton(
-        _ destination: SettingsDestination, action: @escaping (SettingsDestination) -> Void
-    ) -> some View {
-        NavigationRow(title: destination.title) { action(destination) }
-            .padding(.top, 3)
     }
 
     private func availability(_ item: TabItemID) -> TabItemAvailability {
@@ -617,21 +540,16 @@ struct SettingsTabsAndCardsCard: View {
             Image(systemName: "line.3.horizontal")
                 .hisType(.label)
                 .foregroundStyle(HisingenTheme.inkMuted)
-                .frame(width: 24, height: 28)
+                .frame(width: 16, height: 28)
                 .contentShape(Rectangle())
                 .opacity(isHeader || isExtra ? 0 : 1)
                 .help(L10n.text("Drag to reorder"))
                 .accessibilityHidden(true)
-            HisSymbol(TabItemCatalog.symbol(item))
-                .hisType(.body)
-                .foregroundStyle(shown ? .secondary : .tertiary)
-                .frame(width: 16)
-
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 4) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
                     Text(TabItemCatalog.title(item))
-                        .hisType(.label, weight: .medium)
-                        .foregroundStyle(shown ? .primary : .secondary)
+                        .hisType(.body)
+                        .foregroundStyle(shown ? HisingenTheme.ink : HisingenTheme.inkMuted)
                     if isHeader {
                         chip(L10n.text("Pinned to top"))
                     } else if let source = entry?.sourceTab, source != (selectedTab.builtIn ?? source) {
@@ -648,6 +566,8 @@ struct SettingsTabsAndCardsCard: View {
                                         chip(L10n.text("Data off"), warning: true)
                                     }
                                     .buttonStyle(.pressable)
+                                    // The press area is taller than the chip and must not stretch the row.
+                                    .padding(.vertical, -5)
                                     .help(feature.title)
                                 } else {
                                     chip(L10n.text("Data off"), warning: true).help(feature.title)
@@ -669,50 +589,15 @@ struct SettingsTabsAndCardsCard: View {
                     }
                 }
                 Text(entry?.detail ?? "")
-                    .hisType(.micro)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                    .hisType(.label)
+                    .hisCaptionLeading()
+                    .foregroundStyle(HisingenTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
-                if item.defaultHistoryPageSize != nil {
-                    historyPageSizePicker(for: item)
-                        .padding(.top, 3)
-                }
-                if !CardSection.sections(of: item).isEmpty, composition.viewType(for: item, on: selectedTab) == .full {
-                    cardSectionsMenu(for: item)
-                        .padding(.top, 3)
-                }
-                if CardViewSupport.choices(for: item, on: selectedTab).count > 1 {
-                    cardViewPicker(for: item)
-                        .padding(.top, 3)
-                }
-                if let onOpenCardSettings {
-                    if item == .vehicleHero {
-                        cardSettingsButton(.nowControls, action: onOpenCardSettings)
-                    } else if item == .vehicleCharging {
-                        cardSettingsButton(.chargingLayout, action: onOpenCardSettings)
-                    }
-                }
+                if stacks { cardChoices(item) }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
-            Spacer(minLength: 6)
-
-            Button {
-                var updated = composition
-                updated.setItem(item, shown: !shown, on: selectedTab)
-                save(updated)
-            } label: {
-                Image(systemName: shown ? "eye" : "eye.slash")
-                    .hisType(.body)
-                    .foregroundStyle(shown ? HisingenTheme.ink : HisingenTheme.inkMuted)
-                    .frame(minWidth: 28, minHeight: 28)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.pressable)
-            .help(shown ? L10n.text("Hide from this tab") : L10n.text("Show on this tab"))
-            .accessibilityLabel(L10n.text("Enabled"))
-            .accessibilityValue(shown ? L10n.text("On") : L10n.text("Off"))
-            .accessibilityHint(shown ? L10n.text("Hide from this tab") : L10n.text("Show on this tab"))
-
+            if !stacks { cardChoices(item) }
             Menu {
                 if !isHeader, !isExtra {
                     Button(L10n.text("Move to Top")) { moveToTop(item) }
@@ -733,6 +618,9 @@ struct SettingsTabsAndCardsCard: View {
                 } else if selectedTab.customID != nil, let source = entry?.sourceTab {
                     Text(L10n.format("Belongs to %@", source.title))
                 }
+                if let onOpenCardSettings, let page = Self.settingsPage(for: item) {
+                    Button(page.title) { onOpenCardSettings(page) }
+                }
                 Button(L10n.text("Remove from This Tab"), role: .destructive) {
                     var updated = composition
                     updated.removeItem(item, from: selectedTab)
@@ -748,11 +636,22 @@ struct SettingsTabsAndCardsCard: View {
             .fixedSize()
             .frame(minWidth: 28, minHeight: 28)
             .help(L10n.text("Card options"))
-            .accessibilityLabel(L10n.text("Card options"))
+            .accessibilityLabel(L10n.format("%@ · %@", TabItemCatalog.title(item), L10n.text("Card options")))
+
+            Toggle("", isOn: Binding(get: { shown }, set: { isOn in
+                var updated = composition
+                updated.setItem(item, shown: isOn, on: selectedTab)
+                save(updated)
+            }))
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            .labelsHidden()
+            .help(shown ? L10n.text("Hide from this tab") : L10n.text("Show on this tab"))
+            .accessibilityLabel(TabItemCatalog.title(item))
         }
-        .padding(.vertical, 3)
-        .padding(.horizontal, 4)
-        .opacity(shown ? 1.0 : 0.55)
+        .padding(.vertical, SettingsMetrics.rowPadding)
+        .frame(minHeight: 42)
+        .overlay(alignment: .bottom) { PanelRule() }
         .contentShape(Rectangle())
 
         // A card placed from another tab draws below this tab's own cards, so it has no
@@ -765,7 +664,7 @@ struct SettingsTabsAndCardsCard: View {
                 base
                     .draggable(TabItemDragPayload(item: item)) {
                         Label(TabItemCatalog.title(item), hisSymbol: TabItemCatalog.symbol(item))
-                            .hisType(.caption)
+                            .hisType(.label)
                             .padding(4)
                     }
                     .dropDestination(for: TabItemDragPayload.self) { payload, _ in
@@ -786,80 +685,62 @@ struct SettingsTabsAndCardsCard: View {
         return !TabItemCatalog.defaultItems(for: builtIn).contains(item)
     }
 
-    private func historyPageSizePicker(for item: TabItemID) -> some View {
-        Picker(L10n.text("Rows per page"), selection: Binding(
-            get: { prefs.historyPageSize(for: item) },
-            set: { size in
-                prefs.setHistoryPageSize(size, for: item)
-                binder.bump()
-                binder.notify(.panelLayout)
-            }
-        )) {
-            ForEach(TabItemID.historyPageSizes, id: \.self) { size in
-                Text(Format.count(size)).tag(size)
-            }
+    /// The page further down that arranges what one card holds.
+    private static func settingsPage(for item: TabItemID) -> SettingsDestination? {
+        switch item {
+        case .vehicleHero: .nowControls
+        case .vehicleCharging: .chargingLayout
+        default: nil
         }
-        .pickerStyle(.menu)
-        .controlSize(.small)
-        .hisType(.label)
-        .accessibilityLabel(L10n.format("%@ · %@", TabItemCatalog.title(item), L10n.text("Rows per page")))
     }
 
-    /// Which parts the card shows, the same on every tab it is placed on.
-    private func cardSectionsMenu(for item: TabItemID) -> some View {
-        Menu(L10n.text("Show in card")) {
-            ForEach(CardSection.sections(of: item), id: \.self) { section in
-                Toggle(section.title, isOn: Binding(
-                    get: { prefs.showsCardSection(section) },
-                    set: { shown in
-                        prefs.setCardSection(section, shown: shown)
-                        binder.bump()
-                        binder.notify(.panelLayout)
-                    }
-                ))
+    /// The choices one card has: how many rows it lists, and its full or summary form where the tab
+    /// can draw both.
+    @ViewBuilder
+    private func cardChoices(_ item: TabItemID) -> some View {
+        let title = TabItemCatalog.title(item)
+        if item.defaultHistoryPageSize != nil {
+            SettingsMenuPicker(
+                L10n.format("%@ · %@", title, L10n.text("Rows per page")),
+                selection: Binding(get: { prefs.historyPageSize(for: item) }, set: { size in
+                    prefs.setHistoryPageSize(size, for: item)
+                    binder.bump()
+                    binder.notify(.panelLayout)
+                }), options: Array(TabItemID.historyPageSizes)) { L10n.format("%d rows", $0) }
+        }
+        // Which parts the card shows, the same on every tab it is placed on.
+        if !CardSection.sections(of: item).isEmpty, composition.viewType(for: item, on: selectedTab) == .full {
+            SettingsMenu(L10n.text("Show in card"), name: L10n.format("%@ · %@", title, L10n.text("Show in card"))) {
+                ForEach(CardSection.sections(of: item), id: \.self) { section in
+                    Toggle(section.title, isOn: Binding(
+                        get: { prefs.showsCardSection(section) },
+                        set: { shown in
+                            prefs.setCardSection(section, shown: shown)
+                            binder.bump()
+                            binder.notify(.panelLayout)
+                        }))
+                }
             }
         }
-        .controlSize(.small)
-        .hisType(.label)
-        .fixedSize()
-        .accessibilityLabel(L10n.format("%@ · %@", TabItemCatalog.title(item), L10n.text("Show in card")))
-    }
-
-    /// The form this placement draws. Offered only where the tab can draw both forms; a card
-    /// whose summary links to the tab it is already on keeps the full form.
-    private func cardViewPicker(for item: TabItemID) -> some View {
-        HStack(spacing: 6) {
-            Text(L10n.text("Card view"))
-                .hisType(.micro)
-                .foregroundStyle(.secondary)
-            Picker(L10n.text("Card view"), selection: Binding(
-                get: { composition.viewType(for: item, on: selectedTab) },
-                set: { type in
+        if CardViewSupport.choices(for: item, on: selectedTab).count > 1 {
+            SettingsMenuPicker(
+                L10n.format("%@ · %@", title, L10n.text("Card view")),
+                selection: Binding(get: { composition.viewType(for: item, on: selectedTab) }, set: { type in
                     var updated = composition
                     updated.setViewType(type, for: item, on: selectedTab)
                     save(updated)
-                }
-            )) {
-                ForEach(CardViewSupport.choices(for: item, on: selectedTab), id: \.self) { type in
-                    Text(type.title).tag(type)
-                }
-            }
-            .pickerStyle(.menu)
-            .labelsHidden()
-            .controlSize(.small)
-            .hisType(.label)
-            .accessibilityLabel(L10n.format("%@ · %@", TabItemCatalog.title(item), L10n.text("Card view")))
+                }), options: CardViewSupport.choices(for: item, on: selectedTab)) { $0.title }
         }
     }
 
     private func chip(_ text: String, warning: Bool = false) -> some View {
         Text(text)
-            .hisType(.nano, weight: .semibold)
+            .hisType(.micro, weight: .semibold)
             .padding(.horizontal, 4)
             .padding(.vertical, 1)
             .background(
                 (warning ? HisingenTheme.semanticWarning : Color.primary).opacity(warning ? 0.14 : 0.06),
-                in: RoundedRectangle(cornerRadius: 0)
+                in: Rectangle()
             )
             .foregroundStyle(warning ? HisingenTheme.semanticWarning : Color.secondary)
     }
@@ -887,7 +768,9 @@ struct SettingsTabsAndCardsCard: View {
     private func setAllItems(shown: Bool) {
         var updated = composition
         for item in composition.renderableItems(for: selectedTab) { updated.setItem(item, shown: shown, on: selectedTab) }
-        save(updated)
+        let title = composition.title(for: selectedTab)
+        saveUndoable(updated, message: shown ? L10n.format("Every card on %@ is shown.", title)
+                                             : L10n.format("Every card on %@ is hidden.", title))
     }
 
     private func moveBy(_ item: TabItemID, _ offset: Int) {
@@ -901,6 +784,10 @@ struct SettingsTabsAndCardsCard: View {
     private func tabOptions(_ tab: TabRef) -> some View {
         Menu {
             tabContextMenu(tab)
+            if let builtIn = tab.builtIn, tab != .settings {
+                Divider()
+                Button(L10n.text("Reset Tab")) { resetTab(builtIn) }
+            }
         } label: {
             Image(systemName: "ellipsis").hisType(.body)
                     .frame(width: 28, height: 28).contentShape(Rectangle())
@@ -945,8 +832,8 @@ struct SettingsTabsAndCardsCard: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(L10n.text("New Tab")).hisType(.heading, weight: .semibold)
             Text(L10n.text("Give it a name and an icon, then choose the cards to put on it."))
-                .hisType(.caption)
-                .foregroundStyle(.secondary)
+                .hisType(.label)
+                .foregroundStyle(HisingenTheme.inkMuted)
 
             HisTextField(L10n.text("Tab name"), text: $newTabName)
                 .onSubmit(createTab)
@@ -966,7 +853,7 @@ struct SettingsTabsAndCardsCard: View {
                         .foregroundStyle(newTabSymbol == symbol ? HisingenTheme.accent : .secondary)
                         .background(
                             newTabSymbol == symbol ? HisingenTheme.accent.opacity(0.12) : Color.primary.opacity(0.04),
-                            in: RoundedRectangle(cornerRadius: 0, style: .continuous)
+                            in: Rectangle()
                         )
                         .accessibilityLabel(symbolLabel(symbol))
                         .accessibilityAddTraits(newTabSymbol == symbol ? .isSelected : [])
@@ -994,6 +881,51 @@ struct SettingsTabsAndCardsCard: View {
         save(updated)
         selectedTabKey = tab.storageKey
         showNewTabSheet = false
+    }
+}
+
+/// The panel in outline: the reader's tabs, and the cards the chosen one draws, top to bottom.
+@MainActor
+private struct TabArrangementPreview: View {
+    let composition: TabComposition
+    let tab: TabRef
+
+    private var cards: [TabItemID] {
+        composition.renderableItems(for: tab).filter { composition.shows($0, on: tab) }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(L10n.text("Preview")).hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(composition.title(for: tab))
+                    .hisType(.label, weight: .medium)
+                    .foregroundStyle(HisingenTheme.ink)
+                    .padding(.bottom, 3)
+                    .overlay(alignment: .bottom) { Rectangle().fill(HisingenTheme.ink).frame(height: 2) }
+                    .padding(.bottom, 4)
+                ForEach(cards.prefix(10), id: \.self) { item in
+                    Text(TabItemCatalog.title(item))
+                        .hisType(.micro)
+                        .foregroundStyle(HisingenTheme.ink)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, minHeight: composition.viewType(for: item, on: tab) == .full ? 34 : 20, alignment: .leading)
+                        .padding(.horizontal, 6)
+                        .background(HisingenTheme.palette.studioFill)
+                }
+                if cards.count > 10 {
+                    Text(L10n.format("and %d more", cards.count - 10)).hisType(.micro).foregroundStyle(HisingenTheme.inkMuted)
+                }
+                if cards.isEmpty {
+                    Text(L10n.text("Nothing shown")).hisType(.micro).foregroundStyle(HisingenTheme.inkMuted).frame(minHeight: 60)
+                }
+            }
+            .padding(10)
+            .frame(width: 168, alignment: .topLeading)
+            .overlay { Rectangle().strokeBorder(HisingenTheme.hairline, lineWidth: 1) }
+        }
+        .hisAnimation(Motion.layout, value: cards)
+        .accessibilityHidden(true)
     }
 }
 

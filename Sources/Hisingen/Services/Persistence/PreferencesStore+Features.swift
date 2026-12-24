@@ -77,12 +77,7 @@ extension PreferencesStore {
                 return seededTabComposition()
             }
             if let memo = tabCompositionMemo, memo.raw == data { return memo.value }
-            guard let decoded = try? JSONDecoder().decode(TabComposition.self, from: data) else {
-                // The next edit writes the shipped layout over this key. Keep the first bytes
-                // that failed to read, so a reader's arrangement is recoverable.
-                if d.data(forKey: Self.unreadableTabCompositionKey) == nil {
-                    d.set(data, forKey: Self.unreadableTabCompositionKey)
-                }
+            guard let decoded = decodedSetting(TabComposition.self, forKey: Self.tabCompositionKey) else {
                 return seededTabComposition()
             }
             let value = decoded.normalized()

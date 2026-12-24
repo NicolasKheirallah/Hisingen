@@ -8,7 +8,7 @@ struct ChargingBenchmarkView: View {
     @State private var expanded = false
 
     var body: some View {
-        DisclosureGroup(L10n.text("Home and public charging"), isExpanded: $expanded) {
+        DisclosureGroup(isExpanded: $expanded) {
             if expanded {
                 let report = ChargingBenchmark(sessions: sessions, policy: policy)
                 VStack(alignment: .leading, spacing: 10) {
@@ -28,6 +28,8 @@ struct ChargingBenchmarkView: View {
                 }
                 .padding(.vertical, 8)
             }
+        } label: {
+            Text(L10n.text("Home and public charging")).hisType(.body)
         }
     }
 

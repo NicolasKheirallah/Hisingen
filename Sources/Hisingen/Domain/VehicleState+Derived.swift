@@ -315,53 +315,53 @@ extension VehicleState {
 
     var stateSummary: VehicleStateSummary {
         if exteriorStatus?.alarmTriggered == true {
-            return VehicleStateSummary(message: L10n.text("Alarm triggered"), severity: .critical)
+            return VehicleStateSummary(message: L10n.text("Alarm triggered"), severity: .critical, kind: .alarm)
         }
         // A plugged-in pack is already being fixed, so the summary only raises the alarm while it
         // is discharging. The hero gauge's `batteryLevel` stays critical either way.
         if let battery = batteryPercentage, battery <= BatteryLevel.criticalPercentage, !isCharging, powertrain.hasElectricRange {
-            return VehicleStateSummary(message: L10n.text("Low battery"), severity: .critical)
+            return VehicleStateSummary(message: L10n.text("Low battery"), severity: .critical, kind: .lowBattery)
         }
         if let fuel = fuelLevelPercent, fuel <= Self.lowFuelPercentage, powertrain.hasFuelRange {
-            return VehicleStateSummary(message: L10n.text("Low fuel"), severity: .critical)
+            return VehicleStateSummary(message: L10n.text("Low fuel"), severity: .critical, kind: .lowFuel)
         }
         if let openings = exteriorStatus?.itemsNeedingAttention, !openings.isEmpty {
             if openings.count == 1, let only = openings.first {
-                return VehicleStateSummary(message: L10n.format("%@ open", only.displayName), severity: .warning)
+                return VehicleStateSummary(message: L10n.format("%@ open", only.displayName), severity: .warning, kind: .openings)
             }
-            return VehicleStateSummary(message: L10n.format("%d items open", openings.count), severity: .warning)
+            return VehicleStateSummary(message: L10n.format("%d items open", openings.count), severity: .warning, kind: .openings)
         }
         if exteriorStatus?.isLocked == false {
-            return VehicleStateSummary(message: L10n.text("Unlocked"), severity: .warning)
+            return VehicleStateSummary(message: L10n.text("Unlocked"), severity: .warning, kind: .unlocked)
         }
         if chargingState == .fault {
-            return VehicleStateSummary(message: L10n.text("Charging fault"), severity: .warning)
+            return VehicleStateSummary(message: L10n.text("Charging fault"), severity: .warning, kind: .chargingFault)
         }
         if serviceWarning {
-            return VehicleStateSummary(message: L10n.text("Service warning"), severity: .warning)
+            return VehicleStateSummary(message: L10n.text("Service warning"), severity: .warning, kind: .service)
         }
         if let fluid = fluidWarnings.first {
-            return VehicleStateSummary(message: fluid, severity: .warning)
+            return VehicleStateSummary(message: fluid, severity: .warning, kind: .fluid)
         }
         if let warning = healthDetails?.warnings.first {
-            return VehicleStateSummary(message: warning.displayName, severity: .warning)
+            return VehicleStateSummary(message: warning.displayName, severity: .warning, kind: .warning(warning))
         }
         if healthDetails?.tyres.contains(where: { $0.warning.needsAttention }) == true {
-            return VehicleStateSummary(message: L10n.text("Tyre pressure warning"), severity: .warning)
+            return VehicleStateSummary(message: L10n.text("Tyre pressure warning"), severity: .warning, kind: .tyrePressure)
         }
         if softwareInfo?.hasActionableFailure() == true {
-            return VehicleStateSummary(message: L10n.text("Software update failed"), severity: .warning)
+            return VehicleStateSummary(message: L10n.text("Software update failed"), severity: .warning, kind: .softwareFailure)
         }
         if case .unavailable = availability {
-            return VehicleStateSummary(message: availability.displayName, severity: .warning)
+            return VehicleStateSummary(message: availability.displayName, severity: .warning, kind: .unavailable)
         }
         if isEngineRunning == true {
-            return VehicleStateSummary(message: L10n.text("Engine running"), severity: .good)
+            return VehicleStateSummary(message: L10n.text("Engine running"), severity: .good, kind: .engineRunning)
         }
         if exteriorStatus?.isLocked == true {
-            return VehicleStateSummary(message: L10n.text("Vehicle secured"), severity: .good)
+            return VehicleStateSummary(message: L10n.text("Vehicle secured"), severity: .good, kind: .secured)
         }
-        return VehicleStateSummary(message: L10n.text("No active warnings reported"), severity: .neutral)
+        return VehicleStateSummary(message: L10n.text("No active warnings reported"), severity: .neutral, kind: .quiet)
     }
 
     var capabilityProfile: VehicleCapabilityProfile {
@@ -430,7 +430,17 @@ extension VehicleState {
     /// `nil` when nothing is actively happening, so the header can show the data age instead.
     /// Energy first, then cabin: this is the operational answer, while `stateSummary` is the
     /// safety answer; the two are shown together and never say the same thing.
-    var activeVerdict: String? {
+    var activeVerdict: String? { activeVerdict(now: Date()) }
+
+    /// Minutes of climate left, counted down from the car's own report. Nil when the car gave no
+    /// time, or gave one without saying when: an undated figure cannot be counted down.
+    func climateMinutesRemaining(now: Date = Date()) -> Int? {
+        guard let minutes = climateStatus?.timeRemainingMinutes,
+              let reportedAt = reportedDate(for: .climateStatus) else { return nil }
+        return ClimateCountdown.minutesRemaining(reported: minutes, at: reportedAt, now: now)
+    }
+
+    func activeVerdict(now: Date) -> String? {
         if isCharging {
             if let minutes = remainingChargingMinutes, minutes > 0, !hasOldData() {
                 return L10n.format("Charging, ready at %@",
@@ -452,7 +462,7 @@ extension VehicleState {
             return L10n.text("Charging complete")
         }
         if isClimateActive {
-            if let minutes = climateStatus?.timeRemainingMinutes, minutes > 0 {
+            if let minutes = climateMinutesRemaining(now: now) {
                 return L10n.format("Climate running, %d min remaining", minutes)
             }
             return L10n.text("Climate running")

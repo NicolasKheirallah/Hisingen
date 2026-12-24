@@ -17,6 +17,8 @@ enum VehicleMetric: String, Sendable {
     case energySinceCharge = "energy_since_charge"
     /// The reader's own note on one charging session: `ref` is the session id, `text` the note.
     case sessionNote = "session_note"
+    /// The car's own average consumption since the last charge, in kWh per 100 km.
+    case consumptionSinceCharge = "consumption_since_charge"
     /// Power the home charger itself reported while a session ran, in kW.
     case chargerPower = "charger_power"
     /// Seconds until a reading showed a command's effect: `ref` is the command audit id.
@@ -68,15 +70,16 @@ extension VehicleHistoryLedger {
         return rows?.first
     }
 
-    /// Oldest first, so a series can be walked in time order.
+    /// Oldest first, so a series can be walked in time order. A series longer than `limit` loses its
+    /// oldest rows.
     func metrics(for vin: String, metric: VehicleMetric, since: Date? = nil, until: Date? = nil,
                  limit: Int = 20_000) -> [VehicleMetricRecord] {
         let dateClause = (since == nil ? "" : " AND timestamp >= ?") + (until == nil ? "" : " AND timestamp <= ?")
         let query = """
         SELECT id, vin, timestamp, metric, value, text, ref FROM vehicle_metric_log
-        WHERE vin = ? AND metric = ?\(dateClause) ORDER BY timestamp ASC, id ASC LIMIT ?;
+        WHERE vin = ? AND metric = ?\(dateClause) ORDER BY timestamp DESC, id DESC LIMIT ?;
         """
-        return (try? sql.readQuery(sql: query) { stmt in
+        let newestFirst: [VehicleMetricRecord] = (try? sql.readQuery(sql: query) { stmt in
             try stmt.bindText(vin, at: 1)
             try stmt.bindText(metric.rawValue, at: 2)
             var index: Int32 = 3
@@ -88,6 +91,7 @@ extension VehicleHistoryLedger {
         } process: { stmt in
             try HistoryRowDecoder.rows(stmt, decode: Self.metricRow)
         }) ?? []
+        return newestFirst.reversed()
     }
 
     private static func metricRow(_ stmt: SQLiteStatement) -> VehicleMetricRecord? {
@@ -132,6 +136,16 @@ extension VehicleHistoryLedger {
            timestamp.timeIntervalSince(last.timestamp) < Self.energyBreakdownHeartbeat,
            last.value == sample.total { return false }
         return recordMetric(vin: vin, metric: .energySinceCharge, value: sample.total, text: text, timestamp: timestamp)
+    }
+
+    /// Stores the car's since-charge average when it moves. The last value before the next charge is
+    /// what that whole cycle used.
+    @discardableResult
+    func recordConsumptionSinceCharge(vin: String, kwhPer100Km: Double, timestamp: Date = Date()) -> Bool {
+        guard HistoryInsights.efficiencyBounds.contains(kwhPer100Km) else { return false }
+        if let last = lastMetric(vin: vin, metric: .consumptionSinceCharge)?.value,
+           abs(last - kwhPer100Km) < 0.05 { return false }
+        return recordMetric(vin: vin, metric: .consumptionSinceCharge, value: kwhPer100Km, timestamp: timestamp)
     }
 
     /// Stores charger-reported power once a minute at most, and only while the charger is delivering.

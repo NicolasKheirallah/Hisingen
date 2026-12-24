@@ -95,6 +95,8 @@ extension PreferencesStore {
 
     /// Per-VIN notification mute: baselines keep advancing while muted so un-muting
     /// never replays a burst of stale edge events.
+    var mutedVINs: Set<String> { Set(d.array(forKey: "muted_vehicle_vins_v1") as? [String] ?? []) }
+
     func isMuted(vin: String) -> Bool {
         let key = vin.normalizedVIN
         guard !key.isEmpty else { return false }

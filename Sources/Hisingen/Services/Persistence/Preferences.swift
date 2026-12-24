@@ -209,6 +209,8 @@ enum MenuBarStyle: String, CaseIterable, Codable {
     case range = "range"
     case iconOnly = "icon-only"
     case lockAndBattery = "lock-and-battery"
+    /// The reader's own list of readings, kept in ``MenuBarLayout``.
+    case custom = "custom"
 
     var title: String {
         switch self {
@@ -220,6 +222,7 @@ enum MenuBarStyle: String, CaseIterable, Codable {
         case .range: return L10n.text("Range")
         case .iconOnly: return L10n.text("Icon Only (Minimal)")
         case .lockAndBattery: return L10n.text("Lock Status and Battery")
+        case .custom: return L10n.text("Custom")
         }
     }
 }

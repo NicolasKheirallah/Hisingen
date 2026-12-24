@@ -844,7 +844,7 @@
     <value>Zatrzymaj klimatyzację</value>
   </data>
   <data name="RemoteCommand.StartPreCleaning" xml:space="preserve">
-    <value>Start air cleaning</value>
+    <value>Uruchom oczyszczanie powietrza</value>
   </data>
   <data name="RemoteCommand.StopPreCleaning" xml:space="preserve">
     <value>Zatrzymaj oczyszczanie powietrza</value>
@@ -883,7 +883,7 @@
     <value>Użyj klaksonu</value>
   </data>
   <data name="RemoteCommand.SetChargeTarget" xml:space="preserve">
-    <value>Ustaw cel ładowania</value>
+    <value>Ustaw limit ładowania</value>
   </data>
   <data name="RemoteCommand.SetAmpLimit" xml:space="preserve">
     <value>Set amp limit</value>
@@ -1720,7 +1720,7 @@
     <value>Remote commands can't be allowed from here yet. You can allow them later in Settings.</value>
   </data>
   <data name="NowTargetLabel.Text" xml:space="preserve">
-    <value>Cel {0}%</value>
+    <value>Limit: {0}%</value>
   </data>
   <data name="NowReadingNotReported.Text" xml:space="preserve">
     <value>{0}, not reported</value>
@@ -1741,7 +1741,7 @@
     <value>The start date must not be after the end date.</value>
   </data>
   <data name="LogEnergyLabel.Text" xml:space="preserve">
-    <value>Energy charged</value>
+    <value>Naładowana energia</value>
   </data>
   <data name="LogTrendLabel.Text" xml:space="preserve">
     <value>Efficiency trend, kWh/100 km per day</value>
@@ -2449,7 +2449,7 @@
     <value>Cena</value>
   </data>
   <data name="Settings.Automation.PriceLevel" xml:space="preserve">
-    <value>Price level</value>
+    <value>Próg ceny</value>
   </data>
   <data name="Settings.Automation.Radius" xml:space="preserve">
     <value>Radius (m)</value>
@@ -2572,7 +2572,7 @@
     <value>Co tydzień</value>
   </data>
   <data name="Settings.Backup.Export" xml:space="preserve">
-    <value>Eksportuj ustawienia…</value>
+    <value>Export settings…</value>
   </data>
   <data name="Settings.Backup.ExportFailed" xml:space="preserve">
     <value>Settings could not be exported.</value>
@@ -2590,7 +2590,7 @@
     <value>Ustawienia Hisingen</value>
   </data>
   <data name="Settings.Backup.Import" xml:space="preserve">
-    <value>Importuj ustawienia…</value>
+    <value>Import settings…</value>
   </data>
   <data name="Settings.Backup.ImportConfirm" xml:space="preserve">
     <value>This replaces transferable preferences on this machine. Accounts, consent and credentials are never imported.</value>
@@ -2605,10 +2605,10 @@
     <value>Replaces the transferable settings in the file.</value>
   </data>
   <data name="Settings.Backup.ImportTitle" xml:space="preserve">
-    <value>Importuj ustawienia?</value>
+    <value>Import settings?</value>
   </data>
   <data name="Settings.Backup.Imported" xml:space="preserve">
-    <value>Zaimportowano ustawienia.</value>
+    <value>Settings imported.</value>
   </data>
   <data name="Settings.Backup.NoWindow" xml:space="preserve">
     <value>A window is needed before a file can be chosen.</value>
@@ -2629,7 +2629,7 @@
     <value>Przesuń w dół</value>
   </data>
   <data name="Settings.ChargingOrder.Draw" xml:space="preserve">
-    <value>Pobór prądu</value>
+    <value>Prąd ładowania</value>
   </data>
   <data name="Settings.ChargingOrder.Limit" xml:space="preserve">
     <value>Limit prądu</value>
@@ -3406,7 +3406,7 @@
     <value>Notification claims</value>
   </data>
   <data name="Settings.LocalData.Erase" xml:space="preserve">
-    <value>Erase</value>
+    <value>Usuń</value>
   </data>
   <data name="Settings.LocalData.EraseEverything" xml:space="preserve">
     <value>Usunąć wszystkie lokalne dane pojazdów…</value>
@@ -3427,7 +3427,7 @@
     <value>Erase saved history, cached car images, command receipts, logs, every per-vehicle setting and the sign-in browser profile on this PC? Connected accounts are kept. This cannot be undone.</value>
   </data>
   <data name="Settings.LocalData.ExportBackup" xml:space="preserve">
-    <value>Eksportuj kopię bazy danych…</value>
+    <value>Export database backup…</value>
   </data>
   <data name="Settings.LocalData.ExportCsvHelp" xml:space="preserve">
     <value>Export the available history rows as CSV.</value>
@@ -3598,7 +3598,7 @@
     <value>Openings alert after (minutes)</value>
   </data>
   <data name="Settings.Notifications.Options" xml:space="preserve">
-    <value>Delivery</value>
+    <value>Dostarczanie</value>
   </data>
   <data name="Settings.Notifications.Permission" xml:space="preserve">
     <value>Notification permission</value>
@@ -3667,7 +3667,7 @@
     <value>Nieaktualne dane pojazdu</value>
   </data>
   <data name="Settings.Notifications.Test" xml:space="preserve">
-    <value>Wyślij powiadomienie testowe…</value>
+    <value>Send test notification…</value>
   </data>
   <data name="Settings.Notifications.TestBody" xml:space="preserve">
     <value>This is a test notification.</value>
@@ -3709,16 +3709,16 @@
     <value>Close the panel</value>
   </data>
   <data name="Settings.Panel.CustomHeight" xml:space="preserve">
-    <value>Wysokość</value>
+    <value>Height</value>
   </data>
   <data name="Settings.Panel.CustomSize" xml:space="preserve">
-    <value>Rozmiar niestandardowy</value>
+    <value>Custom size</value>
   </data>
   <data name="Settings.Panel.CustomSizeNote" xml:space="preserve">
     <value>Overrides the preset with an exact width and height.</value>
   </data>
   <data name="Settings.Panel.CustomWidth" xml:space="preserve">
-    <value>Szerokość</value>
+    <value>Width</value>
   </data>
   <data name="Settings.Panel.Density" xml:space="preserve">
     <value>Gęstość zawartości</value>
@@ -3874,10 +3874,10 @@
     <value>Central lock and unlock.</value>
   </data>
   <data name="Settings.RemoteFeatures.NeedsAuthorization" xml:space="preserve">
-    <value>Needs authorization</value>
+    <value>Wymaga autoryzacji</value>
   </data>
   <data name="Settings.RemoteFeatures.NotSupported" xml:space="preserve">
-    <value>Not supported by vehicle</value>
+    <value>Pojazd tego nie obsługuje</value>
   </data>
   <data name="Settings.RemoteFeatures.Note" xml:space="preserve">
     <value>Each command keeps its own switch. Commands the selected car cannot run stay unavailable.</value>
@@ -3898,7 +3898,7 @@
     <value>Run PM2.5 pre-cleaning filtration.</value>
   </data>
   <data name="Settings.RemoteFeatures.RequiresApproval" xml:space="preserve">
-    <value>Requires approval</value>
+    <value>Wymaga zgody</value>
   </data>
   <data name="Settings.RemoteFeatures.Schedules" xml:space="preserve">
     <value>Timery ładowania i klimatyzacji</value>
@@ -3997,7 +3997,7 @@
     <value>Cabin and outside particles.</value>
   </data>
   <data name="Settings.VehicleData.All" xml:space="preserve">
-    <value>Dodaj wszystkie bezpieczne funkcje</value>
+    <value>Add all safe features</value>
   </data>
   <data name="Settings.VehicleData.AllHelp" xml:space="preserve">
     <value>Add every data permission that is not a remote command. Nothing is switched off.</value>
@@ -4090,7 +4090,7 @@
     <value>Use live streaming when the car supports it, with polling as fallback.</value>
   </data>
   <data name="Settings.VehicleData.Recommended" xml:space="preserve">
-    <value>Dodaj zalecane</value>
+    <value>Add recommended</value>
   </data>
   <data name="Settings.VehicleData.RecommendedHelp" xml:space="preserve">
     <value>Add the settings a new installation starts with. Nothing is switched off.</value>
@@ -4234,7 +4234,7 @@
     <value>Referencyjny zasięg WLTP (km)</value>
   </data>
   <data name="Settings.VehicleReferences.WltpError" xml:space="preserve">
-    <value>Zasięg referencyjny WLTP musi mieścić się w zakresie od 50 do 1200 km.</value>
+    <value>WLTP reference range must be between 50 and 1,200 km.</value>
   </data>
   <data name="SettingsDetailCard.AutomationProperties.HelpText" xml:space="preserve">
     <value>The destination shown in the sidebar</value>
@@ -4810,7 +4810,7 @@
     <value>Odblokuj</value>
   </data>
   <data name="Parity.Vehicles" xml:space="preserve">
-    <value>Vehicles</value>
+    <value>Pojazdy</value>
   </data>
   <data name="Parity.VersionLine" xml:space="preserve">
     <value>Hisingen {0} · Nicolas Kheirallah · Windows · {1}</value>
@@ -5077,7 +5077,7 @@
     <value>Moc ładowania jest nietypowo niska.</value>
   </data>
   <data name="Notification.SoftwareAvailableBody" xml:space="preserve">
-    <value>Version {0} is available.</value>
+    <value>Dostępna jest wersja {0}.</value>
   </data>
   <data name="Notification.SoftwareAvailableBodyGeneric" xml:space="preserve">
     <value>A vehicle software update is available.</value>
@@ -5173,7 +5173,7 @@
     <value>Wyłączone</value>
   </data>
   <data name="Settings.Tray.AnimationsOn" xml:space="preserve">
-    <value>On</value>
+    <value>Włączone</value>
   </data>
   <data name="Settings.Tray.Preview" xml:space="preserve">
     <value>Podgląd</value>
@@ -5371,7 +5371,7 @@
     <value>Limit ładowania</value>
   </data>
   <data name="NowCardTitleCurrentLimit.Text" xml:space="preserve">
-    <value>Bieżący limit</value>
+    <value>Limit prądu</value>
   </data>
   <data name="NowCardTitleAirCleaning.Text" xml:space="preserve">
     <value>Oczyszczanie powietrza</value>
@@ -5641,7 +5641,7 @@
     <value>Ciśnienie w oponach</value>
   </data>
   <data name="NowExceptionTyreCount" xml:space="preserve">
-    <value>Opony wymagające uwagi: {0}</value>
+    <value>{0} tyre(s) need attention</value>
   </data>
   <data name="NowExceptionWarning" xml:space="preserve">
     <value>Ostrzeżenie</value>
@@ -5812,7 +5812,7 @@
     <value>Wyłączone</value>
   </data>
   <data name="PlanHeatOn.Content" xml:space="preserve">
-    <value>On</value>
+    <value>Włączone</value>
   </data>
   <data name="PlanNumberRangeHint" xml:space="preserve">
     <value>Enter a whole number from {0} to {1}.</value>
@@ -5971,7 +5971,7 @@
     <value>Wyłączone</value>
   </data>
   <data name="PlanChargerTimerOn" xml:space="preserve">
-    <value>On</value>
+    <value>Włączone</value>
   </data>
   <data name="PlanChargerTimerPreview" xml:space="preserve">
     <value>{0} · {1:00}:{2:00}–{3:00}:{4:00} · {5}</value>
@@ -6289,7 +6289,7 @@
     <value>Wyłączone</value>
   </data>
   <data name="PlanOn" xml:space="preserve">
-    <value>On</value>
+    <value>Włączone</value>
   </data>
   <data name="PlanOtaGroupName" xml:space="preserve">
     <value>Software update controls</value>
@@ -6427,7 +6427,7 @@
     <value>{0} was saved.</value>
   </data>
   <data name="PlanRoutineSetChargeTarget" xml:space="preserve">
-    <value>Ustaw cel ładowania na {0}%</value>
+    <value>Set charge target to {0}%</value>
   </data>
   <data name="PlanRoutineStartClimate" xml:space="preserve">
     <value>Uruchom klimatyzację (automatycznie)</value>
@@ -6442,7 +6442,7 @@
     <value>Add at least one step.</value>
   </data>
   <data name="PlanRoutineStopped" xml:space="preserve">
-    <value>{0} zatrzymana na kroku {1} z {2}. Przed nim wysłano kroków: {3}.</value>
+    <value>{0} stopped at step {1} of {2}. {3} steps were sent before it.</value>
   </data>
   <data name="PlanRoutineTargetOutOfRange" xml:space="preserve">
     <value>The charge target must be between {0} and {1} percent on this vehicle, in steps of 10.</value>
@@ -6511,7 +6511,7 @@
     <value>Saved place</value>
   </data>
   <data name="PlanSavedLocationMinimum" xml:space="preserve">
-    <value>{0} % minimum</value>
+    <value>Minimum: {0}%</value>
   </data>
   <data name="PlanSavedLocationName" xml:space="preserve">
     <value>Nazwa</value>
@@ -6565,7 +6565,7 @@
     <value>Saving the schedule change…</value>
   </data>
   <data name="PlanScheduleDetail.On" xml:space="preserve">
-    <value>On</value>
+    <value>Włączone</value>
   </data>
   <data name="PlanScheduleDstInvalid" xml:space="preserve">
     <value>That clock time does not exist on a daylight-saving change. Choose another time.</value>
@@ -6625,7 +6625,7 @@
     <value>Polecenie wysłane</value>
   </data>
   <data name="PlanSetChargeTarget" xml:space="preserve">
-    <value>Ustaw cel ładowania na {0}%</value>
+    <value>Set charge target to {0}%</value>
   </data>
   <data name="PlanSetClimatePreset" xml:space="preserve">
     <value>Ustaw cel na {0}</value>
@@ -6853,7 +6853,7 @@
     <value>History is still loading. Editing is available when the read finishes.</value>
   </data>
   <data name="LogEmissionsAssumptions" xml:space="preserve">
-    <value>Tylko orientacyjnie: zakłada intensywność sieci {0} g CO₂/kWh i samochód benzynowy {1} g CO₂/km, well-to-wheel. Ustaw wartość sieci w Ustawieniach → Ogólne → Grid Carbon Intensity.</value>
+    <value>Indicative only: assumes {0} g CO₂/kWh grid intensity and a {1} g CO₂/km petrol car, well-to-wheel. Set the grid figure in Settings → General → Grid Carbon Intensity.</value>
   </data>
   <data name="LogEmissionsHeading" xml:space="preserve">
     <value>Emisje w porównaniu z benzyną</value>
@@ -7021,7 +7021,7 @@
     <value>Raport okresowy</value>
   </data>
   <data name="LogExport.Place" xml:space="preserve">
-    <value>Place</value>
+    <value>Miejsce</value>
   </data>
   <data name="LogExport.PowerKw" xml:space="preserve">
     <value>Moc (kW)</value>
@@ -7114,7 +7114,7 @@
     <value>Tak</value>
   </data>
   <data name="LogFooterExport.Content" xml:space="preserve">
-    <value>Export history</value>
+    <value>Eksportuj historię</value>
   </data>
   <data name="LogFullHistoryNoteButton.AutomationProperties.Name" xml:space="preserve">
     <value>About full history</value>
@@ -7702,10 +7702,10 @@
     <value>{0} ({1:0}°)</value>
   </data>
   <data name="Car.Info.Hero.Name" xml:space="preserve">
-    <value>Wygląd pojazdu</value>
+    <value>Vehicle presentation</value>
   </data>
   <data name="Car.Info.HeroIdle" xml:space="preserve">
-    <value>Wygląd pojazdu</value>
+    <value>Vehicle presentation</value>
   </data>
   <data name="Car.Info.IdentityMissing" xml:space="preserve">
     <value>The factory build record did not report identity fields for this category.</value>
@@ -7729,7 +7729,7 @@
     <value>Jump to</value>
   </data>
   <data name="Car.Info.LastChecked" xml:space="preserve">
-    <value>Last checked</value>
+    <value>Ostatnio sprawdzono</value>
   </data>
   <data name="Car.Info.LastCheckedMissing" xml:space="preserve">
     <value>The provider did not report when software was last checked</value>
@@ -8008,7 +8008,7 @@
     <value>Kierunek jazdy</value>
   </data>
   <data name="Car.Info.Version" xml:space="preserve">
-    <value>Version</value>
+    <value>Wersja</value>
   </data>
   <data name="Car.Info.View.Exterior" xml:space="preserve">
     <value>Exterior view</value>
@@ -8362,10 +8362,10 @@
     <value>Wszystkie funkcje</value>
   </data>
   <data name="Settings.Capability.Filter" xml:space="preserve">
-    <value>Filtr funkcji</value>
+    <value>Capability filter</value>
   </data>
   <data name="Settings.Capability.Export" xml:space="preserve">
-    <value>Eksportuj macierz…</value>
+    <value>Export matrix…</value>
   </data>
   <data name="Settings.Capability.ExportName" xml:space="preserve">
     <value>hisingen-capabilities</value>
@@ -8404,7 +8404,7 @@
     <value>Żadne funkcje nie pasują do tego filtra.</value>
   </data>
   <data name="Settings.Capability.Exported" xml:space="preserve">
-    <value>Macierz funkcji została wyeksportowana.</value>
+    <value>Capability matrix exported.</value>
   </data>
   <data name="Settings.Capability.ExportFailed" xml:space="preserve">
     <value>Could not export the capability matrix.</value>
@@ -8425,7 +8425,7 @@
     <value>Timery klimatyzacji</value>
   </data>
   <data name="Settings.Capability.Row.preCleaning" xml:space="preserve">
-    <value>Wstępne czyszczenie kabiny</value>
+    <value>Cabin pre-cleaning</value>
   </data>
   <data name="Settings.Capability.Row.chargeTarget" xml:space="preserve">
     <value>Docelowy poziom naładowania</value>
@@ -8701,10 +8701,10 @@
     <value>Uprawnienia do poleceń zdalnych</value>
   </data>
   <data name="Settings.garage.Label" xml:space="preserve">
-    <value>Garaż i flota</value>
+    <value>Garage &amp; Fleet</value>
   </data>
   <data name="Settings.garage.AutomationProperties.Name" xml:space="preserve">
-    <value>Garaż i flota</value>
+    <value>Garage &amp; Fleet</value>
   </data>
   <data name="Settings.vehicleReferences.Label" xml:space="preserve">
     <value>Wartości referencyjne pojazdu</value>
@@ -8713,16 +8713,16 @@
     <value>Wartości referencyjne pojazdu</value>
   </data>
   <data name="Settings.appearance.Label" xml:space="preserve">
-    <value>Wygląd i motywy</value>
+    <value>Appearance &amp; Themes</value>
   </data>
   <data name="Settings.appearance.AutomationProperties.Name" xml:space="preserve">
-    <value>Wygląd i motywy</value>
+    <value>Appearance &amp; Themes</value>
   </data>
   <data name="Settings.vehicleAppearance.Label" xml:space="preserve">
-    <value>Wygląd pojazdu</value>
+    <value>Vehicle Presentation</value>
   </data>
   <data name="Settings.vehicleAppearance.AutomationProperties.Name" xml:space="preserve">
-    <value>Wygląd pojazdu</value>
+    <value>Vehicle Presentation</value>
   </data>
   <data name="Settings.menuBar.Label" xml:space="preserve">
     <value>Tray</value>
@@ -8791,10 +8791,10 @@
     <value>Sterowanie w widoku Teraz</value>
   </data>
   <data name="Settings.chargingLayout.Label" xml:space="preserve">
-    <value>Kolejność statystyk ładowania</value>
+    <value>Charging Stat Order</value>
   </data>
   <data name="Settings.chargingLayout.AutomationProperties.Name" xml:space="preserve">
-    <value>Kolejność statystyk ładowania</value>
+    <value>Charging Stat Order</value>
   </data>
   <data name="Settings.vehicleData.Label" xml:space="preserve">
     <value>Dane pojazdu</value>
@@ -8809,10 +8809,10 @@
     <value>Zdalne sterowanie</value>
   </data>
   <data name="Settings.vehicleCapabilities.Label" xml:space="preserve">
-    <value>Matryca funkcji pojazdu</value>
+    <value>Vehicle Capability Matrix</value>
   </data>
   <data name="Settings.vehicleCapabilities.AutomationProperties.Name" xml:space="preserve">
-    <value>Matryca funkcji pojazdu</value>
+    <value>Vehicle Capability Matrix</value>
   </data>
   <data name="Settings.automation.Label" xml:space="preserve">
     <value>Automatyzacje</value>
@@ -8839,16 +8839,16 @@
     <value>Prywatność</value>
   </data>
   <data name="Settings.localData.Label" xml:space="preserve">
-    <value>Magazyn SQLite i dane</value>
+    <value>SQLite Storage &amp; Data</value>
   </data>
   <data name="Settings.localData.AutomationProperties.Name" xml:space="preserve">
-    <value>Magazyn SQLite i dane</value>
+    <value>SQLite Storage &amp; Data</value>
   </data>
   <data name="Settings.backup.Label" xml:space="preserve">
-    <value>Kopia zapasowa ustawień</value>
+    <value>Settings Backup</value>
   </data>
   <data name="Settings.backup.AutomationProperties.Name" xml:space="preserve">
-    <value>Kopia zapasowa ustawień</value>
+    <value>Settings Backup</value>
   </data>
   <data name="Settings.diagnostics.Label" xml:space="preserve">
     <value>Diagnostyka</value>
@@ -8869,10 +8869,10 @@
     <value>Wszystkie</value>
   </data>
   <data name="Settings.Section.accounts" xml:space="preserve">
-    <value>Konta</value>
+    <value>Accounts</value>
   </data>
   <data name="Settings.Section.accountsName" xml:space="preserve">
-    <value>Konta</value>
+    <value>Accounts</value>
   </data>
   <data name="Settings.Section.appearance" xml:space="preserve">
     <value>Wygląd</value>
@@ -8917,10 +8917,10 @@
     <value>Prywatność i dane</value>
   </data>
   <data name="Settings.Section.updates" xml:space="preserve">
-    <value>Aktualizacje</value>
+    <value>Updates</value>
   </data>
   <data name="Settings.Section.updatesName" xml:space="preserve">
-    <value>Aktualizacje</value>
+    <value>Updates</value>
   </data>
   <data name="Tab.Now.Header" xml:space="preserve">
     <value>Teraz</value>
@@ -9565,13 +9565,13 @@
     <value>Rutyny</value>
   </data>
   <data name="Card.controls-banners.AccessibleName" xml:space="preserve">
-    <value>Banery stanu poleceń</value>
+    <value>Command status banners</value>
   </data>
   <data name="Card.controls-banners.HighContrast" xml:space="preserve">
-    <value>Banery stanu poleceń</value>
+    <value>Command status banners</value>
   </data>
   <data name="Card.controls-banners.AutomationProperties.Name" xml:space="preserve">
-    <value>Banery stanu poleceń</value>
+    <value>Command status banners</value>
   </data>
   <data name="Card.vehicle-switcher.AccessibleName" xml:space="preserve">
     <value>Przełącznik pojazdów</value>

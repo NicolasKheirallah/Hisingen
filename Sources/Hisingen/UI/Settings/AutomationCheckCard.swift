@@ -37,31 +37,23 @@ struct AutomationCheckCard: View {
     var body: some View {
         let rules = rules
         if !rules.isEmpty {
-            Card {
-                VStack(alignment: .leading, spacing: 10) {
-                    CardHeader(symbol: "checklist", title: L10n.text("Check Your Rules"), color: HisingenTheme.chartAttention)
-                    ForEach(conflicts) { conflict in conflictRow(conflict) }
-                    Text(L10n.text("Try the rules on readings already stored on this Mac, as if every rule was on and Hisingen was running. Nothing is sent to a car."))
-                        .hisType(.micro)
-                        .foregroundStyle(.secondary)
-                        .hisCaptionLeading()
-                        .fixedSize(horizontal: false, vertical: true)
+            SettingsCard(
+                L10n.text("Check Your Rules"),
+                note: L10n.text("Try the rules on readings already stored on this Mac, as if every rule was on and Hisingen was running. Nothing is sent to a car.")
+            ) {
+                ForEach(conflicts) { conflict in conflictRow(conflict).padding(.vertical, 6) }
+                SettingsRow(L10n.text("Time range")) {
                     HStack(spacing: 8) {
-                        Picker(L10n.text("Time range"), selection: $period) {
-                            ForEach(Period.allCases, id: \.self) { Text($0.title).tag($0) }
-                        }
-                        .labelsHidden()
-                        .controlSize(.small)
-                        .fixedSize()
+                        if isRunning { ProgressView().controlSize(.small) }
+                        SettingsMenuPicker(L10n.text("Time range"), selection: $period, options: Period.allCases) { $0.title }
                         Button(L10n.text("Try Rules")) { Task { await rehearse() } }
                             .buttonStyle(.hisSecondary)
                             .controlSize(.small)
                             .disabled(isRunning)
-                        if isRunning { ProgressView().controlSize(.small) }
                     }
-                    if let rehearsal {
-                        ForEach(rehearsal.rules) { rule in resultRow(rule, rehearsal.result) }
-                    }
+                }
+                if let rehearsal {
+                    ForEach(rehearsal.rules) { rule in resultRow(rule, rehearsal.result).padding(.vertical, 6) }
                 }
             }
             .task(id: rules) {
@@ -78,12 +70,12 @@ struct AutomationCheckCard: View {
     private func conflictRow(_ conflict: AutomationConflict) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: conflict.kind == .possible ? "info.circle" : "exclamationmark.triangle")
-                .hisType(.caption)
+                .hisType(.label)
                 .foregroundStyle(conflict.kind == .possible ? HisingenTheme.inkMuted : HisingenTheme.semanticWarning)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(L10n.format("%@ and %@", conflict.first.title, conflict.second.title)).hisType(.caption, weight: .medium)
-                Text(conflict.explanation).hisType(.micro).foregroundStyle(.secondary)
+                Text(L10n.format("%@ and %@", conflict.first.title, conflict.second.title)).hisType(.body)
+                Text(conflict.explanation).hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
             }
             .fixedSize(horizontal: false, vertical: true)
         }
@@ -96,10 +88,10 @@ struct AutomationCheckCard: View {
         let held = events.filter(\.isHeldBack)
         return VStack(alignment: .leading, spacing: 2) {
             HStack {
-                Text(rule.title).hisType(.caption, weight: .medium)
+                Text(rule.title).hisType(.body)
                 Spacer(minLength: 8)
                 Text(ran.isEmpty ? L10n.text("Would not run") : L10n.format("Would run: %lld", ran.count))
-                    .hisType(.caption)
+                    .hisType(.label)
                     .foregroundStyle(ran.isEmpty ? HisingenTheme.inkMuted : HisingenTheme.ink)
             }
             if !rule.isEnabled { note(L10n.text("This rule is off.")) }
@@ -113,7 +105,7 @@ struct AutomationCheckCard: View {
     }
 
     private func note(_ text: String) -> some View {
-        Text(text).hisType(.micro).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Text(text).hisType(.label).foregroundStyle(HisingenTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
     }
 
     private func times(_ events: [AutomationRehearsal.Event]) -> String {

@@ -17,7 +17,7 @@ extension InfoTabView {
         includeCheckbox.isEnabled = !redacting
 
         let hint = NSTextField(wrappingLabelWithString: redacting
-            ? L10n.text("Screenshot privacy is on, so the VIN and registration stay out of this pack. Turn it off in Appearance settings to include them.")
+            ? L10n.text("Screenshot privacy is on, so the VIN and registration stay out of this pack. Turn it off in Privacy & Data to include them.")
             : L10n.text("Only include vehicle identifiers if the buyer needs them."))
         hint.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         hint.textColor = .secondaryLabelColor

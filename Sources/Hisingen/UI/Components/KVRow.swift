@@ -41,7 +41,9 @@ struct KVRow: View {
                                           : (warning ? HisingenTheme.semanticWarning : HisingenTheme.inkMuted))
                 .hisType(.body, weight: .regular)
             if let info {
+                // The target is taller than the line, and must not make this row taller than the next.
                 InformationButton(message: info, subject: key)
+                    .padding(.vertical, -5)
             }
             Spacer()
             Text(value)
@@ -60,13 +62,13 @@ struct KVRow: View {
         .hisAnimation(Motion.stateChange, value: warning)
         .hisAnimation(Motion.stateChange, value: critical)
         .hisAnimation(Motion.stateChange, value: valueWarning)
-        .accessibilityElement(children: info == nil ? .ignore : .contain)
+        .accessibilityElement(children: .combine)
         .accessibilityLabel({
             let severity = critical ? L10n.text("Critical")
                 : ((warning || valueWarning) ? L10n.text("Warning") : nil)
-            var label = severity.map { "\($0): \(key), \(value)" } ?? "\(key): \(value)"
-            if let info { label += ". \(info)" }
-            return label
+            return severity.map { "\($0): \(key), \(value)" } ?? "\(key): \(value)"
         }())
+        // The explanation is reached from the row itself, so the key and its value stay one stop.
+        .accessibilityHint(info ?? "")
     }
 }

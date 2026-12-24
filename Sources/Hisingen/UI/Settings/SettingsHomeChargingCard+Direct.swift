@@ -51,14 +51,14 @@ extension SettingsHomeChargingCard {
 
     @ViewBuilder
     private var signInFields: some View {
-        field(L10n.text("Account email"),
+        SettingsEntryField(L10n.text("Account email"),
               detail: source == .nexBlue ? nil : L10n.format("The one you use in the %@ app. It is stored in the macOS Keychain and never exported.", source.providerName)) {
             TextField("", text: $account)
                 .hisField()
                 .autocorrectionDisabled()
                 .accessibilityLabel(L10n.text("Account email"))
         }
-        field(L10n.text("Password"), detail: nil) {
+        SettingsEntryField(L10n.text("Password")) {
             SecureField("", text: $password)
                 .hisField()
                 .accessibilityLabel(L10n.text("Password"))
@@ -77,17 +77,19 @@ extension SettingsHomeChargingCard {
             Text(L10n.format("This account has no charger that Hisingen can control. Check that it is the owner account in the %@ app.", source.providerName))
                 .hisType(.label).foregroundStyle(HisingenTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
         } else {
-            field(L10n.text("Charger"), detail: nil) {
+            SettingsRow(L10n.text("Charger")) {
                 Picker("", selection: $directSelection) {
                     ForEach(chargers) { Text($0.displayName).tag($0.id) }
                 }
                 .labelsHidden()
+                .controlSize(.small)
+                .fixedSize()
                 .accessibilityLabel(L10n.text("Charger"))
             }
             pairingFields(vehicleDetail: L10n.text("Sessions are tied to this vehicle only. A car being near the charger is not enough."))
             if source != .nexBlue {
                 Text(L10n.text("Plans run inside Home Assistant. This charger is connected directly, so it offers status, Charge now, Pause and history."))
-                    .hisType(.caption).foregroundStyle(HisingenTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
+                    .hisType(.label).foregroundStyle(HisingenTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
             }
             Button { pairDirect(chargers) } label: { Text(L10n.text("Pair charger")).frame(minHeight: 24) }
                 .buttonStyle(.hisProminent)
@@ -98,7 +100,7 @@ extension SettingsHomeChargingCard {
     /// Asks for the login again when the vendor stopped accepting the saved one.
     @ViewBuilder
     func directReloginForm(_ pairing: HomeChargingPairing) -> some View {
-        field(L10n.format("Sign in to %@ again", pairing.source.providerName),
+        SettingsEntryField(L10n.format("Sign in to %@ again", pairing.source.providerName),
               detail: L10n.format("%@ did not accept the saved login. Enter the account and password again to reconnect.", pairing.source.providerName)) {
             VStack(spacing: 6) {
                 TextField("", text: $account)

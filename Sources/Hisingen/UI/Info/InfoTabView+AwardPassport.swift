@@ -33,18 +33,22 @@ extension InfoTabView {
                 .frame(maxWidth: .infinity)
 
             VStack(alignment: .leading, spacing: 14) {
-                let column: CGFloat = passportTypeSize.isAccessibilitySize ? 280 : 130
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: column), spacing: 14, alignment: .topLeading)],
+                let entries = [state.odometerKm != nil, capacity != nil, model.connectorSpec != nil].filter { $0 }.count
+                // Where every entry fits on one line they share the width, so the rules span the card.
+                let columns = stacked
+                    ? [GridItem(.adaptive(minimum: passportTypeSize.isAccessibilitySize ? 280 : 130), spacing: 14, alignment: .topLeading)]
+                    : Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .topLeading), count: max(entries, 1))
+                LazyVGrid(columns: columns,
                           alignment: .leading, spacing: 13) {
                     if let odometer = state.odometerKm {
                         plateEntry(label: L10n.text("Odometer"),
-                                   value: Format.distance(km: Double(odometer), decimals: 0, unit: preferences.distanceUnit))
+                                   value: Format.distance(km: Double(odometer), decimals: 0, unit: preferences.distanceUnit, grouped: true))
                     }
                     if let capacity {
                         plateEntry(label: L10n.text("Battery Capacity"), value: Format.energyKwh(capacity))
                     }
                     if let connector = model.connectorSpec?.connector {
-                        plateEntry(label: L10n.text("DC Charge Port"), value: connector)
+                        plateEntry(label: L10n.text("Charging Connectors"), value: connector)
                     }
                 }
                 if !redacted && (!identity.vin.isEmpty || identity.registrationNo?.isEmpty == false) {

@@ -28,7 +28,8 @@ enum HistoryCSVRows {
             optional(trip.averageConsumption, 2),
             optional(trip.ambientTemperatureCelsius, 1),
             coordinate(trip.startLatitude), coordinate(trip.startLongitude),
-            coordinate(trip.endLatitude), coordinate(trip.endLongitude)
+            coordinate(trip.endLatitude), coordinate(trip.endLongitude),
+            trip.averageConsumption == nil ? "" : trip.consumptionIsEstimated ? "estimated" : "recorded"
         ]
     }
 

@@ -35,6 +35,12 @@ final class VehicleHistoryLedger: Sendable {
     struct DashboardSnapshot: Sendable {
         var trips: [TripHistoryEntry] = []
         var reportTrips: [TripHistoryEntry] = []
+        /// Every session read, in the period or before it, for comparisons and the year.
+        var reportSessions: [HistoricalChargingSession] = []
+        /// When this car's recording began, however little of it the period covers.
+        var recordedSince: Date?
+        /// Days the reader logged work on the tyres, for the markers on the consumption chart.
+        var tyreWork: [Date] = []
         var tripPurposes: [String: TripPurpose] = [:]
         var chargingSessions: [HistoricalChargingSession] = []
         var commands: [RemoteCommandAuditRecord] = []
@@ -50,10 +56,13 @@ final class VehicleHistoryLedger: Sendable {
         var softwareVersions: [VehicleMetricRecord] = []
         /// Energy-used-since-charge readings in the period, oldest first.
         var energySamples: [VehicleMetricRecord] = []
+        /// What the car used from one charge to the next, one point per charge cycle that ended in the period.
+        var consumptionBetweenCharges: [HistoryInsights.EfficiencyPoint] = []
         var sessionNotes: [String: String] = [:]
         var tripDetails: [String: TripDetails] = [:]
         var tripMarks: [String: TripCorrection.Mark] = [:]
         var namedPlaces: [NamedPlace] = []
+        var tripExtras: [TripExtra] = []
         /// Hourly "the app was running" marks in the period, for the recording-coverage strip.
         var coverageTimestamps: [Date] = []
         var thisMonth = Comparison(distanceKm: 0, energyKwh: 0, averageConsumption: nil)
@@ -64,9 +73,9 @@ final class VehicleHistoryLedger: Sendable {
         /// selected range – lets the empty state say "nothing in this range" rather than
         /// "nothing recorded".
         var hasHistoryOutsideRange = false
-        /// True when at least one query returned exactly its row cap, so a caption can warn
-        /// that older rows are not shown.
-        var truncated = false
+        /// Set when a query hit its row cap inside the period: everything from this date on is
+        /// complete, and older rows were not read.
+        var completeSince: Date?
         /// True when the store could not be read at all.
         ///
         /// The readers below are `try?` so that one unreadable table cannot take the whole tab
@@ -124,7 +133,10 @@ final class VehicleHistoryLedger: Sendable {
         func inRange(_ date: Date) -> Bool { range.map { $0.contains(date) } ?? true }
         let queryStart = Self.dashboardQueryStart(for: range)
 
-        let rawTrips = derivedTrips(for: vin, limit: tripLimit, since: queryStart)
+        let telemetryLimit = Self.telemetryRowLimit(forTripLimit: tripLimit)
+        let rawTelemetry = recentTelemetry(for: vin, limit: telemetryLimit, since: queryStart)
+        let rawTrips = trips(from: rawTelemetry.reversed(), vin: vin, limit: tripLimit, since: queryStart,
+                             capacityKwh: chargingCapacity)
         snap.trips = rawTrips.filter { inRange($0.endedAt) }
         snap.reportTrips = rawTrips
         snap.tripPurposes = tripPurposes(for: vin)
@@ -138,6 +150,12 @@ final class VehicleHistoryLedger: Sendable {
         // Comparing energy against the range-filtered sessions made a 7-day period report
         // 7 days as "month to date" and could never surface a year-over-year chip.
         snap.chargingSessions = reconciledSessions.filter { inRange($0.startedAt) }
+        snap.reportSessions = reconciledSessions
+        snap.recordedSince = (try? sql.readQuery(sql: "SELECT MIN(timestamp) FROM telemetry_logs WHERE vin = ?;") { stmt in
+            try stmt.bindText(vin, at: 1)
+        } process: { stmt in
+            try stmt.stepOrThrow() ? stmt.columnDate(at: 0) : nil
+        }) ?? nil
         snap.anomalousSessionIDs = HistoryInsights.sessionPeakAnomalies(in: snap.chargingSessions)
 
         let rawCommands = recentCommandAudits(for: vin, limit: min(rowCap, 2_000), since: queryStart)
@@ -158,21 +176,31 @@ final class VehicleHistoryLedger: Sendable {
             return event.firstSeen <= range.upperBound && (event.clearedAt ?? .distantFuture) >= range.lowerBound
         }
 
-        let telemetryLimit = min(rowCap, 10_000)
-        let rawTelemetry = recentTelemetry(for: vin, limit: telemetryLimit, since: range?.lowerBound)
-        snap.telemetryRecords = rawTelemetry.filter { inRange($0.timestamp) }
+        snap.telemetryRecords = Self.thinned(rawTelemetry.filter { inRange($0.timestamp) }, to: rowCap)
 
         snap.batteryLevels = metrics(for: vin, metric: .batteryLevel, since: range?.lowerBound).filter { inRange($0.timestamp) }
         snap.softwareVersions = metrics(for: vin, metric: .softwareVersion)
         snap.energySamples = metrics(for: vin, metric: .energySinceCharge, since: range?.lowerBound).filter { inRange($0.timestamp) }
+        snap.consumptionBetweenCharges = ConsumptionEstimate.betweenCharges(
+            sessions: reconciledSessions,
+            reported: metrics(for: vin, metric: .consumptionSinceCharge, since: queryStart),
+            energy: metrics(for: vin, metric: .energySinceCharge, since: queryStart),
+            odometer: rawTelemetry.compactMap { row in
+                row.odometerKm.map { .init(id: row.id, timestamp: row.timestamp, odometerKm: $0) }
+            }).filter { inRange($0.timestamp) }
         snap.sessionNotes = sessionNotes(for: vin)
         snap.tripDetails = tripDetails(for: vin)
         snap.namedPlaces = namedPlaces()
         snap.tripMarks = inferredTrips(for: vin, limit: tripLimit, since: queryStart).corrected.marks
         snap.coverageTimestamps = recentConnectivity(for: vin, limit: 6_000).map(\.timestamp).filter { inRange($0) }
 
-        snap.truncated = rawTrips.count >= tripLimit || rawSessions.count >= rowCap
-            || rawTelemetry.count >= telemetryLimit || rawActivities.count >= 1000
+        let oldestRead = [
+            rawTelemetry.count >= telemetryLimit ? rawTelemetry.last?.timestamp : nil,
+            rawTrips.count >= tripLimit ? rawTrips.last?.endedAt : nil,
+            rawSessions.count >= rowCap ? rawSessions.last?.startedAt : nil,
+            rawActivities.count >= 1000 ? rawActivities.last?.timestamp : nil
+        ].compactMap { $0 }.max()
+        snap.completeSince = oldestRead.flatMap { $0 > range?.lowerBound ?? .distantPast ? $0 : nil }
 
         snap.hasHistoryOutsideRange = rawTrips.count > snap.trips.count
             || rawSessions.count > snap.chargingSessions.count
@@ -201,7 +229,8 @@ final class VehicleHistoryLedger: Sendable {
         for range: ClosedRange<Date>?, now: Date = Date(), calendar: Calendar = .current
     ) -> Date? {
         guard let range else { return nil }
-        var starts = [range.lowerBound]
+        // The stretch before the period is what the period is compared with.
+        var starts = [LogPeriodTotals.previousWindow(of: range).lowerBound]
         if let month = HistoryInsights.monthToDateWindows(now: now, calendar: calendar) {
             starts.append(month.previous.start)
         }
@@ -264,12 +293,46 @@ final class VehicleHistoryLedger: Sendable {
     func derivedTrips(for vin: String, limit: Int = 100, since: Date? = nil) -> [TripHistoryEntry] {
         // Four samples per requested trip is ample for the segmentation algorithm and keeps
         // the unbounded "All" view from turning 3,000 trips into a 60,000-row decode.
-        let detected = inferredTrips(for: vin, limit: limit, since: since).corrected.trips
-        return Array(LoggedTrip.merge(loggedTrips(for: vin, since: since), into: detected).prefix(limit))
+        let telemetryLimit = Self.telemetryRowLimit(forTripLimit: limit)
+        let records = recentTelemetry(for: vin, limit: telemetryLimit, since: since).reversed()
+        return trips(from: Array(records), vin: vin, limit: limit, since: since)
+    }
+
+    /// The one list of trips every surface reads: detected from `records` (oldest first) with the
+    /// reader's splits and joins, logged trips merged in, and consumption estimated where the
+    /// readings allow it.
+    ///
+    /// Without a battery capacity only the car's own energy counter is used. A car that also reports
+    /// litres drove part of the distance on fuel, so its charge level says nothing about a whole trip.
+    func trips(from records: [HistoricalTelemetryRecord], vin: String, limit: Int, since: Date?,
+               capacityKwh: Double = 0) -> [TripHistoryEntry] {
+        let detected = TripCorrection.apply(
+            tripCorrections(for: vin),
+            to: TripSegmentation.trips(from: records, vin: vin, limit: limit, includeReconciledGaps: true),
+            records: records).trips
+        let logged = loggedTrips(for: vin, since: since)
+        guard !detected.isEmpty || !logged.isEmpty else { return [] }
+        let energy = metrics(for: vin, metric: .energySinceCharge, since: since)
+        let burnsFuel = records.contains { $0.averageConsumptionUnit == "l" }
+        let levels = capacityKwh > 0 && !burnsFuel ? metrics(for: vin, metric: .batteryLevel, since: since) : []
+        func filled(_ trips: [TripHistoryEntry]) -> [TripHistoryEntry] {
+            ConsumptionEstimate.fill(trips, energy: energy, levels: levels, capacityKwh: capacityKwh)
+        }
+        // Before the merge for detected trips: a logged trip takes distance off one, not energy.
+        let merged = LoggedTrip.merge(logged, into: filled(detected))
+        return Array(merged.map { $0.isLogged ? filled([$0])[0] : $0 }.prefix(limit))
     }
 
     nonisolated static func telemetryRowLimit(forTripLimit limit: Int) -> Int {
-        min(12_000, max(2_000, limit * 4))
+        min(40_000, max(2_000, limit * 4))
+    }
+
+    /// At most `count` rows, evenly spaced with both ends kept: a chart cannot show more, and the
+    /// totals are taken from the full set.
+    nonisolated static func thinned<Row>(_ rows: [Row], to count: Int) -> [Row] {
+        guard count > 1, rows.count > count else { return rows }
+        let step = Double(rows.count - 1) / Double(count - 1)
+        return (0..<count).map { rows[Int((Double($0) * step).rounded())] }
     }
 
     func tripPurposes(for vin: String) -> [String: TripPurpose] {

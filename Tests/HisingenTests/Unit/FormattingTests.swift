@@ -738,7 +738,7 @@ struct FormattingTests {
             }
             L10n.withInterfaceLanguageOverride("sv") {
                 #expect(Format.energyKwh(6.5) == "6,5 kWh")
-                #expect(Format.percent(92) == "92%")
+                #expect(Format.percent(92) == "92\u{00A0}%")
                 #expect(Format.distance(km: 12.5, decimals: 1, unit: .kilometers) == "12,5 km")
             }
         }

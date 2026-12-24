@@ -24,6 +24,38 @@ enum TripCost {
     }
 }
 
+/// What charging cost per kWh in each calendar month, from the charges with a recorded cost.
+///
+/// Trips are priced by the month they ended in, so a trip costs the same in the day list, whichever
+/// period is selected, and in the report.
+struct PaidEnergyPrices: Equatable, Sendable {
+    private let byMonth: [Date: Double]
+    private let calendar: Calendar
+
+    init(_ charges: [PeriodReportCharge] = [], calendar: Calendar = .current) {
+        self.calendar = calendar
+        byMonth = Dictionary(grouping: charges) { Self.month(of: $0.startedAt, calendar) }
+            .compactMapValues(Self.average)
+    }
+
+    func price(at date: Date) -> Double? { byMonth[Self.month(of: date, calendar)] }
+
+    /// Total cost over total energy. Nil when no charge has both.
+    static func average(_ charges: [PeriodReportCharge]) -> Double? {
+        var energy = 0.0, cost = 0.0
+        for charge in charges {
+            guard let paid = charge.cost, paid >= 0, charge.energyKwh.isFinite, charge.energyKwh > 0 else { continue }
+            energy += charge.energyKwh
+            cost += paid
+        }
+        return energy > 0 && cost > 0 ? cost / energy : nil
+    }
+
+    private static func month(of date: Date, _ calendar: Calendar) -> Date {
+        calendar.dateInterval(of: .month, for: date)?.start ?? calendar.startOfDay(for: date)
+    }
+}
+
 /// The per-kWh retail price report figures are priced at.
 ///
 /// Fixed mode uses the reader's own tariff (`fallbackPricePerKwh`) – already a retail figure.

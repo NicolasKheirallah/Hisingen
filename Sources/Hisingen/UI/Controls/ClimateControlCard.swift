@@ -6,10 +6,10 @@ import SwiftUI
 struct ClimateControlCard: View {
     let state: VehicleState
     let gate: ControlsCommandGate
-    let onShowSchedule: (ScheduleKind) -> Void
-    /// Plan shows this card as the climate settings timers and the Now card use; starting climate
-    /// lives on Now there, and timers are added from the schedule list.
-    var settingsOnly = false
+    /// Opens the climate timer, where there is a place to open.
+    let onShowSchedule: ((ScheduleKind) -> Void)?
+    /// Plan adds timers from its schedule list and leaves starting climate to Now.
+    var isOnPlan = false
 
     @State private var targetTemperature: Double = 21
     @State private var driverSeat: HeatingLevel = .unspecified
@@ -35,6 +35,12 @@ struct ClimateControlCard: View {
 
     private var climateActive: Bool { state.isClimateActive }
 
+    /// On a car with nothing to set, the card would describe climate without offering any of it.
+    private var showsStart: Bool {
+        !isOnPlan || !(profile.hasSelectableClimateTemperature
+            || profile.hasSelectableSeatHeating || profile.hasSelectableSteeringWheelHeating)
+    }
+
     var body: some View {
         let climateCommands = [Self.probe, RemoteCommand.startPreCleaning, RemoteCommand.stopPreCleaning]
         Card {
@@ -43,13 +49,10 @@ struct ClimateControlCard: View {
                     CardHeader(
                         symbol: "fan",
                         title: L10n.text("Climate & Conditioning"),
-                        color: climateActive ? HisingenTheme.semanticWarning : HisingenTheme.inkMuted,
-                        isSemantic: true,
-                        glyph: AnyView(SpinningFanView(
-                            isSpinning: climateActive && !reduceMotion,
-                            size: 14,
-                            color: climateActive ? HisingenTheme.semanticWarning : HisingenTheme.inkMuted
-                        ))
+                        color: HisingenTheme.semanticWarning,
+                        glyph: climateActive ? AnyView(SpinningFanView(
+                            isSpinning: !reduceMotion, size: 14, color: HisingenTheme.semanticWarning
+                        )) : nil
                     )
                     if climateActive {
                         Pill(
@@ -103,12 +106,12 @@ struct ClimateControlCard: View {
 
                     rearSeatHeatingStatus
 
-                    if !settingsOnly {
+                    if showsStart {
                         Divider().opacity(HisingenTheme.dividerOpacity)
                         climateStartStopButtons
                     }
 
-                    if !settingsOnly && features.contains(.remoteSchedules) && profile.permits(.climateTimers) {
+                    if let onShowSchedule, features.contains(.remoteSchedules), profile.permits(.climateTimers) {
                         Button {
                             onShowSchedule(.climate)
                         } label: {
@@ -149,8 +152,7 @@ struct ClimateControlCard: View {
                         HStack(spacing: 6) {
                             HisSymbol("aqi.medium")
                                 .foregroundStyle(isCleaning ? HisingenTheme.semanticGood : .secondary)
-                            Text(L10n.text(isCleaning
-                                ? "Stop Air Cleaning" : "Clean Cabin Air (PM2.5 Pre-Clean)"))
+                            Text(actionCommand.title)
                                 .hisType(.label, weight: .medium)
                             gate.sendingOverlay(actionCommand)
                         }
@@ -273,17 +275,14 @@ struct ClimateControlCard: View {
                 .help(L10n.text("Sends 30 °C with every heater at maximum. Does not change your saved settings."))
                 Spacer()
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(L10n.text("Preconditioning Command Setpoint"))
+                    Text(L10n.text("Cabin temperature to request"))
                         .hisType(.label, weight: .medium)
                         .foregroundStyle(.secondary)
-                    Text(L10n.text("Saved command setting; not live cabin telemetry"))
+                    Text(L10n.text("Sent when climate starts. Not a reading from the car."))
                         .hisType(.micro)
                         .foregroundStyle(.secondary)
-                    if let remaining = state.climateStatus?.timeRemainingMinutes, climateActive, remaining > 0 {
-                        Text(L10n.format("%d min remaining", remaining))
-                            .hisType(.caption, weight: .medium)
-                            .foregroundStyle(HisingenTheme.accent)
-                            .transition(.opacity)
+                    if climateActive {
+                        ClimateTimeLeft(state: state)
                     }
                 }
                 .hisAnimation(Motion.stateChange, value: state.climateStatus?.timeRemainingMinutes)
@@ -423,10 +422,8 @@ struct ClimateControlCard: View {
                     Text(L10n.text("Cabin Preconditioning Running"))
                         .hisType(.body, weight: .semibold)
                         .foregroundStyle(HisingenTheme.ink)
-                    if let remaining = state.climateStatus?.timeRemainingMinutes {
-                        Text(L10n.format("%d min remaining", remaining))
-                            .hisType(.caption, weight: .medium)
-                            .foregroundStyle(HisingenTheme.semanticWarning)
+                    if state.climateMinutesRemaining() != nil {
+                        ClimateTimeLeft(state: state)
                     } else {
                         Text(L10n.text("Preconditions vehicle using in-car comfort settings."))
                             .hisType(.caption)
@@ -618,5 +615,21 @@ struct ClimateControlCard: View {
                 : L10n.text("Preconditions the cabin to comfortable temperature using in-car climate settings.")
         )
         .hisAnimation(Motion.stateChange, value: climateActive)
+    }
+}
+
+/// Minutes left of the climate session, counted down from when the car reported them.
+@MainActor
+private struct ClimateTimeLeft: View {
+    let state: VehicleState
+
+    var body: some View {
+        TimelineView(.periodic(from: state.dataTimestamp, by: 60)) { context in
+            if let remaining = state.climateMinutesRemaining(now: context.date), remaining > 0 {
+                Text(L10n.format("%d min remaining", remaining))
+                    .hisType(.caption, weight: .medium)
+                    .foregroundStyle(HisingenTheme.accent)
+            }
+        }
     }
 }

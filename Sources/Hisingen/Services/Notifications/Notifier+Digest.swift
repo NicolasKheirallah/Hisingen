@@ -47,11 +47,8 @@ extension Notifier {
            lastSent >= startOfToday {
             return
         }
-        if preferences.quietHoursEnabled,
-           Self.isQuietHour(now: now, startHour: preferences.quietHoursStartHour,
-                            endHour: preferences.quietHoursEndHour) {
-            return
-        }
+        guard preferences.alertDelivery(for: .dailySummary).quietHours == true
+                || preferences.alertsHeldUntil(now: now) == nil else { return }
         sendDailySummary(now: now)
     }
 
@@ -97,7 +94,8 @@ extension Notifier {
             healthReported: fresh(.health),
             warningCount: hasWarningData ? warnings.count : nil,
             alarmTriggered: fresh(.openings) && state.exteriorStatus?.alarmTriggered == true,
-            serviceDueSoon: Self.serviceDueSoon(state.maintenance.service),
+            serviceDueSoon: Self.serviceDueSoon(
+                state.maintenance.service, withinDays: preferences.serviceDueDays, withinKm: preferences.serviceDueKm),
             failedCommands: failed
         )
     }

@@ -16,13 +16,13 @@ struct AutomationSettingsCards: View {
     var database: VehicleDatabase = .shared
 
     var body: some View {
+        let places = database.history.namedPlaces()
         VStack(spacing: HisingenTheme.sectionSpacing) {
             AutomationPauseCard(binder: binder, fleet: fleet)
             RuleTemplatesCard(binder: binder, fleet: fleet)
             ScheduledActionsCard(binder: binder, fleet: fleet)
-            LocationTriggersCard(binder: binder, locations: savedLocations,
-                                 places: database.history.namedPlaces())
-            ConditionTriggersCard(binder: binder, fleet: fleet, locations: savedLocations, places: database.history.namedPlaces())
+            LocationTriggersCard(binder: binder, locations: savedLocations, places: places)
+            ConditionTriggersCard(binder: binder, fleet: fleet, locations: savedLocations, places: places)
             AutomationCheckCard(binder: binder, fleet: fleet, database: database)
             FleetActionCard(binder: binder, fleet: fleet, database: database)
             RecurringReportCard(binder: binder)
@@ -45,32 +45,26 @@ struct AutomationVehiclePicker: View {
         let resolved = AutomationCommandPolicy.targetVIN(targetVIN, knownVINs: vins)
         if vins.count > 1 || (targetVIN != nil && resolved == nil) {
             let titles = vins.map(vehicleTitle)
-            Picker(L10n.text("Vehicle"), selection: $targetVIN) {
-                if vins.count > 1 {
-                    Text(L10n.text("No vehicle selected")).tag(nil as String?)
-                }
-                if let targetVIN, resolved == nil {
-                    Text(L10n.text("Unavailable")).tag(Optional(targetVIN))
-                }
-                ForEach(Array(vins.enumerated()), id: \.element) { index, vin in
+            SettingsRow(L10n.text("Vehicle"), detail: resolved == nil && !vins.isEmpty ? L10n.text("Choose a vehicle to run this automation.") : nil,
+                        isDependent: true) {
+                SettingsMenuPicker(L10n.text("Vehicle"), selection: $targetVIN, options: options(vins, resolved: resolved)) { vin in
+                    guard let vin else { return L10n.text("No vehicle selected") }
+                    guard let index = vins.firstIndex(where: { $0.normalizedVIN == vin }) else { return L10n.text("Unavailable") }
                     let title = titles[index]
-                    let option = titles.filter { $0 == title }.count > 1
+                    return titles.filter { $0 == title }.count > 1
                         ? L10n.format("%@ · %@", title, String(index + 1)) : title
-                    Text(option).tag(Optional(vin.normalizedVIN))
                 }
-            }
-            .pickerStyle(.menu)
-            .controlSize(.small)
-            .disabled(vins.isEmpty)
-
-            if resolved == nil, !vins.isEmpty {
-                Text(L10n.text("Choose a vehicle to run this automation."))
-                    .hisType(.micro)
-                    .foregroundStyle(.secondary)
-                    .hisCaptionLeading()
-                    .fixedSize(horizontal: false, vertical: true)
+                .disabled(vins.isEmpty)
             }
         }
+    }
+
+    /// "No vehicle" is offered only when there is a choice to make, and a car that has left the
+    /// garage stays listed so the rule still says what it was for.
+    private func options(_ vins: [String], resolved: String?) -> [String?] {
+        var options: [String?] = vins.count > 1 || targetVIN == nil ? [nil] : []
+        if let targetVIN, resolved == nil { options.append(targetVIN) }
+        return options + vins.map { Optional($0.normalizedVIN) }
     }
 
     private var availableVehicles: [String] {
@@ -82,18 +76,26 @@ struct AutomationVehiclePicker: View {
     }
 
     private func vehicleTitle(_ vin: String) -> String {
-        if let state = fleet.snapshot(for: vin) {
-            return preferences.formattedVehicleTitle(
-                vin: vin, modelName: state.identity.modelName, modelYear: state.identity.modelYear,
-                registrationNo: state.identity.registrationNo, fallbackBrand: state.model.brand)
-        }
-        if let car = fleet.cars.first(where: { $0.vin == vin }) {
-            return car.displayTitle(preferences: preferences)
-        }
-        let brand = VehicleBrand.allCases.first { preferences.knownVINs(for: $0).contains(vin) }
-        return preferences.formattedVehicleTitle(
-            vin: vin, modelName: nil, modelYear: nil, registrationNo: nil, fallbackBrand: brand)
+        automationVehicleTitle(vin, fleet: fleet, preferences: preferences)
     }
+}
+
+@MainActor
+func automationVehicleTitle(_ vin: String, fleet: FleetSnapshot, preferences: PreferencesStore) -> String {
+    let nickname = preferences.vehicleNickname(for: vin)
+    if !nickname.isEmpty { return nickname }
+    if let state = fleet.snapshot(for: vin) {
+        return preferences.formattedVehicleTitle(
+            vin: vin, modelName: state.identity.modelName, modelYear: state.identity.modelYear,
+            registrationNo: state.identity.registrationNo, fallbackBrand: state.model.brand)
+    }
+    if let car = fleet.cars.first(where: { $0.vin == vin }) {
+        return car.displayTitle(preferences: preferences)
+    }
+    let brand = VehicleBrand.allCases.first { preferences.knownVINs(for: $0).contains(vin) }
+        ?? (VehicleBrand.isVolvoVIN(vin) ? .volvo : .polestar)
+    return preferences.formattedVehicleTitle(
+        vin: vin, modelName: nil, modelYear: nil, registrationNo: nil, fallbackBrand: brand)
 }
 
 // MARK: - Scheduled actions
@@ -107,154 +109,53 @@ private struct ScheduledActionsCard: View {
     private var schedules: [ScheduledCommand] { preferences.scheduledCommands }
 
     var body: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 10) {
-                CardHeaderWithAccessory(
-                    heading: CardHeader(
-                        symbol: "clock.badge.checkmark",
-                        title: L10n.text("Scheduled Actions"),
-                        color: HisingenTheme.chartAttention)
-                ) {
-                    Button(L10n.text("Add")) {
-                        var updated = schedules
-                        updated.append(ScheduledCommand(hour: 7, minute: 30, command: .lock))
-                        write(updated)
-                    }
-                    .buttonStyle(.pressable)
-                    .hisType(.caption, weight: .medium)
-                    .help(L10n.text("Add scheduled action"))
-                    .accessibilityLabel(L10n.text("Add scheduled action"))
-                }
-                Text(L10n.text("Runs one action at the time and days you choose. Only actions that need no confirmation can be scheduled."))
-                    .hisType(.micro)
-                    .foregroundStyle(.secondary)
-                    .hisCaptionLeading()
-                    .fixedSize(horizontal: false, vertical: true)
-
-                if schedules.isEmpty {
-                    Text(L10n.text("No scheduled actions yet."))
-                        .hisType(.micro)
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(Array(schedules.enumerated()), id: \.element.id) { index, schedule in
-                        if index > 0 { Divider().opacity(HisingenTheme.dividerOpacity) }
-                        row(index: index, schedule: schedule)
-                    }
-                }
-            }
+        AutomationRuleCard(
+            L10n.text("Scheduled Actions"),
+            note: L10n.text("Runs one action at the time and days you choose. Only actions that need no confirmation can be scheduled."),
+            addLabel: L10n.text("Add scheduled action")
+        ) {
+            write(schedules + [ScheduledCommand(hour: 7, minute: 30, command: .lock, isEnabled: false)])
+        } content: {
+            ForEach(schedules) { row($0) }
         }
     }
 
-    private func row(index: Int, schedule: ScheduledCommand) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Toggle("", isOn: Binding(
-                    get: { schedule.isEnabled },
-                    set: { enabled in mutate(index) { $0.isEnabled = enabled } }
-                ))
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .accessibilityLabel(L10n.format("Enable %@", automationActionTitle(
-                    command: schedule.command, routineID: schedule.routineID, routines: preferences.commandRoutines)))
-
-                RuleActionPicker(ruleID: schedule.id, command: schedule.command, routineID: schedule.routineID,
-                                 binder: binder, kind: schedule.timeText()) { command, routineID in
-                    mutate(index) { $0.command = command; $0.routineID = routineID }
-                }
-
-                Spacer(minLength: 0)
-
-                Button {
-                    var updated = schedules
-                    updated.remove(at: index)
-                    write(updated)
-                } label: {
-                    Image(systemName: "trash")
-                        .hisType(.caption)
-                        .foregroundStyle(HisingenTheme.inkMuted)
-                }
-                .buttonStyle(.pressable)
-                .help(L10n.text("Delete"))
-                .accessibilityLabel(L10n.text("Delete"))
+    private func row(_ schedule: ScheduledCommand) -> some View {
+        AutomationRuleRow(
+            title: automationRuleTitle(schedule.id, command: schedule.command, routineID: schedule.routineID, preferences: preferences),
+            detail: L10n.format("%@, %@", WeekdayPicker.summary(schedule.weekdays),
+                                Format.clockTime(hour: schedule.hour, minute: schedule.minute)),
+            isEnabled: Binding(get: { schedule.isEnabled }, set: { enabled in mutate(schedule.id) { $0.isEnabled = enabled } }),
+            onDelete: { write(schedules.filter { $0.id != schedule.id }) }
+        ) {
+            RuleActionPicker(ruleID: schedule.id, command: schedule.command, routineID: schedule.routineID,
+                             binder: binder, kind: schedule.timeText()) { command, routineID in
+                mutate(schedule.id) { $0.command = command; $0.routineID = routineID }
             }
-            HStack(spacing: 10) {
+            SettingsRow(L10n.text("Time"), isDependent: true) {
                 ClockTimePicker(label: L10n.text("Time"), minuteOfDay: Binding(
                     get: { schedule.hour * 60 + schedule.minute },
                     set: { picked in
-                        mutate(index) {
+                        mutate(schedule.id) {
                             $0.hour = picked / 60
                             $0.minute = picked % 60
                         }
                     }))
-                .frame(width: 82)
-
-                weekdayChips(schedule: schedule, index: index)
-                Spacer(minLength: 0)
+            }
+            SettingsRow(L10n.text("Days"), isDependent: true) {
+                WeekdayPicker(title: L10n.text("Days"), days: Binding(
+                    get: { schedule.weekdays }, set: { days in mutate(schedule.id) { $0.weekdays = days } }))
             }
             AutomationVehiclePicker(
                 fleet: fleet,
-                targetVIN: Binding(
-                    get: { schedule.targetVIN },
-                    set: { vin in mutate(index) { $0.targetVIN = vin } }
-                )
-            )
+                targetVIN: Binding(get: { schedule.targetVIN }, set: { vin in mutate(schedule.id) { $0.targetVIN = vin } }))
         }
     }
 
-    private func weekdayChips(schedule: ScheduledCommand, index: Int) -> some View {
-        let symbols = Self.weekdaySymbols()
-        return HStack(spacing: 2) {
-            ForEach(1...7, id: \.self) { day in
-                weekdayChip(day: day, schedule: schedule, index: index, symbols: symbols)
-            }
-        }
-    }
-
-    private func weekdayChip(day: Int, schedule: ScheduledCommand, index: Int,
-                             symbols: (mark: [String], name: [String])) -> some View {
-        let isOn = schedule.weekdays.contains(day)
-        let mark = Self.symbol(symbols.mark, at: day)
-        let name = Self.symbol(symbols.name, at: day)
-        return Button {
-            toggle(day: day, index: index)
-        } label: {
-            Text(mark)
-                .hisType(.micro, weight: isOn ? .semibold : .regular)
-                .foregroundStyle(isOn ? HisingenTheme.ink : HisingenTheme.inkMuted)
-                .frame(minWidth: 16, minHeight: 18)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.pressable)
-        .help(name)
-        .accessibilityLabel(name)
-        .accessibilityAddTraits(isOn ? .isSelected : [])
-    }
-
-    private func toggle(day: Int, index: Int) {
-        mutate(index) { value in
-            // Toggling the first day off "every day" must not be read as a filter of one: start
-            // from the full set so the reader's click means what it shows.
-            var days = value.weekdays.isEmpty ? Set(1...7) : value.weekdays
-            if days.contains(day) { days.remove(day) } else { days.insert(day) }
-            value.weekdays = days.count == 7 ? [] : days
-        }
-    }
-
-    private static func weekdaySymbols() -> (mark: [String], name: [String]) {
-        let formatter = DateFormatter()
-        formatter.locale = L10n.displayLocale
-        return (formatter.veryShortWeekdaySymbols, formatter.shortWeekdaySymbols)
-    }
-
-    /// Sunday-first symbol arrays, indexed by a calendar weekday number (1 = Sunday).
-    private static func symbol(_ symbols: [String], at day: Int) -> String {
-        symbols.indices.contains(day - 1) ? symbols[day - 1] : "\(day)"
-    }
-
-    private func mutate(_ index: Int, _ change: (inout ScheduledCommand) -> Void) {
+    /// By identity: a field can save once more while its rule is being deleted.
+    private func mutate(_ id: ScheduledCommand.ID, _ change: (inout ScheduledCommand) -> Void) {
         var updated = schedules
-        guard updated.indices.contains(index) else { return }
+        guard let index = updated.firstIndex(where: { $0.id == id }) else { return }
         change(&updated[index])
         write(updated)
     }
@@ -278,105 +179,58 @@ private struct LocationTriggersCard: View {
     private var triggers: [LocationTrigger] { preferences.locationTriggers }
 
     var body: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 10) {
-                CardHeaderWithAccessory(
-                    heading: CardHeader(
-                        symbol: "location.circle",
-                        title: L10n.text("Arrival & Departure"),
-                        color: HisingenTheme.chartAttention)
-                ) {
-                    Button(L10n.text("Add")) {
-                        var updated = triggers
-                        updated.append(LocationTrigger(event: .arrival, command: .startChargingOverride))
-                        write(updated)
-                    }
-                    .buttonStyle(.pressable)
-                    .hisType(.caption, weight: .medium)
-                    .help(L10n.text("Add location trigger"))
-                    .accessibilityLabel(L10n.text("Add location trigger"))
-                }
-                Text(L10n.text("Compares the position Hisingen already reads from the car with the charge locations you saved. No Location Services permission is asked for, and triggers only fire while Hisingen is running."))
-                    .hisType(.micro)
-                    .foregroundStyle(.secondary)
-                    .hisCaptionLeading()
-                    .fixedSize(horizontal: false, vertical: true)
-
-                if triggers.isEmpty {
-                    Text(L10n.text("No arrival or departure triggers yet."))
-                        .hisType(.micro)
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(Array(triggers.enumerated()), id: \.element.id) { index, trigger in
-                        if index > 0 { Divider().opacity(HisingenTheme.dividerOpacity) }
-                        row(index: index, trigger: trigger)
-                    }
-                }
+        AutomationRuleCard(
+            L10n.text("Arrival & Departure"),
+            note: L10n.text("Compares the position Hisingen already reads from the car with the charge locations you saved. No Location Services permission is asked for, and triggers only fire while Hisingen is running."),
+            addLabel: L10n.text("Add location trigger")
+        ) {
+            write(triggers + [LocationTrigger(event: .arrival, command: .startChargingOverride, isEnabled: false)])
+        } content: {
+            ForEach(Array(triggers.enumerated()), id: \.element.id) { index, trigger in
+                row(index: index, trigger: trigger)
             }
         }
     }
 
     private func row(index: Int, trigger: LocationTrigger) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Toggle("", isOn: Binding(
-                    get: { trigger.isEnabled },
-                    set: { enabled in mutate(index) { $0.isEnabled = enabled } }
-                ))
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .accessibilityLabel(L10n.format("Enable %@", automationActionTitle(
-                    command: trigger.command, routineID: trigger.routineID, routines: preferences.commandRoutines)))
-
-                Picker("", selection: Binding(
-                    get: { trigger.event },
-                    set: { event in mutate(index) { $0.event = event } }
-                )) {
-                    Text(L10n.text("Arrive")).tag(LocationTrigger.Event.arrival)
-                    Text(L10n.text("Leave")).tag(LocationTrigger.Event.departure)
-                }
-                .accessibilityLabel(L10n.text("Arrive or leave"))
-                .labelsHidden()
-                .controlSize(.small)
-                .frame(width: 92)
-
-                locationMenu(trigger: trigger) { locationID in
-                    mutate(index) { $0.locationID = locationID }
-                }
-
-                Spacer(minLength: 0)
-
-                Button {
-                    var updated = triggers
-                    updated.remove(at: index)
-                    write(updated)
-                } label: {
-                    Image(systemName: "trash")
-                        .hisType(.caption)
-                        .foregroundStyle(HisingenTheme.inkMuted)
-                }
-                .buttonStyle(.pressable)
-                .help(L10n.text("Delete"))
-                .accessibilityLabel(L10n.text("Delete"))
-            }
-            RuleActionPicker(ruleID: trigger.id, command: trigger.command, routineID: trigger.routineID, binder: binder,
-                             kind: trigger.event == .arrival ? L10n.text("Arrive") : L10n.text("Leave")) { command, routineID in
+        AutomationRuleRow(
+            title: automationRuleTitle(trigger.id, command: trigger.command, routineID: trigger.routineID, preferences: preferences),
+            detail: L10n.format("%@ · %@", eventTitle(trigger.event), locationTitle(trigger.locationID)),
+            isEnabled: Binding(get: { trigger.isEnabled }, set: { enabled in mutate(index) { $0.isEnabled = enabled } }),
+            onDelete: { write(triggers.filter { $0.id != trigger.id }) }
+        ) {
+            RuleActionPicker(ruleID: trigger.id, command: trigger.command, routineID: trigger.routineID,
+                             binder: binder, kind: eventTitle(trigger.event)) { command, routineID in
                 mutate(index) { $0.command = command; $0.routineID = routineID }
+            }
+            SettingsPickerRow(L10n.text("Arrive or leave"), isDependent: true,
+                              selection: Binding(get: { trigger.event }, set: { event in mutate(index) { $0.event = event } }),
+                              options: [.arrival, .departure]) { eventTitle($0) }
+            SettingsRow(L10n.text("Saved charge location"), isDependent: true) {
+                locationMenu(trigger: trigger) { locationID in mutate(index) { $0.locationID = locationID } }
             }
         }
     }
 
+    private func eventTitle(_ event: LocationTrigger.Event) -> String {
+        event == .arrival ? L10n.text("Arrive") : L10n.text("Leave")
+    }
+
+    private func locationTitle(_ id: String?) -> String {
+        guard let id else { return L10n.text("Any saved charge location") }
+        if let place = places.first(where: { $0.locationID == id }) { return place.name }
+        guard let alias = locations.first(where: { $0.id == id })?.alias else {
+            return id.hasPrefix(NamedPlace.locationIDPrefix) ? L10n.text("Removed place") : L10n.text("Unavailable")
+        }
+        return alias.isEmpty ? L10n.text("Saved charge location") : alias
+    }
+
     private func locationMenu(trigger: LocationTrigger, select: @escaping (String?) -> Void) -> some View {
-        let selectedAlias = locations.first { $0.id == trigger.locationID }?.alias
-            ?? places.first { $0.locationID == trigger.locationID }?.name
-            ?? (trigger.watchesNamedPlace ? L10n.text("Removed place") : nil)
-        return Menu {
+        SettingsMenu(locationTitle(trigger.locationID), name: L10n.text("Saved charge location"),
+                     value: locationTitle(trigger.locationID)) {
             Button(L10n.text("Any saved charge location")) { select(nil) }
             ForEach(locations) { location in
-                Button(location.alias.isEmpty ? L10n.text("Saved charge location") : location.alias) {
-                    select(location.id)
-                }
+                Button(locationTitle(location.id)) { select(location.id) }
             }
             if !places.isEmpty {
                 Section(L10n.text("Named Places")) {
@@ -385,15 +239,7 @@ private struct LocationTriggersCard: View {
                     }
                 }
             }
-        } label: {
-            Text(selectedAlias ?? L10n.text("Any saved charge location"))
-                .hisType(.caption)
-                .lineLimit(1)
         }
-        .menuStyle(.borderlessButton)
-        .controlSize(.small)
-        .frame(maxWidth: 170)
-        .help(L10n.text("Saved charge location"))
     }
 
     private func mutate(_ index: Int, _ change: (inout LocationTrigger) -> Void) {
@@ -418,58 +264,96 @@ private struct LocationTriggersCard: View {
 private struct RecurringReportCard: View {
     let binder: PreferenceBinder
 
-    private var preferences: PreferencesStore { binder.preferences }
-
     var body: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 10) {
-                CardHeaderWithAccessory(
-                    heading: CardHeader(
-                        symbol: "doc.text",
-                        title: L10n.text("Recurring Report"),
-                        color: HisingenTheme.chartAttention)
-                ) {
-                    Toggle("", isOn: Binding(
-                        get: { preferences.recurringReportEnabled },
-                        set: { enabled in
-                            preferences.recurringReportEnabled = enabled
-                            binder.bump()
-                            binder.notify(.reporting)
-                        }
-                    ))
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
-                    .accessibilityLabel(L10n.text("Recurring report"))
-                }
-                Text(L10n.text("Posts one banner when a week or month ends, summarising distance, energy and cost. The full report is on the History tab, and every figure comes from data already on this Mac."))
-                    .hisType(.micro)
-                    .foregroundStyle(.secondary)
-                    .hisCaptionLeading()
-                    .fixedSize(horizontal: false, vertical: true)
-                if preferences.recurringReportEnabled {
-                    Picker("", selection: Binding(
-                        get: { preferences.recurringReportCadence },
-                        set: { cadence in
-                            preferences.recurringReportCadence = cadence
-                            binder.bump()
-                            binder.notify(.reporting)
-                        }
-                    )) {
-                        ForEach(ReportCadence.allCases) { cadence in
-                            Text(cadence.title).tag(cadence)
-                        }
-                    }
-                    .accessibilityLabel(L10n.text("Recurring report"))
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .controlSize(.small)
-                    .frame(maxWidth: 180)
-                    .accessibilityLabel(L10n.text("Report period"))
-                    RecurringReportFolderRow(binder: binder)
-                }
+        SettingsCard(
+            L10n.text("Recurring Report"),
+            note: L10n.text("Posts one banner when a week or month ends, summarising distance, energy and cost. The full report is on the History tab, and every figure comes from data already on this Mac.")
+        ) {
+            SettingsToggleRow(L10n.text("Show a banner when the period ends"), isOn: binder(\.recurringReportEnabled, .reporting))
+            if binder.preferences.recurringReportEnabled {
+                SettingsPickerRow(L10n.text("Report period"), isDependent: true, selection: binder(\.recurringReportCadence, .reporting),
+                                  options: ReportCadence.allCases) { $0.title }
+                RecurringReportFolderRow(binder: binder)
             }
         }
+    }
+}
+
+// MARK: - Shared rule views
+
+/// A card of rules the reader adds. New rules start switched off, so nothing runs half finished.
+@MainActor
+struct AutomationRuleCard<Content: View>: View {
+    let title: String
+    let note: String
+    let addLabel: String
+    let onAdd: () -> Void
+    let content: Content
+
+    init(_ title: String, note: String, addLabel: String, onAdd: @escaping () -> Void, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.note = note
+        self.addLabel = addLabel
+        self.onAdd = onAdd
+        self.content = content()
+    }
+
+    var body: some View {
+        SettingsCard(title, note: note, accessory: {
+            Button(L10n.text("Add"), action: onAdd)
+                .buttonStyle(.hisSecondary)
+                .controlSize(.small)
+                .help(addLabel)
+                .accessibilityLabel(addLabel)
+        }, content: { content })
+    }
+}
+
+/// One rule: what it does and when on the row itself, everything that can be changed underneath.
+@MainActor
+struct AutomationRuleRow<Content: View>: View {
+    let title: String
+    let detail: String
+    @Binding var isEnabled: Bool
+    let onDelete: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    @State private var isOpen: Bool
+
+    init(title: String, detail: String, isEnabled: Binding<Bool>, onDelete: @escaping () -> Void,
+         @ViewBuilder content: @escaping () -> Content) {
+        self.title = title
+        self.detail = detail
+        _isEnabled = isEnabled
+        self.onDelete = onDelete
+        self.content = content
+        // A new rule arrives switched off, and opens so it can be filled in.
+        _isOpen = State(initialValue: !isEnabled.wrappedValue)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SettingsToggleRow(title, detail: detail, isOn: $isEnabled) {
+                HStack(spacing: 6) {
+                    Button(isOpen ? L10n.text("Done") : L10n.text("Edit")) { isOpen.toggle() }
+                        .buttonStyle(.hisSecondary)
+                        .controlSize(.small)
+                        .accessibilityLabel(isOpen ? L10n.text("Done") : L10n.format("Edit %@", title))
+                    Button(action: onDelete) {
+                        Image(systemName: "trash")
+                            .hisType(.label)
+                            .foregroundStyle(HisingenTheme.inkMuted)
+                            .frame(minWidth: 24, minHeight: 24)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.pressable)
+                    .help(L10n.text("Delete"))
+                    .accessibilityLabel(L10n.format("Delete %@", title))
+                }
+            }
+            if isOpen { content().transition(.hisDrop) }
+        }
+        .hisAnimation(Motion.layout, value: isOpen)
     }
 }
 
@@ -483,7 +367,7 @@ func automationActionMenu(command: RemoteCommand, routineID: UUID? = nil, routin
                           chargeValues: Bool = false, allowChargeValues: (() -> Void)? = nil,
                           select: @escaping (RemoteCommand, UUID?) -> Void) -> some View {
     let title = automationActionTitle(command: command, routineID: routineID, routines: routines)
-    return Menu {
+    return SettingsMenu(title, name: L10n.text("Action"), value: title) {
         ForEach(Array(AutomationCommandPolicy.choices().enumerated()), id: \.offset) { _, choice in
             Button(choice.title) { select(choice, nil) }
         }
@@ -507,20 +391,7 @@ func automationActionMenu(command: RemoteCommand, routineID: UUID? = nil, routin
                 }
             }
         }
-    } label: {
-        HStack(spacing: 4) {
-            Text(title)
-                .hisType(.caption)
-                .lineLimit(1)
-            Image(systemName: "chevron.up.chevron.down")
-                .hisType(.micro)
-                .foregroundStyle(HisingenTheme.inkMuted)
-        }
     }
-    .menuStyle(.borderlessButton)
-    .controlSize(.small)
-    .frame(maxWidth: 190)
-    .accessibilityLabel(title)
 }
 
 @MainActor

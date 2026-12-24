@@ -18,28 +18,26 @@ struct FleetActionCard: View {
     private var groups: [VehicleGroup] { preferences.vehicleGroups }
 
     var body: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 10) {
-                CardHeader(symbol: "car.2", title: L10n.text("Send to Several Vehicles"),
-                           color: HisingenTheme.chartAttention)
-                if !groups.isEmpty {
-                    Picker(L10n.text("Cars"), selection: $groupID) {
-                        Text(L10n.text("All vehicles")).tag(nil as UUID?)
-                        ForEach(groups) { Text($0.name).tag(Optional($0.id)) }
-                    }
+        SettingsCard(L10n.text("Send to Several Vehicles")) {
+            if !groups.isEmpty {
+                SettingsPickerRow(L10n.text("Cars"), selection: $groupID, options: [nil] + groups.map { Optional($0.id) }) { id in
+                    groups.first { $0.id == id }?.name ?? L10n.text("All vehicles")
                 }
-                HStack(spacing: 10) {
-                    automationActionMenu(command: command) { chosen, _ in command = chosen }
-                    Spacer(minLength: 0)
-                    Button(L10n.text("Review")) { plan = makePlan() }
-                        .buttonStyle(.pressable)
-                        .hisType(.caption, weight: .medium)
-                }
-                if let plan { review(plan) }
-                if let run = preferences.fleetRuns.first { results(run) }
-                DisclosureGroup(L10n.text("Vehicle groups")) { groupEditor }
-                    .hisType(.micro)
             }
+            SettingsRow(L10n.text("Action")) {
+                HStack(spacing: 8) {
+                    automationActionMenu(command: command) { chosen, _ in command = chosen }
+                    Button(L10n.text("Review")) { plan = makePlan() }
+                        .buttonStyle(.hisSecondary)
+                        .controlSize(.small)
+                }
+            }
+            if let plan { review(plan).padding(.vertical, 8) }
+            if let run = preferences.fleetRuns.first { results(run).padding(.vertical, 8) }
+            DisclosureGroup(L10n.text("Vehicle groups")) { groupEditor }
+                .disclosureGroupStyle(WholeRowDisclosureStyle())
+                .hisType(.body)
+                .padding(.vertical, SettingsMetrics.rowPadding)
         }
         .onChange(of: command) { _, _ in plan = nil }
         .onChange(of: groupID) { _, _ in plan = nil }
@@ -47,10 +45,8 @@ struct FleetActionCard: View {
 
     private var cars: [FleetActionPlan.Car] {
         fleet.vehicles(orderedBy: preferences.garageVehicleOrder).map { vin in
-            let state = fleet.snapshot(for: vin)
-            return FleetActionPlan.Car(vin: vin.normalizedVIN, name: preferences.formattedVehicleTitle(
-                vin: vin, modelName: state?.identity.modelName, modelYear: state?.identity.modelYear,
-                registrationNo: state?.identity.registrationNo, fallbackBrand: preferences.activeBrand))
+            FleetActionPlan.Car(vin: vin.normalizedVIN,
+                                name: automationVehicleTitle(vin, fleet: fleet, preferences: preferences))
         }
     }
 
@@ -77,11 +73,11 @@ struct FleetActionCard: View {
     private func review(_ plan: FleetActionPlan) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(plan.eligible) { car in
-                Label(car.name, systemImage: "checkmark").hisType(.micro)
+                Label(car.name, systemImage: "checkmark").hisType(.label)
             }
             ForEach(plan.excluded) { item in
                 Label(L10n.format("%@: %@", item.car.name, item.reason), systemImage: "minus.circle")
-                    .hisType(.micro).foregroundStyle(.secondary)
+                    .hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
@@ -92,8 +88,8 @@ struct FleetActionCard: View {
                 .disabled(plan.eligible.isEmpty)
                 Button(L10n.text("Cancel")) { self.plan = nil }
             }
-            .buttonStyle(.pressable)
-            .hisType(.caption, weight: .medium)
+            .buttonStyle(.hisSecondary)
+            .controlSize(.small)
         }
     }
 
@@ -101,13 +97,13 @@ struct FleetActionCard: View {
         TimelineView(.periodic(from: .now, by: 5)) { context in
             VStack(alignment: .leading, spacing: 3) {
                 Text(L10n.format("Last group send: %@, %@", run.title, Format.shortDate(date: run.startedAt)))
-                    .hisType(.micro, weight: .semibold)
+                    .hisType(.label, weight: .semibold)
                 ForEach(run.entries) { entry in
                     let audits = database.history.recentCommandAudits(
                         for: entry.vin, limit: 20, since: run.startedAt.addingTimeInterval(-1))
                     Text(L10n.format("%@: %@", entry.name, label(
                         run.status(of: entry, audits: audits, now: context.date), reason: entry.reason)))
-                        .hisType(.micro).foregroundStyle(.secondary)
+                        .hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -130,13 +126,14 @@ struct FleetActionCard: View {
             ForEach(groups) { group in
                 VStack(alignment: .leading, spacing: 2) {
                     HStack {
-                        Text(group.name).hisType(.caption, weight: .semibold)
+                        Text(group.name).hisType(.body, weight: .medium)
                         Spacer()
                         Button(L10n.text("Delete"), role: .destructive) {
                             write(groups.filter { $0.id != group.id })
                             if groupID == group.id { groupID = nil }
                         }
-                        .buttonStyle(.pressable)
+                        .buttonStyle(.hisSecondary(HisingenTheme.semanticCritical))
+                        .controlSize(.small)
                         .accessibilityLabel(L10n.format("Delete group %@", group.name))
                     }
                     ForEach(cars) { car in
@@ -145,11 +142,14 @@ struct FleetActionCard: View {
                 }
             }
             HStack {
-                TextField(L10n.text("New group name"), text: $newGroupName)
+                HisTextField(L10n.text("New group name"), text: $newGroupName)
+                    .accessibilityLabel(L10n.text("New group name"))
                 Button(L10n.text("Add group")) {
                     write(groups + [VehicleGroup(name: trimmedName, vins: [])])
                     newGroupName = ""
                 }
+                .buttonStyle(.hisSecondary)
+                .controlSize(.small)
                 .disabled(trimmedName.isEmpty)
             }
         }

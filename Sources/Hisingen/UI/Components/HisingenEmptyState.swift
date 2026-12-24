@@ -2,9 +2,9 @@ import SwiftUI
 
 /// The shared presentation for an empty data surface.
 ///
-/// `ContentUnavailableView` supplies the platform's spacing, text hierarchy and accessibility
-/// semantics. Callers still own the symbol and copy because an empty search, an unread vehicle
-/// reading and a date range with no samples need different explanations and recovery paths.
+/// Set in the panel's own type, so it follows the reader's text size like the cards around it.
+/// Callers own the symbol and copy because an empty search, an unread vehicle reading and a date
+/// range with no samples need different explanations and recovery paths.
 struct HisingenEmptyState<Actions: View>: View {
     let symbol: String
     let title: String
@@ -24,17 +24,29 @@ struct HisingenEmptyState<Actions: View>: View {
     }
 
     var body: some View {
-        ContentUnavailableView {
-            Label(title, hisSymbol: symbol)
-        } description: {
-            if let message {
-                Text(message)
+        VStack(spacing: 8) {
+            HisSymbol(symbol)
+                .hisSymbolSize(26)
+                .foregroundStyle(HisingenTheme.inkMuted)
+                .accessibilityHidden(true)
+            VStack(spacing: 4) {
+                Text(title)
+                    .hisType(.heading, weight: .semibold)
+                    .foregroundStyle(HisingenTheme.ink)
+                    .accessibilityAddTraits(.isHeader)
+                if let message {
+                    Text(message)
+                        .hisType(.label)
+                        .foregroundStyle(HisingenTheme.inkMuted)
+                }
             }
-        } actions: {
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
             actions
+                .padding(.top, 4)
         }
-        .symbolRenderingMode(.hierarchical)
         .frame(maxWidth: .infinity)
+        .padding(.vertical, 16)
     }
 }
 

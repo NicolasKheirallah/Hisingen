@@ -1,41 +1,45 @@
 import SwiftUI
+@testable import HisingenDomain
 @testable import HisingenSupport
 
 extension SettingsDestination {
-    var controlLabels: [String] {
+    /// The names of the rows on this page, so a search can point at the row itself.
+    @MainActor var controlLabels: [String] {
+        SettingsCatalog.items.filter { $0.page == self }.map(\.title)
+            + AppFeature.allCases.filter { Self.owner(of: $0) == self }.map(\.title)
+            + extraLabels
+    }
+
+    /// Rows that hold no stored setting.
+    private var extraLabels: [String] {
         switch self {
-        case .account:
-            [L10n.text("Connected Services")]
-        case .menuBar:
-            [L10n.text("Menu bar display")]
-        case .vehicleAppearance:
-            [L10n.text("First reading")]
-        case .panel:
-            [L10n.text("Panel auto-close"), L10n.text("Floating Charging Panel"),
-             L10n.text("Panel Size"), L10n.text("Text Size"), L10n.text("Content Density"),
-             L10n.text("Charge level chart")]
-        case .general:
-            [L10n.text("Language"), L10n.text("Time Format"), L10n.text("Distance unit"),
-             L10n.text("Temperature unit"), L10n.text("Tyre pressure unit"), L10n.text("Fuel volume unit"),
-             L10n.text("Fuel economy unit"), L10n.text("Electric consumption unit"),
-             L10n.text("Launch at login"), L10n.text("Keyboard Shortcuts")]
-        case .nowControls:
-            [L10n.text("Compact summary"), L10n.text("First control"), L10n.text("Customize controls for this vehicle"), L10n.text("Limit step")]
+        case .overview: [L10n.text("Recent Changes"), L10n.text("Connected Services"), L10n.text("Check Connections")]
+        case .account: [L10n.text("Add Account"), L10n.text("Sign-in details"), L10n.text("Demo mode")]
+        case .vehicleCapabilities: [L10n.text("Copy owner report")]
         case .privacy:
-            [L10n.text("System permissions")]
-        case .tabLayout:
-            [L10n.text("Saved layouts")]
+            [L10n.text("System permissions"), L10n.text("Allow AI tools to read history"),
+             L10n.text("Find trips and charges in Spotlight"), L10n.text("Include private trips")]
+        case .tabLayout: [L10n.text("Saved layouts")]
+        case .homeCharging: [L10n.text("Find on this network"), L10n.text("Home Assistant address"), L10n.text("evcc address")]
+        case .electricitySupplier: [L10n.text("Grid Prices From Tibber")]
+        case .electricity: [L10n.text("Taxes and fees"), L10n.text("Dated electricity contracts")]
+        case .plannerSettings: [L10n.text("Planner Controls")]
+        case .automation:
+            [L10n.text("Pause Automations"), L10n.text("Ready-Made Rules"), L10n.text("Check Your Rules"),
+             L10n.text("Send to Several Vehicles")]
+        case .notifications: [L10n.text("Send only a generic message")]
+        case .backup:
+            [L10n.text("Save settings to a file"), L10n.text("Use settings from a file"),
+             L10n.text("Share settings between Macs"), L10n.text("Reset Preferences"), L10n.text("Automatic Backup"),
+             L10n.text("Check a Backup…"), L10n.text("Combine from Another Mac…")]
         default: []
         }
     }
 
-    func matchedLabel(_ text: String) -> String? {
+    @MainActor func matchedLabel(_ text: String) -> String? {
         let terms = Self.searchTerms(text)
         guard !terms.isEmpty else { return nil }
-        return controlLabels.first { label in
-            let words = Self.searchTerms(label)
-            return terms.allSatisfy { term in words.contains { $0.hasPrefix(term) } }
-        }
+        return controlLabels.first { Self.words(in: $0, satisfy: terms) }
     }
 }
 

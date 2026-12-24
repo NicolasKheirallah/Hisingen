@@ -50,7 +50,7 @@ extension HistoryDashboardView {
                                 .foregroundStyle(HisingenTheme.inkMuted)
                                 .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
                                 .annotation(position: .top, alignment: .leading, spacing: 1) {
-                                    Text(update.version).hisType(.micro).foregroundStyle(HisingenTheme.inkMuted)
+                                    Text(update.version).hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
                                 }
                         }
                     }
@@ -80,8 +80,13 @@ extension HistoryDashboardView {
                     parkedLossDetail(drain)
                 }
                 powerExportRows(PowerExportSession.sessions(from: levels))
+                if logDerived.parkedLoss.count >= 2 {
+                    ForEach(logDerived.parkedLoss) { loss in
+                        KVRow(temperatureBand(loss.band), Format.percent(loss.percentPerDay, decimals: 1) + "/" + L10n.text("day"))
+                    }
+                }
                 Text(L10n.text("Parked drain counts only stretches between two readings taken unplugged with no trip in between, so it is a floor, not a total."))
-                    .hisType(.micro).foregroundStyle(.secondary)
+                    .hisType(.label).foregroundStyle(.secondary)
                     .hisCaptionLeading()
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -179,7 +184,7 @@ extension HistoryDashboardView {
                         points: days.map { ($0.day, Double($0.hours)) },
                         valueFormat: { String(format: "%.0f", locale: L10n.displayLocale, $0) }))
                     Text(L10n.text("Hours per day with a reading. A short day means Hisingen was not running, not that the car did nothing."))
-                        .hisType(.micro).foregroundStyle(.secondary)
+                        .hisType(.label).foregroundStyle(.secondary)
                         .hisCaptionLeading()
                         .fixedSize(horizontal: false, vertical: true)
                 } alternative: { _ in
@@ -191,13 +196,21 @@ extension HistoryDashboardView {
 
     // MARK: - Cost and energy
 
-    /// Electricity cost of 100 distance units: the period's average consumption at the average rate
-    /// the stored sessions actually paid (or the typed rate, with a fixed tariff).
+    /// What the period's charging cost per kWh, from the sessions' own costs. The typed or automatic
+    /// rate stands in when the period has no sessions or mixes currencies.
+    var paidPricePerKwh: Double {
+        let energy = chargingSessions.reduce(0.0) { $0 + $1.energyDeliveredKwh }
+        guard energy > 0, let cost = aggregateChargingCost(), cost.amount > 0,
+              cost.currency == chargingCurrency(preferences.currencySymbol) else { return effectiveLifetimePricePerKwh() }
+        return cost.amount / energy
+    }
+
+    /// Electricity cost of 100 distance units: the period's average consumption at the average rate paid.
     @ViewBuilder
     func costPerDistanceStat(averageKwhPer100Km: Double?) -> some View {
         if state.powertrain.hasElectricRange, let consumption = averageKwhPer100Km,
            let costPerKm100 = HistoryInsights.costPer100Km(
-               consumptionKwhPer100Km: consumption, pricePerKwh: effectiveLifetimePricePerKwh()) {
+               consumptionKwhPer100Km: consumption, pricePerKwh: paidPricePerKwh) {
             let miles = preferences.distanceUnit == .miles
             curveStat(miles ? L10n.text("Cost per 100 mi") : L10n.text("Cost per 100 km"),
                       Format.currency(miles ? costPerKm100 * 1.609344 : costPerKm100, symbol: preferences.currencySymbol))
@@ -519,6 +532,17 @@ extension HistoryDashboardView {
         sessionNotes[id] = trimmed.isEmpty ? nil : trimmed
     }
 
+    /// "Below 0 °C", "0–10 °C", "20 °C and above", in the reader's unit.
+    private func temperatureBand(_ band: ParkedLossByTemperature.Band) -> String {
+        func degrees(_ celsius: Double) -> String { Format.temperature(celsius: celsius, unit: preferences.temperatureUnit, decimals: 0) }
+        switch band.bounds {
+        case (nil, let high?): return L10n.format("Parked below %@", degrees(high))
+        case (let low?, let high?): return L10n.format("Parked at %@ to %@", degrees(low), degrees(high))
+        case (let low?, nil): return L10n.format("Parked at %@ and above", degrees(low))
+        case (nil, nil): return L10n.text("Parked")
+        }
+    }
+
     // MARK: - Looking ahead
 
     @ViewBuilder
@@ -530,7 +554,7 @@ extension HistoryDashboardView {
             let parts = [distance.map { Format.distance(km: $0, decimals: 0, unit: preferences.distanceUnit) },
                          energy.map { Format.energyKwh($0) }].compactMap { $0 }
             Text(L10n.format("On pace for %@", parts.joined(separator: " · ")))
-                .hisType(.micro).foregroundStyle(.secondary)
+                .hisType(.label).foregroundStyle(.secondary)
                 .hisCaptionLeading()
         }
     }
@@ -546,7 +570,7 @@ extension HistoryDashboardView {
             if outlook.distanceRunsOutFirst, let date = outlook.reachesLimitOn {
                 Text(L10n.format("At this pace the distance limit is reached around %@",
                                  date.formatted(Date.FormatStyle().locale(L10n.clockLocale).month(.abbreviated).year())))
-                    .hisType(.micro).foregroundStyle(.secondary)
+                    .hisType(.label).foregroundStyle(.secondary)
                     .hisCaptionLeading()
             }
         }

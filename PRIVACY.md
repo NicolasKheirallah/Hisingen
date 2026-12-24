@@ -34,6 +34,7 @@ Some Polestar functions use services that Polestar has not documented for third 
 | Service | What Hisingen sends | How to stop it |
 |---|---|---|
 | Apple geocoding | The vehicle's coordinates, to find the street address | Turn off **Vehicle Location** |
+| Apple map | The area shown in **Places and Routes**, to draw its map. Nothing is sent until you choose **Show Map** | Do not open the map |
 | Open-Meteo | The vehicle's coordinates, rounded to two decimals (about a kilometre), for weather, air quality and the solar forecast | Turn off **Vehicle Weather** |
 | GitHub | A request for the update feed and, when you update, the download | Turn off **Update Checks** |
 
@@ -140,7 +141,7 @@ Exports are created when you ask for them and can contain VINs, times and locati
 
 - **Notifications** can show details such as battery level or lock state on your lock screen. Control this in macOS settings, or turn on **Private Notification Banners**.
 - **Logs and diagnostics** stay on your Mac. Hisingen is written not to log passwords, tokens or API keys. A log of recent requests with sensitive values removed is kept for 24 hours. Review a diagnostic export before you share it.
-- **Spotlight** can show the vehicle's name, battery, range and charging state on your Mac. The VIN is not added to the index.
+- **Spotlight** can show the vehicle's name, battery, range and charging state on your Mac. The VIN is not added to the index. If you turn on **Find trips and charges in Spotlight** under Privacy, the date and the distance or energy of your trips and charges are added too, without places, coordinates or notes. Trips marked Private are left out unless you also turn on **Include private trips**. That index stays on your Mac and is cleared when you turn the option off, sign out or erase the data.
 
 ## 9. What not to share publicly
 

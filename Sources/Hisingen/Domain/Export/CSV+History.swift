@@ -5,7 +5,7 @@ extension CSV {
     static let tripHistoryHeader = [
         "Trip ID", "VIN", "Started At", "Ended At", "Duration (min)", "Distance (km)",
         "Average Consumption", "Ambient Temperature (C)", "Start Latitude", "Start Longitude",
-        "End Latitude", "End Longitude"
+        "End Latitude", "End Longitude", "Consumption Source"
     ].joined(separator: ",")
 
     static let chargingHistoryHeader = ([

@@ -203,6 +203,14 @@ struct ScheduleEditorSheet: View {
                             .accessibilityAddTraits(selected ? [.isSelected] : [])
                         }
                     }
+                    if selectedWeekdays.isEmpty {
+                        Text(L10n.format("No days chosen, so this runs once, the next time it is %@.",
+                                         Format.clockTime(hour: startHour, minute: startMinute)))
+                            .hisType(.caption)
+                            .foregroundStyle(HisingenTheme.inkMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .transition(.opacity)
+                    }
                 }
             } else {
                 Text(L10n.text("Daily"))

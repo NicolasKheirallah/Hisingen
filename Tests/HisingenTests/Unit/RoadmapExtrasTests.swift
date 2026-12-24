@@ -299,7 +299,7 @@ struct ConsumptionAlertTests {
     @Test func needsFiveTripsAndAHundredKilometres() {
         let earlier = trips(0..<6, use: 16, celsius: 10)
         #expect(ConsumptionAlert.evaluate(trips(10..<14, use: 30, celsius: 10, km: 100)) == nil)
-        #expect(ConsumptionAlert.evaluate(trips(10..<15, use: 30, celsius: 10, km: 10)) == nil)
+        #expect(ConsumptionAlert.evaluate(earlier + trips(10..<15, use: 30, celsius: 10, km: 10)) == nil)
     }
 }
 

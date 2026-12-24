@@ -9,6 +9,8 @@ struct UnderlineSegments<Value: Hashable>: View {
     let options: [(value: Value, title: String)]
     @Binding var selection: Value
     let accessibilityLabel: String
+    /// What waits behind an option, drawn beside its title and summed on More.
+    var counts: [Value: Int] = [:]
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var underline
@@ -45,11 +47,12 @@ struct UnderlineSegments<Value: Hashable>: View {
             if !overflow.isEmpty {
                 Menu {
                     ForEach(options.filter { overflow.contains($0.value) }, id: \.value) { option in
-                        Button(option.title) { select(option.value) }
+                        Button(counts[option.value].map { L10n.format("%@ (%d)", option.title, $0) } ?? option.title) { select(option.value) }
                     }
                 } label: {
                     HStack(spacing: 4) {
                         Text(L10n.text("More")).hisType(.subhead)
+                        count(overflow.compactMap { counts[$0] }.reduce(0, +))
                         Image(systemName: "chevron.down").hisType(.micro)
                     }
                     .foregroundStyle(HisingenTheme.inkMuted)
@@ -68,15 +71,28 @@ struct UnderlineSegments<Value: Hashable>: View {
         withAnimation(reduceMotion ? nil : Motion.selection) { selection = value }
     }
 
+    @ViewBuilder
+    private func count(_ value: Int) -> some View {
+        if value > 0 {
+            Text(Format.count(value))
+                .hisType(.label, weight: .semibold)
+                .foregroundStyle(HisingenTheme.semanticWarning)
+                .accessibilityLabel(SettingsAttention.spoken(value))
+        }
+    }
+
     private func segment(_ option: (value: Value, title: String)) -> some View {
         let selected = option.value == selection
         return Button {
             select(option.value)
         } label: {
-            Text(option.title)
-                .hisType(.subhead)
-                .lineLimit(1)
-                .foregroundStyle(selected ? HisingenTheme.ink : HisingenTheme.inkMuted)
+            HStack(spacing: 4) {
+                Text(option.title)
+                    .hisType(.subhead)
+                    .lineLimit(1)
+                    .foregroundStyle(selected ? HisingenTheme.ink : HisingenTheme.inkMuted)
+                count(counts[option.value] ?? 0)
+            }
                 .frame(minHeight: 32)
                 .overlay(alignment: .bottom) {
                     if selected {
@@ -86,9 +102,12 @@ struct UnderlineSegments<Value: Hashable>: View {
                             .matchedGeometryEffect(id: "segment", in: underline)
                     }
                 }
+                // The target reaches past a short word without widening the gap to the next one.
+                .padding(.horizontal, 5)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
+        .padding(.horizontal, -5)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

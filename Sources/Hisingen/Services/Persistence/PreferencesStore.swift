@@ -26,6 +26,9 @@ final class PreferencesStore {
     /// scoped Keychain get an isolated account store.
     lazy var accountStore = AccountStore(preferences: self, keychain: keychain, defaults: d)
 
+    /// This session's changes made in Settings. On the store so closing the window keeps them.
+    lazy var settingsHistory = SettingsChangeHistory(defaults: d)
+
     init(defaults: UserDefaults = .standard, keychain: KeychainStore = .app) {
         d = defaults
         self.keychain = keychain
@@ -140,6 +143,9 @@ final class PreferencesStore {
         ("vehicle_log_filters_v1", .readerAuthored, { d, key, vin in
             removeDictionaryEntry(key, vin: vin, from: d)
         }),
+        ("vehicle_log_settings_v1", .readerAuthored, { d, key, vin in
+            removeDictionaryEntry(key, vin: vin, from: d)
+        }),
         ("vehicle_now_controls_v1", .readerAuthored, { d, key, vin in
             removeDictionaryEntry(key, vin: vin, from: d)
         }),
@@ -151,13 +157,31 @@ final class PreferencesStore {
         }),
         ("muted_vehicle_vins_v1", .readerAuthored, { d, key, vin in
             removeListEntry(key, vin: vin, from: d)
+        }),
+        // Goes with the mute above: without it a Focus could never take its mute back.
+        (focusMuteKey, .readerAuthored, { d, key, vin in
+            removeDictionaryEntry(key, vin: vin, from: d)
         })
     ]
 
     func boolDefaultTrue(_ key: String) -> Bool { d.object(forKey: key) == nil || d.bool(forKey: key) }
 
     static let tabCompositionKey = "tab_composition_v1"
-    static let unreadableTabCompositionKey = "tab_composition_v1_unreadable"
+    static let unreadableTabCompositionKey = unreadableCopyKey(for: tabCompositionKey)
+
+    /// Where the bytes of a setting that failed to decode are kept.
+    static func unreadableCopyKey(for key: String) -> String { key + "_unreadable" }
+
+    /// Decodes a JSON setting. When the stored bytes cannot be read, the caller falls back to an
+    /// empty or shipped value and the reader's next edit replaces them, so the first unreadable
+    /// bytes are kept under a second key where they stay recoverable.
+    func decodedSetting<Value: Decodable>(_ type: Value.Type, forKey key: String) -> Value? {
+        guard let data = d.data(forKey: key) else { return nil }
+        if let decoded = try? JSONDecoder().decode(type, from: data) { return decoded }
+        let copyKey = Self.unreadableCopyKey(for: key)
+        if d.data(forKey: copyKey) == nil { d.set(data, forKey: copyKey) }
+        return nil
+    }
 
     /// Bundle identifiers the app shipped with before `CFBundleIdentifier` was collapsed to
     /// `io.kheirallah.hisingen`. Each was a distinct `UserDefaults` domain.

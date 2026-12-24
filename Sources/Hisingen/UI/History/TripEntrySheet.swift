@@ -107,7 +107,7 @@ struct TripEntrySheet: View {
     }
 
     private func problem(_ text: String) -> some View {
-        Text(text).hisType(.micro, weight: .semibold).foregroundStyle(HisingenTheme.semanticCritical)
+        Text(text).hisType(.label, weight: .semibold).foregroundStyle(HisingenTheme.semanticCritical)
             .fixedSize(horizontal: false, vertical: true)
     }
 

@@ -1249,12 +1249,12 @@ extension PolestarChargeLocationItemDTO {
     func toChargeLocationSnapshot(isUtc0: Bool = false, timeZone: TimeZone = .current, now: Date = Date(), fallbackID: String = "portal-location") -> ChargeLocationSnapshot {
         ChargeLocationSnapshot(
             id: locationId ?? fallbackID,
-            alias: locationAlias ?? "Charge Location",
+            alias: locationAlias ?? "",
             latitude: coordinate?.latitude,
             longitude: coordinate?.longitude,
-            ampLimit: ampLimit.flatMap { portalRoundedInt($0) } ?? 0,
-            minimumSoc: minimumSoc.flatMap { portalRoundedInt($0) } ?? 0,
-            optimisedChargingEnabled: isOptimizedChargingEnabled ?? false,
+            ampLimit: ampLimit.flatMap { portalRoundedInt($0) },
+            minimumSoc: minimumSoc.flatMap { portalRoundedInt($0) },
+            optimisedChargingEnabled: isOptimizedChargingEnabled,
             optimisedChargingMode: optimisedChargingMode,
             kind: locationKind,
             isBidirectionalChargingEnabled: isBidirectionalChargingEnabled,

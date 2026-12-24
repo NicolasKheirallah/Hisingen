@@ -3,10 +3,6 @@ import AppKit
 @testable import HisingenSupport
 
 extension Notifier {
-    /// How long the car may stay in convenience mode before the alert fires. Shorter stops are
-    /// normal; past this point the 12 V battery is being drained by systems left on.
-    static let convenienceModeAlertDuration: TimeInterval = 30 * 60
-
     /// True only while the availability frame says the car is in convenience mode. Polestar
     /// sends the bare token ("CONVENIENCE") and the portal sends the enum name, so both are
     /// accepted. Volvo reports no usage mode, so it never satisfies this.
@@ -22,12 +18,13 @@ extension Notifier {
         return token == "CONVENIENCE"
     }
 
-    /// Opt-in. Only the usage-mode token is read here; location is never consulted.
+    /// Short stops in convenience mode are normal; past the reader's limit the 12 V battery is being
+    /// drained by systems left on. Opt-in. Only the usage-mode token is read here; location is never consulted.
     func checkUsageMode(current: VehicleState) {
         let vin = current.identity.vin
         trackSustained(condition: Self.convenienceModeCondition(current),
                        key: "\(vin).usage-convenience",
-                       duration: Self.convenienceModeAlertDuration,
+                       duration: TimeInterval(preferences.convenienceModeMinutes * 60),
                        enabled: preferences.notifyUsageModeConvenience) {
             self.postNotice(identifier: "hisingen.\(vin).usage-convenience",
                             thread: "hisingen.usage.\(vin)",

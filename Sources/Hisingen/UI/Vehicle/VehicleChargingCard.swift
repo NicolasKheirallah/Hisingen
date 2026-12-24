@@ -51,7 +51,7 @@ struct VehicleChargingCard: View {
                 // section at all. The Doors and Location cards explain themselves in this position.
                 Card {
                     VStack(alignment: .leading, spacing: 8) {
-                        CardHeader(symbol: "bolt", title: L10n.text("Charging"), color: HisingenTheme.semanticGood, isSemantic: true)
+                        CardHeader(symbol: "bolt", title: L10n.text("heading.charging"), color: HisingenTheme.semanticGood, isSemantic: true)
                         HisingenEmptyState(
                             symbol: "questionmark.circle",
                             title: L10n.text("Temporarily unavailable"),
@@ -202,15 +202,15 @@ struct VehicleChargingCard: View {
             if state.energy.type != .unknown, state.energy.type != .none, reports(.chargingType) { rows.append(("type", KVRow(L10n.text("Charging Type"), state.energy.type.displayName, symbol: "bolt.circle"))) }
             if let amps = state.energy.currentAmps, amps > 0 { rows.append(("draw", KVRow(L10n.text("Current Draw"), "\(amps) A", symbol: "waveform.path.ecg", info: L10n.text("Live Telematics. Active AC or DC current drawn from the EVSE charger.")))) }
             if let amps = state.energy.currentLimitAmps, amps > 0, reports(.chargingCurrentLimit) {
-                var value = "\(amps) A"
+                var value = Format.amps(amps)
                 if let suffix = Self.chargingSourceSuffix(state.energy.diagnostics?.limitSource) { value += " (\(suffix))" }
                 rows.append(("limit", KVRow(L10n.text("Current Limit"), value, symbol: "gauge.with.dots.needle.bottom.100percent", info: L10n.text("User Setting. Max AC charging current limit configured in vehicle charging settings."))))
             }
             if let volts = state.energy.voltageVolts, volts > 0 { rows.append(("voltage", KVRow(L10n.text("Voltage"), "\(volts) V", symbol: "bolt", info: L10n.text("Live Telematics. Active AC input voltage or DC bus voltage measured by onboard charger.")))) }
             if let target = state.energy.targetPercentage, reports(.chargeTarget) {
-                var value = "\(target)%"
+                var value = Format.percent(Double(target))
                 if let suffix = Self.chargingSourceSuffix(state.energy.diagnostics?.targetSource) { value += " (\(suffix))" }
-                rows.append(("target", KVRow(L10n.text("Target Limit"), value, symbol: "target", info: L10n.text("User Setting. Selected high-voltage battery charge limit target."))))
+                rows.append(("target", KVRow(L10n.text("Charge Limit"), value, symbol: "target", info: L10n.text("User Setting. Selected high-voltage battery charge limit target."))))
             }
             if let outcome = state.energy.scheduleOutcome {
                 rows.append(("scheduleVerdict", KVRow(
@@ -350,7 +350,7 @@ struct VehicleChargingCard: View {
             parts.append(Format.energyKwh(wh / 1_000.0))
         }
         if let pct = item.percentage {
-            parts.append(String(format: "%.0f%%", locale: L10n.displayLocale, pct))
+            parts.append(Format.percent(pct))
         }
         guard !parts.isEmpty else { return "-" }
         return parts.count > 1 ? "\(parts[0]) (\(parts[1]))" : parts[0]
@@ -424,7 +424,7 @@ struct VehicleChargingCard: View {
         Card {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 6) {
-                    CardHeader(symbol: "bolt", title: L10n.text("Charging"), color: HisingenTheme.semanticGood, isSemantic: true,
+                    CardHeader(symbol: "bolt", title: L10n.text("heading.charging"), color: HisingenTheme.semanticGood, isSemantic: true,
                                isPulsing: state.isCharging && !hasLastKnownChargingReadings)
                     if state.isComplete { Image(systemName: "checkmark.circle.fill").hisType(.heading, weight: .semibold).foregroundStyle(HisingenTheme.semanticGood).transition(.hisPop).accessibilityLabel(L10n.text("Complete")) }
                     if state.energy.chargeNowActive == true {
@@ -486,11 +486,10 @@ struct VehicleChargingCard: View {
                 Divider().opacity(HisingenTheme.dividerOpacity)
                 HStack {
                     Spacer()
-                    Menu {
+                    SettingsMenu(L10n.text("Export")) {
                         Button(L10n.text("Export as CSV...")) { ChargingHistoryExport.saveCSV(sessions: persistentSessions, vin: state.identity.vin, tariffPricePerKwh: preferences.electricityPricePerKwh, currencySymbol: preferences.currencySymbol, ratePolicy: preferences.electricityRatePolicy) }
                         Button(L10n.text("Export as JSON...")) { ChargingHistoryExport.saveJSON(sessions: persistentSessions, vin: state.identity.vin) }
-                    } label: { HStack(spacing: 4) { Image(systemName: "square.and.arrow.up"); Text(L10n.text("Export")) }.hisType(.caption, weight: .medium) }
-                    .menuStyle(.borderlessButton).controlSize(.mini)
+                    }
                 }
             }.padding(.top, 6)
         } label: {

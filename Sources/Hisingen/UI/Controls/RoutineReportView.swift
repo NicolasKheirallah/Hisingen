@@ -91,7 +91,7 @@ struct RoutineReportView: View {
         case .blocked(let index, _):
             return L10n.format("%@ was not started. Step %d of %d cannot run now.", name, index + 1, report.totalSteps)
         case .stopped(let index, _):
-            return L10n.format("%@ stopped at step %d of %d. %d steps were sent before it.",
+            return L10n.format("%@ stopped at step %d of %d. Steps sent before it: %d.",
                                name, index + 1, report.totalSteps, report.sentSteps.count)
         case .unconfirmed(let index, _):
             return L10n.format("%@ stopped after step %d of %d, which was sent but not confirmed.",

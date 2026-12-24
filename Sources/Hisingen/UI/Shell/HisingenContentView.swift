@@ -42,7 +42,7 @@ struct HisingenContentView: View {
     let state: VehicleState?
     let error: String?
     let signInRequired: Bool
-    private var cars: [CarSummary] { fleet.cars }
+    var cars: [CarSummary] { fleet.cars }
     let activeVin: String?
     let fleet: FleetSnapshot
     let remoteCommandInProgress: Bool
@@ -59,6 +59,10 @@ struct HisingenContentView: View {
     /// Dismisses the panel. Reached from Escape, which is the one key every panel-shaped surface
     /// on this platform answers and which nothing here answered before.
     let onClose: () -> Void
+    /// Drawn in the dashboard window instead of the menu bar panel.
+    let isDetached: Bool
+    /// The dashboard window's width. Zero in the panel, whose width the layout decides.
+    @State var windowWidth: CGFloat = 0
     let onOpenUpdate: () -> Void
     let onRemoteCommand: (RemoteCommand) -> Void
     let onSelectCar: (String) -> Void
@@ -83,24 +87,25 @@ struct HisingenContentView: View {
     @State private var planJumpTarget: TabItemID?
     @State private var chargeLocationTarget: String?
     @State private var carJumpTarget: TabItemID?
-    @State private var settingsDestination: SettingsDestination?
+    @State private var settingsRequest: SettingsPageRequest?
     @State private var navigationRevision = 0
-    private let tabSelection: Binding<TabRef>
-    @State private var refreshRequest = 0
-    @State private var tabTravel = TabTravel()
+    let tabSelection: Binding<TabRef>
+    @State var refreshRequest = 0
+    @State var tabTravel = TabTravel()
     @State private var dismissedRetainedDataNotice: RetainedDataNoticeID?
+    @State private var dismissedCommandResultID: UUID?
     @State private var dismissedStaleReadingNotice: StaleReadingNoticeID?
     @State private var dismissedSignInNotice: String?
     @State private var firstLaunchCardDismissed = false
     /// Per-frame gesture physics (scroll offset, pull, swipe). Lives in its own observable so
     /// drags do not re-run this shell body; see ``PanelGestureState``.
-    @State private var gesture = PanelGestureState()
+    @State var gesture = PanelGestureState()
     // MARK: Instrument layer state
 
     /// A card reorder owns the pointer. Reported upward by ``TabCardStack`` through
     /// ``ReorderDragActiveKey``; while it lasts, the panel's own drag coordinator must stand
     /// down instead of reading the same movement as a swipe or a pull.
-    @State private var reorderDragActive = false
+    @State var reorderDragActive = false
     /// The panel's own fade, once per open.
     @State private var hasMaterialized = false
     @State private var panelVisit = UUID()
@@ -111,9 +116,9 @@ struct HisingenContentView: View {
     /// rather than to a fixed tab.
     @State private var settingsReturnTab: TabRef?
     /// Scroll anchor for the shared container. See the reset in `body`.
-    private static let scrollTopAnchor = "hisingen.scrollTop"
+    static let scrollTopAnchor = "hisingen.scrollTop"
     @Namespace private var tabIndicatorNamespace
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(\.preferencesStore) var preferences
 
 
@@ -128,11 +133,11 @@ struct HisingenContentView: View {
     /// deleted custom tab — the first visible one stands in, which is the only behaviour that
     /// leaves them somewhere real. The rule itself lives in `TabRouting`, where it can be tested;
     /// it used to live here, and nothing could reach it.
-    private var currentTab: TabRef {
+    var currentTab: TabRef {
         TabRouting.resolve(composition: tabComposition, selected: selectedTab)
     }
 
-    private var tabComposition: TabComposition { preferences.displayedTabComposition }
+    var tabComposition: TabComposition { preferences.displayedTabComposition }
 
     /// The Settings tab, spelled once. Settings used to be reachable two ways at once — a
     /// controller-owned `settingsMode` flag and a tab — and the two disagreed: with the Settings
@@ -140,13 +145,13 @@ struct HisingenContentView: View {
     /// whichever tab was stored behind it, which read as "pressing Settings jumps to Info".
     ///
     /// The flag is gone. The selection is the one switch — see `select(_:)`.
-    private static let settingsTab = TabRef.settings
+    static let settingsTab = TabRef.settings
 
     /// Whether the Settings surface is on screen. One answer, from one place: the selected tab.
-    private var showsSettings: Bool { currentTab == Self.settingsTab }
+    var showsSettings: Bool { currentTab == Self.settingsTab }
 
     /// Where the gear returns to. Only ever a tab the reader was actually on.
-    private var returnTab: TabRef? {
+    var returnTab: TabRef? {
         guard let tab = settingsReturnTab, tabComposition.isVisible(tab) else { return nil }
         return tab
     }
@@ -158,7 +163,7 @@ struct HisingenContentView: View {
     /// header. Gating the tab-bar branch on this is what makes the header navigation identical on
     /// every tab — `showsSettings` alone made the first branch swallow Settings, and the
     /// `tabBar` that every other tab draws never rendered.
-    private var showsSettingsAsTab: Bool {
+    var showsSettingsAsTab: Bool {
         TabRouting.settingsDrawsAsTab(
             authenticated: !signInRequired,
             hasSnapshot: state != nil,
@@ -168,7 +173,7 @@ struct HisingenContentView: View {
 
     /// Settings as a tab and Settings full-panel take the same inputs; only the surface's
     /// transition and the header it draws differ, so it is built in one place.
-    private var settingsScreen: some View {
+    var settingsScreen: some View {
         SettingsView(
             notificationPermission: notificationPermission,
             state: state,
@@ -188,7 +193,8 @@ struct HisingenContentView: View {
             },
             accountConnection: accountConnection,
             onTestConnection: onTestConnection,
-            destination: settingsDestination,
+            updateVersion: updateVersion,
+            request: settingsRequest,
             onNavigateToPlan: automationPlanLink,
             onOpenHistory: tabComposition.isVisible(.history) ? { navigateToHistory("export") } : nil
         )
@@ -230,6 +236,7 @@ struct HisingenContentView: View {
         self.accountConnection = panel.accountConnection
         self.reverseGeocoder = panel.reverseGeocoder
         self.imageCache = panel.imageCache
+        self.isDetached = panel.isDetached
         self._selectedTab = State(initialValue: selectedTab.wrappedValue)
         self.tabSelection = selectedTab
     }
@@ -245,7 +252,7 @@ struct HisingenContentView: View {
     @AppStorage("custom_panel_width") private var storedCustomWidth = 0.0
     @AppStorage("custom_panel_height") private var storedCustomHeight = 0.0
 
-    private var panelLayout: PanelLayout {
+    var panelLayout: PanelLayout {
         PanelLayout.resolve(
             panelSizeRaw: storedPanelSizeRaw,
             densityRaw: storedDensityRaw,
@@ -253,6 +260,13 @@ struct HisingenContentView: View {
             customWidth: storedCustomWidth,
             customHeight: storedCustomHeight
         )
+    }
+
+    /// The dashboard window can be any size, and only the Log is drawn for more than a panel's
+    /// width. Everything else stands in the middle at the width it was designed for.
+    private func contentWidth(for tab: TabRef) -> CGFloat {
+        guard isDetached else { return .infinity }
+        return tab == .history ? LogColumns.maximumWidth : panelLayout.width
     }
 
     var body: some View {
@@ -270,6 +284,7 @@ struct HisingenContentView: View {
             // — sign-in ends here, and an account with no snapshot yet — is drawn without one.
             if showsSettings, !showsSettingsAsTab {
                 settingsScreen
+                    .frame(maxWidth: contentWidth(for: .settings))
                     .id(preferences.vin.isEmpty ? activeVin : preferences.vin)
                     .transition(modeTransition)
             } else if TabRouting.surfaceRoute(signInRequired: signInRequired, hasSnapshot: state != nil) == .welcomeSignIn {
@@ -286,15 +301,23 @@ struct HisingenContentView: View {
                                   onCompleteSetup()
                                   if let destination { navigateToSettings(destination) }
                               })
+                    .frame(maxWidth: contentWidth(for: .settings))
                     .id(state?.identity.vin ?? commandBrand.rawValue)
                     .transition(modeTransition)
             } else if let state {
                 tabBar
                 if tab == .settings {
                     settingsScreen
+                        .frame(maxWidth: contentWidth(for: .settings))
                         .id(preferences.vin.isEmpty ? activeVin : preferences.vin)
                         .transition(tabTravel.transition)
                 } else {
+                    CommandResultNotice(
+                        state: state, feedback: lastRemoteCommandFeedback,
+                        dismissedID: $dismissedCommandResultID,
+                        onAuthorizeRemoteCommands: { onSettingsChanged(.polestarCommandAuthorization) },
+                        onFollowUp: cardContext(state).gate.send
+                    )
                     ScrollView(.vertical) {
                         ScrollViewReader { proxy in
                             PanelSwipeOffset(gesture: gesture) {
@@ -330,6 +353,9 @@ struct HisingenContentView: View {
                                 }
                                 }
                                 .padding(HisingenTheme.sectionSpacing)
+                                .frame(maxWidth: contentWidth(for: tab))
+                                .frame(maxWidth: .infinity)
+                                .overlaysScrollBar()
                                 // The tab's cards form their own focus section, between the
                                 // bar above and the footer below, so Tab never jumps from the
                                 // tab strip into the footer while cards are still unvisited.
@@ -345,17 +371,6 @@ struct HisingenContentView: View {
                                 .onChange(of: tab) { _, destination in
                                     clearNavigation(except: destination)
                                     proxy.scrollTo(Self.scrollTopAnchor, anchor: .top)
-                                }
-                                // A command's outcome renders in the banner at the top of this one
-                                // shared scroller, with indicators hidden. A reader who scrolled to the
-                                // OTA card, tapped Install and got "Command failed" saw nothing at all:
-                                // no result, no scroll-to, not even a scrollbar to hint that content
-                                // existed above. The outcome now comes to them.
-                                .onChange(of: lastRemoteCommandFeedback?.id) { _, feedbackID in
-                                    guard feedbackID != nil, tab == .controls else { return }
-                                    withAnimation(Motion.resolve(Motion.cardChange)) {
-                                        proxy.scrollTo(Self.scrollTopAnchor, anchor: .top)
-                                    }
                                 }
                             }
                         }
@@ -388,7 +403,11 @@ struct HisingenContentView: View {
             footerBar
         }
         // Height comes pre-clamped by PanelLayout to what fits below the menu bar.
-        .frame(width: layout.width, height: layout.height, alignment: .topLeading)
+        .frame(width: isDetached ? nil : layout.width, height: isDetached ? nil : layout.height, alignment: .topLeading)
+        .frame(minWidth: isDetached ? layout.width : nil, maxWidth: isDetached ? .infinity : nil,
+               minHeight: isDetached ? PanelLayout.minimumHeight : nil, maxHeight: isDetached ? .infinity : nil,
+               alignment: .top)
+        .onGeometryChange(for: CGFloat.self) { [isDetached] in isDetached ? $0.size.width : 0 } action: { windowWidth = $0 }
         .clipped()
         .accessibilityHidden(showCommandPalette)
         .overlay {
@@ -415,7 +434,9 @@ struct HisingenContentView: View {
             // Summoned from the keyboard and typed into at once, so it is quick in and gone at once.
             .hisAnimation(showCommandPalette ? Motion.press : nil, value: showCommandPalette)
         }
-        .onReceive(NotificationCenter.default.publisher(for: .hisingenToggleCommandPalette)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: .hisingenToggleCommandPalette)) { note in
+            // The panel and the dashboard window can both be open; only the one in use answers.
+            guard note.object as? Bool ?? false == isDetached else { return }
             showCommandPalette.toggle()
         }
         // Hierarchical styles resolve to the palette, not to the system's vibrant labels:
@@ -428,6 +449,7 @@ struct HisingenContentView: View {
         .hisAnimation(Motion.panelArrival, value: hasMaterialized)
         .environment(\.panelVisitID, panelVisit)
         .environment(\.panelRefresh, panelRefresh)
+        .environment(\.lastCommandFeedback, lastRemoteCommandFeedback)
         .disclosureGroupStyle(WholeRowDisclosureStyle())
         .hisTextSize(TextSize(rawValue: storedTextSize) ?? .standard)
         .onAppear { hasMaterialized = true }
@@ -466,135 +488,20 @@ struct HisingenContentView: View {
         .onPreferenceChange(ReorderDragActiveKey.self) { reorderDragActive = $0 }
         // Escape closes the panel. The tabs carry their own shortcuts, the footer buttons are
         // reachable, and a panel that traps you in it is the thing a keyboard user notices first.
-        .onExitCommand(perform: onClose)
+        .onExitCommand {
+            if showCommandPalette { showCommandPalette = false } else { onClose() }
+        }
     }
 
-    private var retainedDataTransition: AnyTransition {
+    var retainedDataTransition: AnyTransition {
         .hisPop
     }
 
-    // MARK: - Instrument layer: gestures
-
-    /// Pull-to-refresh threshold in points — deep enough that a scroll that happens to end at
-    /// the top never commits, shallow enough to reach with a thumb on a trackpad.
-    private static let pullThreshold: CGFloat = 56
-    /// The nominal page width for tab-swipe projection. Tabs are not literally pages, but the
-    /// projection needs a distance scale, and the panel's own width is the honest one.
-    private var swipePageWidth: CGFloat { HisingenTheme.layoutWidth }
-
-    /// The visible tab list and the current index into it, shared by the swipe gesture and
-    /// the tab bar so the two can never disagree about what "next tab" means.
-    private var swipeTabs: [TabRef] {
-        tabComposition.visibleTabs()
-    }
-
-    /// The one drag coordinator for the panel: latches to an axis on the first dominant
-    /// movement, tracks the pull with rubber-band physics at the scroll top, tracks the tab
-    /// swipe everywhere else, and commits by release velocity — position alone never commits.
-    private var panelDragGesture: some Gesture {
-        DragGesture(minimumDistance: 18, coordinateSpace: .global)
-            .onChanged { value in
-                guard !reorderDragActive else { return }
-                let dx = value.translation.width
-                let dy = value.translation.height
-                if gesture.dragAxis == nil, abs(dx) > 14 || abs(dy) > 14 {
-                    gesture.dragAxis = abs(dx) > abs(dy) * 1.3 ? .horizontal : .vertical
-                }
-                switch gesture.dragAxis {
-                case .horizontal:
-                    trackSwipe(dx)
-                case .vertical:
-                    trackPull(dy)
-                case nil:
-                    break
-                }
-            }
-            .onEnded { value in
-                defer { gesture.dragAxis = nil }
-                switch gesture.dragAxis {
-                case .horizontal:
-                    finishSwipe(translation: value.translation.width, velocity: value.velocity.width)
-                case .vertical:
-                    finishPull(translation: value.translation.height, velocity: value.velocity.height)
-                case nil:
-                    break
-                }
-            }
-    }
-
-    /// Follows a downward pull from either the mouse or the trackpad.
-    private func trackPull(_ translation: CGFloat) {
-        guard gesture.acceptsPull(translation: translation) else { return }
-        let pulled = InstrumentMath.rubberBandDisplacement(overshoot: translation, dimension: 300)
-        if pulled >= Self.pullThreshold, !gesture.pullArmed {
-            gesture.pullArmed = true
-            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-        } else if pulled < Self.pullThreshold * 0.85, gesture.pullArmed {
-            gesture.pullArmed = false
-        }
-        gesture.pullDistance = pulled
-    }
-
-    private func finishPull(translation: CGFloat, velocity: CGFloat) {
-        let distance = gesture.pullDistanceAtRelease(translation: translation)
-        let commits = distance > 0 && InstrumentMath.pullRefreshShouldCommit(
-            dragDistance: distance, releaseVelocity: velocity, threshold: Self.pullThreshold)
-        gesture.pullArmed = false
-        if gesture.pullDistance > 0 {
-            withAnimation(Motion.resolveCrossfade(Motion.flick)) { gesture.pullDistance = 0 }
-        }
-        guard commits else { return }
-        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
-        requestRefresh()
-    }
-
-    private func requestRefresh() {
-        // A pull while the account is blocked or a refresh is running has nothing to start.
-        guard PanelRefreshStatus(signInRequired: signInRequired, diagnostics: diagnostics)
-            .reason(at: Date()) == nil else { return }
-        refreshRequest += 1
-        onRefresh()
-    }
-
-    /// Follows a swipe from either the mouse or the trackpad.
-    private func trackSwipe(_ translation: CGFloat) {
-        let tabs = swipeTabs
-        let destination = (tabs.firstIndex(of: currentTab) ?? 0) + (translation < 0 ? 1 : -1)
-        gesture.swipeHasDestination = tabs.indices.contains(destination)
-        gesture.swipeTranslation = translation
-    }
-
-    /// Lets the page go. It either springs home, or the next page pushes it out the way it was
-    /// already moving; both start at the speed the hand had.
-    private func finishSwipe(translation: CGFloat, velocity: CGFloat) {
-        let tabs = swipeTabs
-        let current = tabs.firstIndex(of: currentTab)
-        let target = current.flatMap {
-            InstrumentMath.projectedTab(currentIndex: $0, count: tabs.count, translation: translation,
-                                        releaseVelocity: velocity, pageWidth: swipePageWidth)
-        }
-        guard let current, let target, target != current else {
-            withAnimation(Motion.resolve(Motion.flick(velocity: velocity, from: translation, to: 0))) {
-                gesture.swipeTranslation = nil
-            }
-            return
-        }
-        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-        let direction: CGFloat = target > current ? 1 : -1
-        let distance = direction * swipePageWidth
-        let push = Motion.flick(velocity: velocity * 0.35, from: 0, to: -distance)
-        tabTravel.prepare(distance: reduceMotion ? 0 : distance, animation: push, isPush: !reduceMotion)
-        withAnimation(Motion.resolve(push)) {
-            gesture.swipeTranslation = nil
-            select(tabs[target], prepared: true)
-        }
-    }
-
-    private var planLink: ((TabItemID) -> Void)? {
+    var planLink: ((TabItemID) -> Void)? {
         tabComposition.isVisible(.controls) ? { navigateToPlan($0) } : nil
     }
 
-    private var automationPlanLink: ((TabItemID) -> Void)? {
+    var automationPlanLink: ((TabItemID) -> Void)? {
         guard state != nil, tabComposition.visibleItems(for: .controls).contains(.controlsRoutines) else { return nil }
         let hasAutomation = preferences.chargingPlannerReadoutAvailable || preferences.plannerAutoStartEnabled
             || preferences.calendarPreconditioningEnabled
@@ -602,33 +509,33 @@ struct HisingenContentView: View {
         return hasAutomation ? planLink : nil
     }
 
-    private var carLink: ((TabItemID) -> Void)? {
+    var carLink: ((TabItemID) -> Void)? {
         tabComposition.isVisible(.info) ? { section in
             carJumpTarget = section
             open(.info)
         } : nil
     }
 
-    private var sessionLink: ((String) -> Void)? {
+    var sessionLink: ((String) -> Void)? {
         guard tabComposition.isVisible(.history),
               tabComposition.visibleItems(for: .history).contains(.historyChargingSessions) else { return nil }
         return { navigateToHistory("charging-sessions", session: $0) }
     }
 
-    private func navigateToPlan(_ section: TabItemID, location: String? = nil) {
+    func navigateToPlan(_ section: TabItemID, location: String? = nil) {
         planJumpTarget = section
         chargeLocationTarget = location
         open(.controls)
     }
 
-    private func navigateToHistory(_ section: String, session: String? = nil) {
+    func navigateToHistory(_ section: String, session: String? = nil) {
         historyJumpTarget = section
         historySessionTarget = session
         open(.history)
     }
 
-    private func navigateToSettings(_ destination: SettingsDestination) {
-        settingsDestination = destination
+    func navigateToSettings(_ destination: SettingsDestination) {
+        settingsRequest = SettingsPageRequest(page: destination)
         open(.settings)
     }
 
@@ -638,7 +545,7 @@ struct HisingenContentView: View {
         withAnimation(tabIndicatorAnimation) { select(destination) }
     }
 
-    private func clearNavigation(except tab: TabRef) {
+    func clearNavigation(except tab: TabRef) {
         if tab != .history {
             historyJumpTarget = nil
             historySessionTarget = nil
@@ -648,7 +555,7 @@ struct HisingenContentView: View {
             chargeLocationTarget = nil
         }
         if tab != .info { carJumpTarget = nil }
-        if tab != .settings { settingsDestination = nil }
+        if tab != .settings { settingsRequest = nil }
     }
 
     /// One place that writes the selection, so the local mirror and the controller's stored tab
@@ -659,7 +566,7 @@ struct HisingenContentView: View {
     /// a mode and a tab that can each be toggled are two switches for one light, and this UI has
     /// now broken twice from exactly that — once as "pressing Settings jumps to Info", and once
     /// as a gear that did nothing because the resolver refused `.settings`.
-    private func select(_ tab: TabRef, prepared: Bool = false) {
+    func select(_ tab: TabRef, prepared: Bool = false) {
         if !prepared, tab != currentTab {
             // A click still says which way the row was travelled, over a shorter distance.
             let order = tabComposition.visibleTabs(includingSettings: true)
@@ -680,28 +587,11 @@ struct HisingenContentView: View {
     /// draws the cards they placed there from anywhere in the app. Both read the same
     /// composition, so hiding a card takes it out of either.
     @ViewBuilder
-    private func selectedTabContent(state: VehicleState, tab: TabRef) -> some View {
+    func selectedTabContent(state: VehicleState, tab: TabRef) -> some View {
         switch tab {
         case .builtIn(.vehicle):
             VStack(spacing: HisingenTheme.sectionSpacing) {
-                VehicleTabView(layout: TabLayout.resolve(tabComposition, for: tab),
-                               state: state, cars: cars, activeVin: activeVin,
-                               brand: commandBrand,
-                               remoteCommandInProgress: remoteCommandInProgress,
-                               inFlightCommandID: inFlightRemoteCommandID,
-                               feedback: lastRemoteCommandFeedback,
-                               onAuthorizeRemoteCommands: { onSettingsChanged(.polestarCommandAuthorization) },
-                               onRemoteCommand: onRemoteCommand,
-                               onSelectCar: onSelectCar,
-                               onDismissCommandReceipt: onDismissCommandReceipt,
-                               onVerifyReceipt: { _ in onRefresh() },
-                               error: error,
-                               history: history, reverseGeocoder: reverseGeocoder,
-                               imageCache: imageCache,
-                               onRefresh: onRefresh,
-                               onOpenPlan: planLink,
-                               onOpenCar: carLink,
-                               onOpenSession: sessionLink)
+                VehicleTabView(layout: TabLayout.resolve(tabComposition, for: tab), context: cardContext(state))
                 placedExtras(for: tab, state: state)
             }
             .id(state.identity.vin)
@@ -757,13 +647,11 @@ struct HisingenContentView: View {
                                 brand: commandBrand,
                                 remoteCommandInProgress: remoteCommandInProgress,
                                 inFlightCommandID: inFlightRemoteCommandID,
-                                feedback: lastRemoteCommandFeedback,
                                 imageCache: imageCache,
                                 onRemoteCommand: onRemoteCommand,
                                 onRefresh: onRefresh,
                                 refreshStatus: PanelRefreshStatus(signInRequired: signInRequired, diagnostics: diagnostics),
                                 onDismissCommandReceipt: onDismissCommandReceipt,
-                                onAuthorizeRemoteCommands: { onSettingsChanged(.polestarCommandAuthorization) },
                                 layout: TabLayout.resolve(tabComposition, for: tab),
                                 initialSection: planJumpTarget,
                                 initialChargeLocationID: chargeLocationTarget,
@@ -782,39 +670,29 @@ struct HisingenContentView: View {
             EmptyView()
 
         case .custom:
-            TabCardStack(
-                tab: tab,
-                state: state,
-                preferences: preferences,
-                history: history,
-                reverseGeocoder: reverseGeocoder,
-                imageCache: imageCache,
-                cars: cars,
-                activeVin: activeVin,
-                error: error,
-                remoteCommandInProgress: remoteCommandInProgress,
-                inFlightRemoteCommandID: inFlightRemoteCommandID,
-                onRefresh: onRefresh,
-                onRemoteCommand: onRemoteCommand,
-                onSelectCar: onSelectCar,
-                onDismissCommandReceipt: onDismissCommandReceipt,
-                brand: commandBrand,
-                feedback: lastRemoteCommandFeedback,
-                onAuthorizeRemoteCommands: { onSettingsChanged(.polestarCommandAuthorization) },
-                onOpenPlan: planLink,
-                onOpenCar: carLink,
-                onOpenSession: sessionLink
-            )
+            TabCardStack(tab: tab, context: cardContext(state))
             .id(state.identity.vin)
             .transition(tabTravel.transition)
         }
+    }
+
+    func cardContext(_ state: VehicleState) -> CardContext {
+        CardContext(
+            state: state, preferences: preferences, history: history, reverseGeocoder: reverseGeocoder,
+            imageCache: imageCache, brand: commandBrand, cars: cars, activeVin: activeVin, error: error,
+            remoteCommandInProgress: remoteCommandInProgress, inFlightCommandID: inFlightRemoteCommandID,
+            onRefresh: onRefresh, onRemoteCommand: onRemoteCommand,
+            onSelectCar: onSelectCar, onDismissCommandReceipt: onDismissCommandReceipt,
+            onVerifyReceipt: { _ in onRefresh() },
+            onOpenPlan: planLink, onOpenCar: carLink, onOpenSession: sessionLink
+        )
     }
 
     /// Standalone cards the reader placed on a shipped tab from another tab. They draw with
     /// the same views a tab of their own would use, after that tab's own cards and in the
     /// order the reader arranged them.
     @ViewBuilder
-    private func placedExtras(for tab: TabRef, state: VehicleState) -> some View {
+    func placedExtras(for tab: TabRef, state: VehicleState) -> some View {
         let own = tab == .vehicle
             ? TabItemCatalog.nowInlineItems
             : Set(tab.builtIn.map { TabItemCatalog.defaultItems(for: $0) } ?? [])
@@ -823,59 +701,30 @@ struct HisingenContentView: View {
         }
         if !extras.isEmpty {
             ForEach(extras, id: \.self) { item in
-                ComposableCards.view(
-                    item,
-                    state: state,
-                    preferences: preferences,
-                    history: history,
-                    reverseGeocoder: reverseGeocoder,
-                    imageCache: imageCache,
-                    brand: commandBrand,
-                    cars: cars,
-                    activeVin: activeVin,
-                    error: error,
-                    remoteCommandInProgress: remoteCommandInProgress,
-                    inFlightCommandID: inFlightRemoteCommandID,
-                    onRefresh: onRefresh,
-                    onRemoteCommand: onRemoteCommand,
-                    onSelectCar: onSelectCar,
-                    onDismissCommandReceipt: onDismissCommandReceipt,
-                    onVerifyReceipt: { _ in onRefresh() },
-                    feedback: lastRemoteCommandFeedback,
-                    onAuthorizeRemoteCommands: { onSettingsChanged(.polestarCommandAuthorization) },
-                    onOpenPlan: planLink,
-                    onOpenCar: carLink,
-                    onOpenSession: sessionLink,
-                    viewType: preferences.displayedTabComposition.viewType(for: item, on: tab),
-                    showsHomePlan: !preferences.displayedTabComposition.visibleItems(for: tab).contains(.vehicleHomeCharger)
-                )
+                ComposableCard(item: item, context: cardContext(state), presentation: CardPresentation(
+                    viewType: tabComposition.viewType(for: item, on: tab),
+                    showsHomePlan: !tabComposition.visibleItems(for: tab).contains(.vehicleHomeCharger)
+                ))
             }
-        }
-    }
-
-    private var garageStates: [VehicleState] {
-        fleet.vehicles.compactMap { fleet.snapshot(for: $0) }.sorted {
-            if $0.model.brand != $1.model.brand { return $0.model.brand.rawValue < $1.model.brand.rawValue }
-            return ($0.identity.modelName ?? $0.identity.vin) < ($1.identity.modelName ?? $1.identity.vin)
         }
     }
 
     /// The card marks the very first panel session ever. It hides inside Settings and the
     /// setup pass (both already orient the user) and goes away for good on dismissal – or
     /// when the panel closes, which `StatusItemController.popoverDidClose` records.
-    private var showsFirstLaunchWelcome: Bool {
+    var showsFirstLaunchWelcome: Bool {
         !firstLaunchCardDismissed
             && !preferences.hasSeenFirstLaunchWelcome
             && !setupMode
             && !showsSettings
     }
 
-    private func dismissFirstLaunchWelcome() {
+    func dismissFirstLaunchWelcome() {
         firstLaunchCardDismissed = true
         preferences.markFirstLaunchWelcomeSeen()
     }
 
-    private var firstLaunchWelcomeCard: some View {
+    var firstLaunchWelcomeCard: some View {
         var details = [L10n.text("Click the car icon in the menu bar any time to open this panel.")]
         if signInRequired {
             details.append(L10n.text("Connect your vehicle account below to get started."))
@@ -892,7 +741,7 @@ struct HisingenContentView: View {
         .padding(.bottom, 6)
     }
 
-    private func retainedDataNotice(_ state: VehicleState, id: RetainedDataNoticeID) -> some View {
+    func retainedDataNotice(_ state: VehicleState, id: RetainedDataNoticeID) -> some View {
         DismissibleNoticeBanner(
             icon: "clock.badge.exclamationmark",
             title: L10n.text("Showing last-known values"),
@@ -909,7 +758,7 @@ struct HisingenContentView: View {
     /// Names the domains the provider itself reported hours ago. The retained-data banner cannot
     /// say this: nothing was omitted there, the newest refresh carried these values, they are just
     /// not recent.
-    private func staleReadingNotice(_ state: VehicleState, id: StaleReadingNoticeID) -> some View {
+    func staleReadingNotice(_ state: VehicleState, id: StaleReadingNoticeID) -> some View {
         let titles = id.readings.compactMap { VehicleReading(rawValue: $0)?.title }
         return DismissibleNoticeBanner(
             icon: "clock.arrow.circlepath",
@@ -927,7 +776,7 @@ struct HisingenContentView: View {
     /// The reason the session stopped polling, kept on screen while values are still drawn from
     /// the last successful refresh. Dismissal is keyed by the message, so a new failure reopens it
     /// and a relaunch shows it again.
-    private func signInNotice(_ message: String) -> some View {
+    func signInNotice(_ message: String) -> some View {
         DismissibleNoticeBanner(
             icon: "person.crop.circle.badge.exclamationmark",
             title: L10n.text("Sign in again to keep this up to date"),
@@ -941,24 +790,24 @@ struct HisingenContentView: View {
     }
 
 
-    private var tabIndicatorAnimation: Animation? {
+    var tabIndicatorAnimation: Animation? {
         reduceMotion ? nil : Motion.selection
     }
 
     /// Full-panel mode swaps (dashboard ↔ settings ↔ welcome ↔ setup pass). The
     /// slight scale grounds the entering surface; Reduce Motion keeps the
     /// crossfade and drops the movement.
-    private var modeTransition: AnyTransition {
+    var modeTransition: AnyTransition {
         .hisPop
     }
 
     /// Identity of the active retained-data notice, so its appearance and
     /// replacement animate instead of popping in mid-scroll.
-    private var noticeIdentity: RetainedDataNoticeID? {
+    var noticeIdentity: RetainedDataNoticeID? {
         state.flatMap { RetainedDataNoticeID(state: $0) }
     }
 
-    private var tabBar: some View {
+    var tabBar: some View {
         // The bar is the reader's tab list, in their order, including the tabs they built and
         // excluding the ones they hid, with Settings last. Settings is a tab like the others
         // here because it is where the list is managed: a reader who hid every other tab still
@@ -968,7 +817,7 @@ struct HisingenContentView: View {
         return panelHeader(tabs: tabs, current: current)
     }
 
-    private func panelHeader(tabs: [TabRef], current: TabRef) -> some View {
+    func panelHeader(tabs: [TabRef], current: TabRef) -> some View {
         let compact = HisingenTheme.readingWidth < 540
         return HStack(alignment: .center, spacing: compact ? 16 : 28) {
             Text(L10n.text("Hisingen"))
@@ -1017,7 +866,7 @@ struct HisingenContentView: View {
         .focusSection()
     }
 
-    private func tabButtons(_ tabs: [TabRef], selected: TabRef, iconsOnly: Bool, spacing: CGFloat) -> some View {
+    func tabButtons(_ tabs: [TabRef], selected: TabRef, iconsOnly: Bool, spacing: CGFloat) -> some View {
         HStack(spacing: spacing) {
             ForEach(Array(tabs.enumerated()), id: \.element) { index, tab in
                 let title = tabComposition.title(for: tab)
@@ -1055,7 +904,7 @@ struct HisingenContentView: View {
 
     /// polestar.com's sub-navigation mark: a 2pt ink underline the width of the label, resting
     /// on the header's rule.
-    private var tabIndicator: some View {
+    var tabIndicator: some View {
         Rectangle()
             .fill(HisingenTheme.ink)
             .frame(height: 2)
@@ -1068,7 +917,7 @@ struct HisingenContentView: View {
     /// A failure is not a loading state. Printing the error under a spinner that keeps
     /// spinning made "still connecting" and "this failed for good" look identical, and left
     /// the user watching an indicator that would never resolve.
-    private var placeholderView: some View {
+    var placeholderView: some View {
         let status = PanelRefreshStatus(signInRequired: signInRequired, diagnostics: diagnostics)
         return TimelineView(.explicit(status.updates)) { context in
             let reason = status.reason(at: context.date)
@@ -1107,290 +956,6 @@ struct HisingenContentView: View {
     }
 
 
-    private var otherBrand: VehicleBrand { preferences.activeBrand == .polestar ? .volvo : .polestar }
-    private var otherBrandResumable: Bool { preferences.hasResumableSession(for: otherBrand) }
-
-
-    private func vehicleMenuLabel(_ car: CarSummary) -> String {
-        let isActive = car.vin == activeVin
-        let snapshot = fleet.snapshot(for: car.vin)
-        let baseTitle: String = {
-            if let snap = snapshot {
-                return preferences.formattedVehicleTitle(
-                    vin: snap.identity.vin,
-                    modelName: snap.identity.modelName,
-                    modelYear: snap.identity.modelYear,
-                    registrationNo: snap.identity.registrationNo
-                )
-            }
-            return car.displayTitle(preferences: preferences)
-        }()
-        guard let snapshot else { return baseTitle }
-        var label = baseTitle
-        if let battery = snapshot.energy.batteryPercentage {
-            label += " · \(Int(battery))%"
-            if snapshot.isCharging { label += "⚡" }
-        } else if let fuel = snapshot.fuelSystem.levelPercent {
-            label += " · \(Int(fuel))%"
-        }
-        let summary = snapshot.stateSummary
-        if summary.severity != .good {
-            label += " · \(summary.message)"
-        }
-        if !isActive {
-            label += " · \(Format.relativeAge(since: snapshot.dataTimestamp))"
-        }
-        return label
-    }
-
-    private func vehicleMenuLabel(state: VehicleState) -> String {
-        let isActive = state.identity.vin == activeVin
-        let baseTitle = preferences.formattedVehicleTitle(
-            vin: state.identity.vin,
-            modelName: state.identity.modelName,
-            modelYear: state.identity.modelYear,
-            registrationNo: state.identity.registrationNo,
-            fallbackBrand: state.model.brand
-        )
-        var label = baseTitle
-        if let battery = state.energy.batteryPercentage {
-            label += " · \(Int(battery))%"
-            if state.isCharging { label += "⚡" }
-        } else if let fuel = state.fuelSystem.levelPercent {
-            label += " · \(Int(fuel))%"
-        }
-        let summary = state.stateSummary
-        if summary.severity != .good {
-            label += " · \(summary.message)"
-        }
-        if !isActive {
-            label += " · \(Format.relativeAge(since: state.dataTimestamp))"
-        }
-        return label
-    }
-
-    private func vehicleMenuAccessibilityLabel(_ car: CarSummary, isSelected: Bool) -> String {
-        let base = vehicleMenuLabel(car)
-        return isSelected ? L10n.format("%@, selected", base) : base
-    }
-
-    private func vehicleMenuAccessibilityLabel(_ vehicle: VehicleState, isSelected: Bool) -> String {
-        let base = vehicleMenuLabel(state: vehicle)
-        return isSelected ? L10n.format("%@, selected", base) : base
-    }
-
-    private func otherBrandMenuLabel() -> String {
-        let name = preferences.lastVehicleLabel(for: otherBrand)
-        let vin = preferences.vin(for: otherBrand)
-        if !vin.isEmpty, let battery = fleet.snapshot(for: vin)?.energy.batteryPercentage {
-            return L10n.format("Switch to %@ (%@ · %d%%)…", otherBrand.displayName, name, Int(battery))
-        }
-        return L10n.format("Switch to %@ (%@)…", otherBrand.displayName, name)
-    }
-
-    private var vehicleSwitcher: some View {
-        let currentVin = activeVin ?? cars.first?.vin ?? ""
-        let currentCar = cars.first { $0.vin == currentVin }
-        let currentTitle: String = {
-            if let state, state.identity.vin == currentVin {
-                return preferences.formattedVehicleTitle(
-                    vin: state.identity.vin,
-                    modelName: state.identity.modelName,
-                    modelYear: state.identity.modelYear,
-                    registrationNo: state.identity.registrationNo
-                )
-            }
-            if let snap = fleet.snapshot(for: currentVin) {
-                return preferences.formattedVehicleTitle(
-                    vin: snap.identity.vin,
-                    modelName: snap.identity.modelName,
-                    modelYear: snap.identity.modelYear,
-                    registrationNo: snap.identity.registrationNo
-                )
-            }
-            if let currentCar {
-                return currentCar.displayTitle(preferences: preferences)
-            }
-            return preferences.activeBrand.displayName
-        }()
-        let brandIcon = preferences.activeBrand == .polestar ? "bolt.car" : "car"
-        let fleetStates = garageStates
-        let hasMultipleVehicles = fleetStates.count > 1 || cars.count > 1
-
-        return Menu {
-            if fleetStates.count > 1 {
-                ForEach(Array(fleetStates.enumerated().prefix(9)), id: \.element.identity.vin) { index, vehicle in
-                    let isSelected = vehicle.identity.vin == currentVin
-                    Button {
-                        onSelectCar(vehicle.identity.vin)
-                    } label: {
-                        Label(vehicleMenuLabel(state: vehicle), systemImage: isSelected ? "checkmark.circle.fill" : "circle")
-                    }
-                    .accessibilityLabel(vehicleMenuAccessibilityLabel(vehicle, isSelected: isSelected))
-                    .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: [.option, .control])
-                }
-                ForEach(Array(fleetStates.enumerated().dropFirst(9)), id: \.element.identity.vin) { _, vehicle in
-                    let isSelected = vehicle.identity.vin == currentVin
-                    Button {
-                        onSelectCar(vehicle.identity.vin)
-                    } label: {
-                        Label(vehicleMenuLabel(state: vehicle), systemImage: isSelected ? "checkmark.circle.fill" : "circle")
-                    }
-                    .accessibilityLabel(vehicleMenuAccessibilityLabel(vehicle, isSelected: isSelected))
-                }
-            } else if cars.count > 1 {
-                ForEach(Array(cars.enumerated().prefix(9)), id: \.element.vin) { index, car in
-                    let isSelected = car.vin == currentVin
-                    Button {
-                        onSelectCar(car.vin)
-                    } label: {
-                        Label(vehicleMenuLabel(car), systemImage: isSelected ? "checkmark.circle.fill" : "circle")
-                    }
-                    .accessibilityLabel(vehicleMenuAccessibilityLabel(car, isSelected: isSelected))
-                    .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: [.option, .control])
-                }
-                ForEach(Array(cars.enumerated().dropFirst(9)), id: \.element.vin) { _, car in
-                    let isSelected = car.vin == currentVin
-                    Button {
-                        onSelectCar(car.vin)
-                    } label: {
-                        Label(vehicleMenuLabel(car), systemImage: isSelected ? "checkmark.circle.fill" : "circle")
-                    }
-                    .accessibilityLabel(vehicleMenuAccessibilityLabel(car, isSelected: isSelected))
-                }
-            }
-            if otherBrandResumable, !fleetStates.contains(where: { $0.model.brand == otherBrand }) {
-                if hasMultipleVehicles { Divider() }
-                Button {
-                    onSettingsChanged(.switchToBrand(otherBrand))
-                } label: {
-                    Label(otherBrandMenuLabel(), systemImage: "arrow.triangle.2.circlepath")
-                }
-            }
-            Divider()
-            Button {
-                select(.settings)
-            } label: {
-                Label(L10n.text("Add or Manage Vehicles…"), systemImage: "person.crop.circle.badge.plus")
-            }
-        } label: {
-            HStack(spacing: 4) {
-                HisSymbol(brandIcon)
-                    .hisType(.caption)
-                Text(currentTitle)
-                    .hisType(.label, weight: .medium)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.9)
-                    .truncationMode(.tail)
-                Image(systemName: "chevron.up.chevron.down")
-                    .hisType(.nano, weight: .bold)
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: 155, alignment: .leading)
-        }
-        .menuStyle(.borderlessButton)
-        .controlSize(.small)
-        .help(L10n.format("%@ · Switch Vehicle (⌃⌥1–9)", currentTitle))
-        .accessibilityLabel(L10n.format("Current vehicle: %@. Switch vehicle.", currentTitle))
-    }
-
-    /// Now already draws the car chips above the figures. When they reach every car the footer menu
-    /// would be a second switcher for the same job, so it steps aside; it stays on the other tabs,
-    /// and wherever the garage holds cars or a signed-in brand the chips do not list.
-    private var stripCoversSwitching: Bool {
-        currentTab == .vehicle
-            && TabLayout.resolve(tabComposition, for: .vehicle).draws(.vehicleSwitcher)
-            && cars.count > 1 && garageStates.count <= cars.count && !otherBrandResumable
-    }
-
-    private var panelRefresh: PanelRefreshAction {
-        PanelRefreshAction(
-            blockedReason: PanelRefreshStatus(signInRequired: signInRequired, diagnostics: diagnostics).reason(at: Date()),
-            isRefreshing: diagnostics?.refreshInProgress == true,
-            perform: onRefresh
-        )
-    }
-
-    private var footerBar: some View {
-        HStack(spacing: 8) {
-            if (garageStates.count > 1 || cars.count > 1 || otherBrandResumable) && !stripCoversSwitching {
-                vehicleSwitcher
-            }
-            if currentTab != .vehicle || !TabLayout.resolve(tabComposition, for: .vehicle).draws(.vehicleHero),
-               let fetchedAt = state?.freshness.fetchedAt, state?.hasOldData() == false {
-                Text(L10n.format("Checked %@", Format.relativeAge(since: fetchedAt)))
-                    .hisType(.label)
-                    .foregroundStyle(HisingenTheme.inkMuted)
-                    .help(L10n.format("Checked %@", Format.dateTimeFormatter.string(from: fetchedAt)))
-            }
-            if diagnostics?.liveStreamConnected == true {
-                HStack(spacing: 3) {
-                    Image(systemName: "dot.radiowaves.left.and.right")
-                    Text(L10n.text("Live"))
-                }
-                .hisType(.micro, weight: .semibold)
-                .foregroundStyle(HisingenTheme.semanticGood)
-                .help(L10n.text("Connected to the Polestar server stream. Battery and exterior changes are applied as the provider sends them; scheduled polling remains as a reliability fallback."))
-                .accessibilityLabel(L10n.text("Live vehicle stream connected"))
-            } else if diagnostics?.liveStreamNeedsAuthorization == true {
-                // Parked, not backing off: no reconnect can succeed until the user signs in, so
-                // this must not read as the "reconnecting" state beside it.
-                Image(systemName: "person.badge.key")
-                    .hisType(.micro)
-                    .foregroundStyle(HisingenTheme.semanticWarning)
-                    .help(L10n.text("Sign in to Polestar first"))
-                    .accessibilityLabel(L10n.text("Sign in to Polestar first"))
-            } else if let retryAt = diagnostics?.liveStreamRetryAt {
-                Image(systemName: "dot.radiowaves.left.and.right")
-                    .hisType(.micro)
-                    .foregroundStyle(HisingenTheme.inkMuted)
-                    .help(L10n.format("Live stream disconnected. Retrying %@. Scheduled polling is still active.", Format.relativeAge(since: retryAt)))
-                    .accessibilityLabel(L10n.text("Live vehicle stream reconnecting"))
-            }
-            Spacer()
-            if let updateVersion, preferences.features.contains(.updateChecks) {
-                Button {
-                    onOpenUpdate()
-                } label: {
-                    Text(L10n.format("Update to v%@", updateVersion))
-                        .hisType(.label, weight: .medium)
-                }
-                .buttonStyle(.hisSecondary)
-                .controlSize(.small)
-                .transition(.hisPop)
-            }
-            // No idle "Check for Updates" glyph here: beside Refresh it read as a second refresh
-            // button. Checking lives in the status item's menu and Settings → Updates; the
-            // footer speaks only when an update is actually available.
-            let status = PanelRefreshStatus(signInRequired: signInRequired, diagnostics: diagnostics)
-            TimelineView(.explicit(status.updates)) { context in
-                let reason = status.reason(at: context.date)
-                Button {
-                    NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
-                    refreshRequest += 1
-                    onRefresh()
-                } label: {
-                    RefreshGlyph(isRefreshing: diagnostics?.refreshInProgress == true, request: refreshRequest)
-                        .hisType(.body, weight: .medium)
-                        .foregroundStyle(HisingenTheme.inkMuted)
-                        .frame(width: 28, height: 28)
-                }
-                .buttonStyle(.pressable)
-                .help(reason ?? L10n.text("Refresh Telemetry (⌘R)"))
-                .accessibilityLabel(L10n.text("Refresh Telemetry"))
-                .keyboardShortcut("r", modifiers: .command)
-                .accessibilityHint(reason ?? "")
-                .disabled(reason != nil)
-            }
-
-        }
-        .padding(.horizontal, HisingenTheme.sectionSpacing + HisingenTheme.cardPadding)
-        .padding(.vertical, 5)
-        .overlay(alignment: .top) { PanelRule() }
-        .hisAnimation(Motion.stateChange, value: updateVersion)
-        // The footer is the last focus section: it is the last row of the panel.
-        .focusSection()
-    }
 }
 
 private extension View {

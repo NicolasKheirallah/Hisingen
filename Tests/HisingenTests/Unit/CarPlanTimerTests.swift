@@ -37,7 +37,7 @@ struct CarPlanTimerTests {
         #expect(sent.step(current: nil, now: hour(0.1)) == .wait)
         #expect(sent.step(current: .some(sent.written), now: hour(0.1)) == .markSaved)
         #expect(sent.step(current: nil, now: hour(0.5)) == .wait)
-        #expect(sent.step(current: .some(try #require(sent.prior)), now: hour(0.5)) == .notSaved)
+        #expect(sent.step(current: .some(sent.prior), now: hour(0.5)) == .notSaved)
     }
 
     @Test func newPricesMoveAWaitingWindowOnce() throws {

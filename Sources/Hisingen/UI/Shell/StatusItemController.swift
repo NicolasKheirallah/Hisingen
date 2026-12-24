@@ -53,6 +53,7 @@ final class StatusItemController: NSObject {
     /// Whether the popover is currently on screen. Callers outside AppKit view code use
     /// this to decide between in-panel feedback (banners) and system notifications.
     var isPopoverVisible: Bool { popover.isShown }
+    var isPanelOnScreen: Bool { popover.isShown || detachedWindowController.isVisible }
     var cars: [CarSummary] { fleet.cars }
     var activeVin: String?
     var diagnostics: DiagnosticsSnapshot?
@@ -172,18 +173,8 @@ final class StatusItemController: NSObject {
         installGlobalHotKeyIfAuthorized()
     }
 
-    /// Converts AppKit modifier flags into the portable `GlobalHotkeyBinding.Modifiers` bitset.
-    private static func hotkeyModifiers(from flags: NSEvent.ModifierFlags) -> GlobalHotkeyBinding.Modifiers {
-        var result: GlobalHotkeyBinding.Modifiers = []
-        if flags.contains(.control) { result.insert(.control) }
-        if flags.contains(.option)  { result.insert(.option) }
-        if flags.contains(.shift)   { result.insert(.shift) }
-        if flags.contains(.command) { result.insert(.command) }
-        return result
-    }
-
     private static func matches(_ event: NSEvent, binding: GlobalHotkeyBinding) -> Bool {
-        binding.matches(key: event.charactersIgnoringModifiers, modifiers: hotkeyModifiers(from: event.modifierFlags))
+        binding.matches(key: event.charactersIgnoringModifiers, modifiers: HotkeyRecorder.modifiers(event.modifierFlags))
     }
 
     /// Default ⌃⌥ modifier pair kept for numbered vehicle shortcuts (`⌃⌥1…9`).
@@ -221,10 +212,11 @@ final class StatusItemController: NSObject {
     private func installLocalHotKey() {
         guard Bundle.main.bundleURL.pathExtension == "app" else { return }
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self else { return event }
+            // Settings is listening for the next keys; they are being chosen, not used.
+            guard let self, !HotkeyRecorder.isRecording else { return event }
             let hotkeys = self.preferences.globalHotkeys
             if hotkeys.commandPalette.isValidLocal, Self.matches(event, binding: hotkeys.commandPalette) {
-                NotificationCenter.default.post(name: .hisingenToggleCommandPalette, object: nil)
+                NotificationCenter.default.post(name: .hisingenToggleCommandPalette, object: self.detachedWindowController.owns(event.window))
                 return nil
             } else if hotkeys.detachDashboard.isValidLocal, Self.matches(event, binding: hotkeys.detachDashboard) {
                 self.toggleDetachedWindow()
@@ -252,10 +244,11 @@ final class StatusItemController: NSObject {
         if let initialTab { selectedTab = initialTab }
         if popover.isShown { popover.performClose(nil) }
         let model = detachedPanelModel ?? PanelModel(
-            display: currentPanelDisplay(), actions: makePanelActions(),
+            display: currentPanelDisplay(),
+            actions: makePanelActions(close: { [weak self] in self?.detachedWindowController.close() }),
             history: history, accountConnection: accountConnection,
             reverseGeocoder: reverseGeocoder, imageCache: imageCache,
-            fleetStore: fleetStore
+            fleetStore: fleetStore, isDetached: true
         )
         model.update(currentPanelDisplay())
         detachedPanelModel = model
@@ -383,7 +376,8 @@ final class StatusItemController: NSObject {
         popover.behavior = preferences.panelCloseBehavior.popoverBehavior
         let layout = PanelLayout.resolve(from: preferences)
         popover.contentSize = NSSize(width: layout.width, height: layout.height)
-        let model = PanelModel(display: currentPanelDisplay(), actions: makePanelActions(),
+        let model = PanelModel(display: currentPanelDisplay(),
+                               actions: makePanelActions(close: { [weak self] in self?.popover.performClose(nil) }),
                                history: history, accountConnection: accountConnection,
                                reverseGeocoder: reverseGeocoder, imageCache: imageCache,
                                fleetStore: fleetStore)
@@ -649,7 +643,7 @@ final class StatusItemController: NSObject {
             )
             var parts: [String] = [name]
             if let battery = state?.energy.batteryPercentage {
-                var batStr = String(format: "%.0f%%", locale: L10n.displayLocale, battery)
+                var batStr = Format.percent(battery)
                 if state?.isCharging == true {
                     batStr += " ⚡"
                 }
@@ -679,7 +673,7 @@ final class StatusItemController: NSObject {
 
     private func setStatusBarTitle(_ title: String, for data: VehicleState?) {
         guard let button = statusItem.button else { return }
-        guard preferences.menuBarStyle == .lockAndBattery,
+        guard Format.barShowsLock(style: preferences.menuBarStyle, layout: preferences.menuBarLayout),
               let isLocked = data?.exteriorStatus?.isLocked
         else {
             button.title = title.isEmpty ? "" : " " + title
@@ -742,7 +736,7 @@ final class StatusItemController: NSObject {
 
     /// The panel's action seam, fixed once per controller. Every action routes back to the
     /// app shell exactly as it did through the old 15-closure init spread.
-    private func makePanelActions() -> PanelActions {
+    private func makePanelActions(close: @escaping () -> Void) -> PanelActions {
         PanelActions(
             onRefresh: { [weak self] in self?.onRefresh() },
             onSettings: { [weak self] in
@@ -750,7 +744,7 @@ final class StatusItemController: NSObject {
                 self.popover.performClose(nil)
                 self.onSettings()
             },
-            onClose: { [weak self] in self?.popover.performClose(nil) },
+            onClose: close,
             onCheckForUpdates: { [weak self] in self?.onCheckForUpdates() },
             onOpenUpdate: { [weak self] in self?.onOpenUpdate() },
             onRemoteCommand: { [weak self] cmd in self?.onRemoteCommand(cmd) },
@@ -809,7 +803,8 @@ final class StatusItemController: NSObject {
             for: data,
             style: preferences.menuBarStyle,
             unit: preferences.distanceUnit,
-            includeChargingContext: preferences.features.contains(.chargingDetails)
+            includeChargingContext: preferences.features.contains(.chargingDetails),
+            layout: preferences.menuBarLayout
         )
     }
 
@@ -850,5 +845,7 @@ extension StatusItemController: NSPopoverDelegate {
         // until the next panel session. The tree is rebuilt by `showPopover`.
         popover.contentViewController = nil
         panelModel = nil
+        // The panel opens without making the app active, so nothing else would share what changed on it.
+        SettingsSync.writeSoon(preferences)
     }
 }

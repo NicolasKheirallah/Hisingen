@@ -10,7 +10,7 @@ struct YearInReviewSheet: View {
     let history: HistoryWorkspace
     let vin: String
     @Environment(\.dismiss) private var dismiss
-    @State private var year = Calendar.current.component(.year, from: Date())
+    @State var year: Int
     @State private var loaded: YearInReview?
     @State private var notice: String?
 

@@ -2,7 +2,7 @@ import Foundation
 @testable import HisingenDomain
 @testable import HisingenSupport
 
-/// Writes one finished period's report into the reader's folder.
+/// Writes one finished period's report into the reader's folder as a PDF.
 ///
 /// The name depends only on the car and the period, so writing a period again replaces its file
 /// instead of adding a second one. A missing folder is an error rather than something to create:
@@ -13,7 +13,7 @@ struct ReportFileSaver: Sendable {
     static func fileName(_ report: PeriodReportInput) -> String {
         let car = VehicleOpaqueIdentifier.value(for: report.vin, byteCount: 3)
         let name = VehiclePeriodReport.fileName(report)
-        return name.replacingOccurrences(of: ".txt", with: "-\(report.period.cadence.rawValue)-\(car).txt")
+        return name.replacingOccurrences(of: ".txt", with: "-\(report.period.cadence.rawValue)-\(car).pdf")
     }
 
     /// How many finished periods are written after the folder comes back.
@@ -37,7 +37,6 @@ struct ReportFileSaver: Sendable {
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory),
               isDirectory.boolValue else { throw Unavailable() }
-        try Data(VehiclePeriodReport.text(report).utf8)
-            .write(to: folder.appendingPathComponent(fileName(report)), options: .atomic)
+        try ExportFileWriter.write(LogDocument.periodReport(report).pdfData(), to: folder.appendingPathComponent(fileName(report)))
     }
 }

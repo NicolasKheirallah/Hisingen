@@ -2,7 +2,7 @@ import Foundation
 @testable import HisingenSupport
 
 /// Journeys driven again and again, compared only with each other: the same direction, both ends
-/// close together and about the same length.
+/// close together or under the same name, and about the same length.
 enum RepeatedRoutes {
     static let minimumTrips = 3
     static let endToleranceMeters = 300.0
@@ -33,32 +33,52 @@ enum RepeatedRoutes {
     }
 
     /// Most driven first. A stretch without readings has no journey time, so it is left out.
-    static func routes(from trips: [TripHistoryEntry]) -> [Route] {
-        var groups: [[TripHistoryEntry]] = []
-        for trip in trips.sorted(by: { $0.startedAt < $1.startedAt })
-        where !trip.isReconciledGap && trip.startLatitude != nil && trip.endLatitude != nil
-            && trip.startLongitude != nil && trip.endLongitude != nil {
+    static func routes(from trips: [TripHistoryEntry], details: [String: TripDetails] = [:],
+                       places: [NamedPlace] = []) -> [Route] {
+        var groups: [(first: Journey, trips: [TripHistoryEntry])] = []
+        for trip in trips.sorted(by: { $0.startedAt < $1.startedAt }) where !trip.isReconciledGap {
+            let ends = TripEnds(trip, details: details[trip.id], places: places)
+            let journey = Journey(
+                start: End(name: ends.start, latitude: trip.startLatitude, longitude: trip.startLongitude),
+                end: End(name: ends.end, latitude: trip.endLatitude, longitude: trip.endLongitude), distanceKm: trip.distanceKm)
+            guard journey.start.isKnown, journey.end.isKnown else { continue }
             // Compared with the first of each group, so a group cannot drift down the road.
-            if let index = groups.firstIndex(where: { similar($0[0], trip) }) {
-                groups[index].append(trip)
+            if let index = groups.firstIndex(where: { $0.first.isSimilar(to: journey) }) {
+                groups[index].trips.append(trip)
             } else {
-                groups.append([trip])
+                groups.append((journey, [trip]))
             }
         }
-        return groups.filter { $0.count >= minimumTrips }
-            .map { Route(trips: $0.reversed()) }
+        return groups.filter { $0.trips.count >= minimumTrips }
+            .map { Route(trips: $0.trips.reversed()) }
             .sorted { ($0.trips.count, $0.latest.startedAt) > ($1.trips.count, $1.latest.startedAt) }
     }
 
-    private static func similar(_ a: TripHistoryEntry, _ b: TripHistoryEntry) -> Bool {
-        func near(_ latitude: Double?, _ longitude: Double?, _ otherLatitude: Double?, _ otherLongitude: Double?) -> Bool {
-            guard let latitude, let longitude, let otherLatitude, let otherLongitude else { return false }
+    private struct End {
+        let name: String?
+        let latitude: Double?
+        let longitude: Double?
+
+        var isKnown: Bool { name != nil || latitude != nil && longitude != nil }
+
+        /// By name when both ends have one, otherwise by position.
+        func isSame(as other: End) -> Bool {
+            if let name, let otherName = other.name { return name.caseInsensitiveCompare(otherName) == .orderedSame }
+            guard let latitude, let longitude, let otherLatitude = other.latitude, let otherLongitude = other.longitude else { return false }
             return NamedPlace(id: "", name: "", latitude: latitude, longitude: longitude)
                 .distanceMeters(latitude: otherLatitude, longitude: otherLongitude) <= endToleranceMeters
         }
-        return near(a.startLatitude, a.startLongitude, b.startLatitude, b.startLongitude)
-            && near(a.endLatitude, a.endLongitude, b.endLatitude, b.endLongitude)
-            && abs(a.distanceKm - b.distanceKm) <= max(0.5, a.distanceKm * distanceTolerance)
+    }
+
+    private struct Journey {
+        let start: End
+        let end: End
+        let distanceKm: Double
+
+        func isSimilar(to other: Journey) -> Bool {
+            start.isSame(as: other.start) && end.isSame(as: other.end)
+                && abs(distanceKm - other.distanceKm) <= max(0.5, distanceKm * distanceTolerance)
+        }
     }
 
     private static func median(_ values: [Double]) -> Double? {

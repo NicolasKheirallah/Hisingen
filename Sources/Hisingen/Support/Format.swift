@@ -145,7 +145,7 @@ enum Format {
 
     /// "+12%" / "−4%" – a real minus sign, locale digits, no separator drift.
     static func signedPercent(_ value: Double, decimals: Int = 0) -> String {
-        signedNumber(value, decimals: decimals) + "%"
+        L10n.format("%@%%", signedNumber(value, decimals: decimals))
     }
 
     /// Plain locale-aware decimal with no unit, e.g. a rate like "2.3".
@@ -153,9 +153,9 @@ enum Format {
         decimal(value, decimals: decimals)
     }
 
-    /// "92.4%" – unsigned, locale decimal.
+    /// "92.4%", or "92,4 %" where the language puts a space before the sign.
     static func percent(_ value: Double, decimals: Int = 0) -> String {
-        decimal(value, decimals: decimals) + "%"
+        L10n.format("%@%%", decimal(value, decimals: decimals))
     }
 
     /// "16 A" – locale digits, non-breaking space before the unit.
@@ -179,6 +179,11 @@ enum Format {
     static func currency(_ amount: Double, symbol: String?, decimals: Int = 2) -> String {
         let value = decimal(amount, decimals: decimals)
         guard let symbol, !symbol.isEmpty else { return value }
+        // A sign such as € or $ stands where the language writes it. Letters ("kr", "CHF") follow.
+        if symbol.allSatisfy({ !$0.isLetter }) {
+            let formatted = L10n.format("currency.symbolFirst", decimal(abs(amount), decimals: decimals), symbol)
+            return amount < 0 ? "−" + formatted : formatted
+        }
         return L10n.format("%@ %@", value, symbol)
     }
 

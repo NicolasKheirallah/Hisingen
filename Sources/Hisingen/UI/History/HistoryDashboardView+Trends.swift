@@ -55,7 +55,7 @@ extension HistoryDashboardView {
         let average = HistoryInsights.averageEfficiency(of: points)
         let median = Statistics.median(points.map(\.kwhPer100Km))
         let segmentByID = gapSegmentIndex(of: points, timestamp: \.timestamp)
-        let seasonal = HistoryInsights.seasonalEfficiency(from: telemetryRecords)
+        let seasonal = HistoryInsights.seasonalEfficiency(from: aggregateTrips)
         let slopePerDay = HistoryInsights.efficiencyTrendSlopePerDay(from: points)
         let smoothedBase: [SmoothedPoint] = points.count >= 8
             ? zip(points, Statistics.movingAverage(points.map(\.kwhPer100Km), windowSize: 5))
@@ -78,6 +78,7 @@ extension HistoryDashboardView {
                 }
                 let unit = preferences.energyConsumptionUnit
                 let plotAverage = average.map { unit.plotValue(kwhPer100Km: $0) }
+                let markers = chartMarkers(spanning: points.map(\.timestamp))
                 ChartSwitcher(.consumption) {
                     HistoryScrubChart(items: points, date: { $0.timestamp },
                                       callout: { "\(Format.dateFormatter.string(from: $0.timestamp)) · \(unit.format(kwhPer100Km: $0.kwhPer100Km))" },
@@ -117,7 +118,9 @@ extension HistoryDashboardView {
                                 .foregroundStyle(HisingenTheme.inkMuted)
                                 .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
                         }
+                        markerRules(markers)
                     }
+                    .chartYScale(domain: .automatic(includesZero: false))
                     .historyTimeAxis(spanning: points.map(\.timestamp))
                     .historyYAxis(unit.title)
                     .frame(height: chartHeight)
@@ -146,15 +149,14 @@ extension HistoryDashboardView {
                 if let median, let average, abs(median - average) > 0.5 {
                     Text(L10n.format("Typical drive: %@ (average is pulled by outlier trips)",
                                      preferences.energyConsumptionUnit.format(kwhPer100Km: median)))
-                        .hisType(.micro).foregroundStyle(.secondary)
+                        .hisType(.label).foregroundStyle(.secondary)
                 }
                 seasonalRow(seasonal)
                 costPerDistanceStat(averageKwhPer100Km: average)
                 energyUseByMonthSection
                 if state.hasFreshReading(.battery), let battery = state.energy.batteryPercentage,
                    let estimate = HistoryInsights.historicalRange(
-                    from: telemetryRecords, vin: state.identity.vin,
-                    usableCapacityKwh: history.usableCapacityKwh(vin: state.identity.vin, state: state),
+                    from: points, usableCapacityKwh: history.usableCapacityKwh(vin: state.identity.vin, state: state),
                     batteryPercentage: battery) {
                     Text(L10n.format("Range from recorded consumption: %@",
                                      Format.distance(km: estimate.typicalKm, unit: preferences.distanceUnit)))
@@ -163,17 +165,19 @@ extension HistoryDashboardView {
                                      Format.distance(km: estimate.shortestKm, unit: preferences.distanceUnit),
                                      Format.distance(km: estimate.longestKm, unit: preferences.distanceUnit),
                                      estimate.observationCount))
-                        .hisType(.micro).foregroundStyle(.secondary)
+                        .hisType(.label).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let slopePerDay {
                     let monthlySlope = slopePerDay * 30
                     Text(L10n.format("Trending %@ kWh/100km per month", Format.signedNumber(monthlySlope, decimals: 2)))
-                        .hisType(.micro, weight: .medium)
+                        .hisType(.label, weight: .medium)
                         .foregroundStyle(monthlySlope > 0.5 ? HisingenTheme.semanticWarning : .secondary)
                 }
-                Text(L10n.text("Vehicle-reported consumption between charges. Short drives and climate use raise it; motorway cruising lowers it."))
-                    .hisType(.micro).foregroundStyle(.secondary)
+                Text(presentation.efficiencyIsBetweenCharges
+                     ? L10n.text("Consumption from one charge to the next. Short drives and climate use raise it; motorway cruising lowers it.")
+                     : L10n.text("The car's own long-term average, which moves slowly. Consumption between charges appears after three recorded charges."))
+                    .hisType(.label).foregroundStyle(.secondary)
                     .hisCaptionLeading()
                     .fixedSize(horizontal: false, vertical: true)
                 dataConfidenceNote(for: points.map(\.timestamp))
@@ -233,7 +237,7 @@ extension HistoryDashboardView {
                                 y: .value(L10n.text("Consumption"), fuelUnit.plotValue(lPer100Km: point.kwhPer100Km)),
                                 series: .value(L10n.text("Segment"), segmentByID[point.id] ?? 0)
                             )
-                            .foregroundStyle(HisingenTheme.chartAttention)
+                            .foregroundStyle(HisingenTheme.chartPrimary)
                             .lineStyle(StrokeStyle(lineWidth: 1.5))
                             .interpolationMethod(.linear)
                             PointMark(
@@ -241,9 +245,10 @@ extension HistoryDashboardView {
                                 y: .value(L10n.text("Consumption"), fuelUnit.plotValue(lPer100Km: point.kwhPer100Km))
                             )
                             .symbolSize(14)
-                            .foregroundStyle(HisingenTheme.chartAttention)
+                            .foregroundStyle(HisingenTheme.chartPrimary)
                         }
                     }
+                    .chartYScale(domain: .automatic(includesZero: false))
                     .historyTimeAxis(spanning: points.map(\.timestamp))
                     .historyYAxis(fuelUnit.suffix)
                     .frame(height: chartHeight)
@@ -257,10 +262,10 @@ extension HistoryDashboardView {
                     .hisAnimation(Motion.progress, value: periodDataKey)
                 } alternative: { view in
                     consumptionAlternative(view, values: points.map { ($0.timestamp, fuelUnit.plotValue(lPer100Km: $0.kwhPer100Km)) },
-                                           unit: fuelUnit.suffix, color: HisingenTheme.chartAttention)
+                                           unit: fuelUnit.suffix, color: HisingenTheme.chartPrimary)
                 }
                 Text(L10n.text("Vehicle-reported litres per 100 km between fill-ups. Short, cold trips raise it."))
-                    .hisType(.micro).foregroundStyle(.secondary)
+                    .hisType(.label).foregroundStyle(.secondary)
                 dataConfidenceNote(for: points.map(\.timestamp))
             }
         }
@@ -315,7 +320,7 @@ extension HistoryDashboardView {
                 }
                 if monthly.count >= 2 {
                     // This chart ignores the period selector, so it says so where it is drawn.
-                    Text(L10n.text("All recorded history")).hisType(.caption).foregroundStyle(HisingenTheme.inkMuted)
+                    allTimeCaption
                     ChartSwitcher(.monthlyMileage) {
                         Chart(monthly) { bucket in
                             BarMark(
@@ -344,12 +349,17 @@ extension HistoryDashboardView {
                               Format.distance(km: kmPerDay, decimals: 1, unit: preferences.distanceUnit) + "/" + L10n.text("day"))
                 }
                 Text(L10n.text("Monthly totals and the daily average use all recorded odometer history, independent of the period selector above."))
-                    .hisType(.micro).foregroundStyle(.secondary)
+                    .hisType(.label).foregroundStyle(.secondary)
                     .hisCaptionLeading()
                     .fixedSize(horizontal: false, vertical: true)
                 dataConfidenceNote(for: allTimeOdometerPoints.map(\.timestamp))
             }
         }
+    }
+
+    /// For the charts that ignore the period, so they say so where they are drawn.
+    var allTimeCaption: some View {
+        Text(L10n.text("All recorded history")).hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
     }
 
     // MARK: - Battery health
@@ -369,7 +379,9 @@ extension HistoryDashboardView {
                     }
                 }
                 batteryLevelSection
-                if records.count >= 2 {
+                // Two estimates make a line, not a trend; the figures below carry them.
+                if records.count >= 3 {
+                    allTimeCaption
                     ChartSwitcher(.batteryHealth) {
                         batteryHealthReadings(records)
                     } alternative: { view in
@@ -497,7 +509,7 @@ extension HistoryDashboardView {
                                 .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
                                 .annotation(position: .top, alignment: .leading) {
                                     Text(L10n.text("Moderate"))
-                                        .hisType(.micro, weight: .medium)
+                                        .hisType(.label, weight: .medium)
                                         .foregroundStyle(HisingenTheme.semanticWarning)
                                 }
                         }
@@ -589,7 +601,7 @@ extension HistoryDashboardView {
                           info: L10n.text("Extrapolated from the observed filter-life decline between locally stored readings. Real wear depends on usage and conditions; treat it as a rough guide only."))
                 }
                 Text(L10n.text("Recorded from vehicle-reported CleanZone readings during normal refreshes. The provider keeps no history of its own, so coverage depends on how often Hisingen was running."))
-                    .hisType(.micro).foregroundStyle(.secondary)
+                    .hisType(.label).foregroundStyle(.secondary)
                     .hisCaptionLeading()
                     .fixedSize(horizontal: false, vertical: true)
                 dataConfidenceNote(for: chronological.map(\.timestamp))
@@ -598,87 +610,6 @@ extension HistoryDashboardView {
     }
 
     // MARK: - Automation
-
-    var automationHistoryCard: some View {
-        let stats = commandStatistics
-        let breakdown = Dictionary(grouping: commands, by: \.command)
-            .map { (command: $0.key, total: $0.value.count, failed: $0.value.filter { $0.status == "failed" }.count) }
-            .sorted { $0.total > $1.total }
-        let failures = commands.filter { $0.status == "failed" && ($0.errorMessage?.isEmpty == false) }.prefix(3)
-        return HistoryCardSurface {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    HistorySectionHeading(symbol: "command", title: L10n.text("Automation & Commands"), color: HisingenTheme.semanticWarning)
-                    Spacer()
-                    if let rate = stats.successRatePct {
-                        Text(Format.percent(rate))
-                            .hisType(.caption, weight: .semibold, design: .rounded)
-                            .monospacedDigit()
-                            .foregroundStyle(rate >= 90 ? HisingenTheme.semanticGood : HisingenTheme.semanticWarning)
-                    }
-                }
-                HStack(spacing: 12) {
-                    curveStat(L10n.text("Commands"), Format.count(stats.totalCount))
-                    if let mostUsed = stats.mostUsedCommand {
-                        curveStat(L10n.text("Most Used"), mostUsed.replacingOccurrences(of: "-", with: " ").capitalized)
-                    }
-                }
-                CommandTimingRows(history: history, commands: commands)
-                if breakdown.count > 1 {
-                    VStack(spacing: 3) {
-                        ForEach(breakdown.prefix(6), id: \.command) { row in
-                            HStack(spacing: 6) {
-                                Text(row.command.replacingOccurrences(of: "-", with: " ").capitalized)
-                                    .hisType(.micro)
-                                Spacer()
-                                if row.failed > 0 {
-                                    Text(L10n.format("%d failed", row.failed))
-                                        .hisType(.nano).foregroundStyle(HisingenTheme.semanticWarning)
-                                }
-                                Text(Format.count(row.total)).hisType(.micro, weight: .semibold).monospacedDigit()
-                            }
-                        }
-                    }
-                    .padding(.vertical, 2)
-                }
-                PaginatedSection(items: commands, pageSize: preferences.historyPageSize(for: .historyAutomations),
-                                 resetKeys: [periodLoadKey],
-                                 emptyMessage: L10n.text("No automations ran in this period.")) { visibleCommands, footer in
-                    ForEach(visibleCommands) { record in
-                        let outcome = auditOutcome(record.status)
-                        HStack(alignment: .top, spacing: 6) {
-                            HisSymbol(outcome.symbol)
-                                .foregroundStyle(outcome.color)
-                                .accessibilityHidden(true)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(record.command.replacingOccurrences(of: "-", with: " ").capitalized)
-                                    .hisType(.caption, weight: .medium)
-                                Text(outcome.label)
-                                    .hisType(.micro)
-                                    .foregroundStyle(HisingenTheme.inkMuted)
-                            }
-                            if let ms = record.durationMs {
-                                Text(L10n.format("%d ms", ms)).hisType(.nano).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Text(record.executedAt, style: .relative).hisType(.micro).foregroundStyle(.secondary)
-                        }
-                        .help(record.errorMessage ?? outcome.label)
-                    }
-                    footer
-                }
-                if !failures.isEmpty {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(L10n.text("Recent failures")).hisType(.nano, weight: .semibold).foregroundStyle(.secondary)
-                        ForEach(Array(failures), id: \.id) { record in
-                            Text("• " + (record.errorMessage ?? ""))
-                                .hisType(.nano).foregroundStyle(.secondary).lineLimit(2)
-                        }
-                    }
-                }
-            }
-        }
-    }
 
     func auditOutcome(_ status: String) -> (symbol: String, color: Color, label: String) {
         switch status {
@@ -726,6 +657,7 @@ extension HistoryDashboardView {
                         .monospacedDigit()
                 }
                 let tempUnit = preferences.temperatureUnit
+                allTimeCaption
                 ChartSwitcher(.cabinTemperature) {
                     HistoryScrubChart(items: plotted, date: { $0.timestamp },
                                       callout: { "\(Format.dateFormatter.string(from: $0.timestamp)) · \(Format.temperature(celsius: $0.interiorCelsius ?? 0, unit: tempUnit))" },
@@ -753,6 +685,7 @@ extension HistoryDashboardView {
                             .interpolationMethod(.linear)
                         }
                     }
+                    .chartYScale(domain: .automatic(includesZero: false))
                     .historyTimeAxis(spanning: plotted.map(\.timestamp))
                     .historyYAxis(tempUnit.suffix)
                     .frame(height: chartHeight * 0.9)
@@ -777,7 +710,7 @@ extension HistoryDashboardView {
                     cabinTemperatureAlternative(view, records: chronological)
                 }
                 Text(L10n.text("Recorded while the vehicle reported climate status. Setpoints appear dashed; gaps mean the car was asleep or not reporting."))
-                    .hisType(.micro).foregroundStyle(.secondary)
+                    .hisType(.label).foregroundStyle(.secondary)
                     .hisCaptionLeading()
                     .fixedSize(horizontal: false, vertical: true)
             }

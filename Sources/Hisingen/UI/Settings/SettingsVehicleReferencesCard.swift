@@ -2,185 +2,21 @@ import SwiftUI
 @testable import HisingenDomain
 @testable import HisingenSupport
 
+/// Values the car's service does not supply: the warranty start and the figures from its data sheet.
 @MainActor
 struct SettingsVehicleReferencesCard: View {
     let state: VehicleState?
+    let vin: String
     let binder: PreferenceBinder
 
-    @State private var hasWarrantyInServiceDate = false
-    @State private var warrantyInServiceDate = Date()
-    @State private var usableBatteryCapacityOverride = ""
-    @State private var wltpRangeOverride = ""
-    @State private var specificationValidationMessage: String?
+    private static let capacityRange = 5.0...200.0
+    private static let rangeKmRange = 50.0...1_200.0
 
     private var prefs: PreferencesStore { binder.preferences }
-    private var warrantyVIN: String { state?.identity.vin ?? prefs.vin }
-
-    private func saveSpecificationOverride(vin: String) {
-        func parsed(_ text: String, range: ClosedRange<Double>) -> Double? {
-            guard let value = NumberParsing.decimal(from: text),
-                  range.contains(value) else { return nil }
-            return value
-        }
-        let capacityText = usableBatteryCapacityOverride.trimmingCharacters(in: .whitespacesAndNewlines)
-        let rangeText = wltpRangeOverride.trimmingCharacters(in: .whitespacesAndNewlines)
-        let capacity = capacityText.isEmpty ? nil : parsed(capacityText, range: 5...200)
-        let referenceRange = rangeText.isEmpty ? nil : parsed(rangeText, range: 50...1_200)
-        guard capacityText.isEmpty || capacity != nil else {
-            specificationValidationMessage = L10n.text("Usable battery capacity must be between 5 and 200 kWh.")
-            return
-        }
-        guard rangeText.isEmpty || referenceRange != nil else {
-            specificationValidationMessage = L10n.text("WLTP reference range must be between 50 and 1,200 km.")
-            return
-        }
-        specificationValidationMessage = nil
-        let value = VehicleSpecificationOverride(
-            usableBatteryCapacityKwh: capacity,
-            wltpRangeKm: referenceRange
-        )
-        prefs.setVehicleSpecificationOverride(value.isEmpty ? nil : value, for: vin)
-        binder.notify(.presentation)
-    }
+    private var reference: VehicleSpecificationOverride? { prefs.vehicleSpecificationOverride(for: vin) }
 
     var body: some View {
-        if !warrantyVIN.isEmpty {
-            Card {
-                VStack(alignment: .leading, spacing: 10) {
-                    CardHeader(symbol: "list.bullet.rectangle", title: L10n.text("Vehicle References"), color: HisingenTheme.semanticActive)
-                    if !warrantyVIN.isEmpty, state?.maintenance.warranty == nil {
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(L10n.text("Warranty in-service date"))
-                                        .hisType(.label, weight: .medium)
-                                    Text(L10n.text("Not supplied by the vehicle API; enter the delivery/in-service date shown in your warranty documents."))
-                                        .hisType(.micro)
-                                        .foregroundStyle(.secondary)
-                                        .hisCaptionLeading()
-                                        .hisCaptionLeading()
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                                Spacer()
-                                Toggle("", isOn: Binding(
-                                    get: { hasWarrantyInServiceDate },
-                                    set: { enabled in
-                                        hasWarrantyInServiceDate = enabled
-                                        prefs.setWarrantyInServiceDate(enabled ? warrantyInServiceDate : nil, for: warrantyVIN)
-                                        binder.notify(.presentation)
-                                    }
-                                ))
-                                .labelsHidden()
-                                .toggleStyle(.switch)
-                                .controlSize(.mini)
-                                .accessibilityLabel(L10n.text("Warranty in-service date"))
-                            }
-                            if hasWarrantyInServiceDate {
-                                DatePicker(
-                                    L10n.text("In-Service Date"),
-                                    selection: Binding(
-                                        get: { warrantyInServiceDate },
-                                        set: { date in
-                                            warrantyInServiceDate = date
-                                            prefs.setWarrantyInServiceDate(date, for: warrantyVIN)
-                                            binder.notify(.presentation)
-                                        }
-                                    ),
-                                    in: ...Date(),
-                                    displayedComponents: .date
-                                )
-                                .datePickerStyle(.compact)
-                                .controlSize(.small)
-                                .transition(.hisDrop)
-                            }
-                        }
-                        .padding(8)
-                        .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 0, style: .continuous))
-                        .hisAnimation(Motion.layout, value: hasWarrantyInServiceDate)
-                    }
-
-                    if !warrantyVIN.isEmpty, state?.powertrain.hasElectricRange == true {
-                        VStack(alignment: .leading, spacing: 7) {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(L10n.text("Exact vehicle references"))
-                                        .hisType(.label, weight: .medium)
-                                    Text(L10n.text("Optional VIN-specific values from the vehicle specification sheet. These replace broad model-family references in calculated range and SoH estimates."))
-                                        .hisType(.micro)
-                                        .foregroundStyle(.secondary)
-                                        .hisCaptionLeading()
-                                        .hisCaptionLeading()
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                                Spacer(minLength: 8)
-                                InformationButton(message: L10n.text("User-entered reference data is always labelled as such. It does not become provider telemetry or a measured battery value."))
-                            }
-                            HStack {
-                                Text(L10n.text("Usable battery capacity"))
-                                    .hisType(.caption)
-                                Spacer()
-                                HisTextField(L10n.text("Automatic"), text: $usableBatteryCapacityOverride)
-                                    .frame(width: 70)
-                                    .multilineTextAlignment(.trailing)
-                                    .onSubmit { saveSpecificationOverride(vin: warrantyVIN) }
-                                Text(L10n.text("kWh")).hisType(.micro).foregroundStyle(.secondary)
-                            }
-                            HStack {
-                                Text(L10n.text("WLTP reference range"))
-                                    .hisType(.caption)
-                                Spacer()
-                                HisTextField(L10n.text("Automatic"), text: $wltpRangeOverride)
-                                    .frame(width: 70)
-                                    .multilineTextAlignment(.trailing)
-                                    .onSubmit { saveSpecificationOverride(vin: warrantyVIN) }
-                                Text("km").hisType(.micro).foregroundStyle(.secondary)
-                            }
-                            if let specificationValidationMessage {
-                                InlineValidationLabel(message: specificationValidationMessage)
-                            }
-                            HStack {
-                                Spacer()
-                                Button(L10n.text("Apply References")) {
-                                    saveSpecificationOverride(vin: warrantyVIN)
-                                }
-                                .controlSize(.small)
-                                if !usableBatteryCapacityOverride.isEmpty || !wltpRangeOverride.isEmpty {
-                                    Button(L10n.text("Reset")) {
-                                        usableBatteryCapacityOverride = ""
-                                        wltpRangeOverride = ""
-                                        saveSpecificationOverride(vin: warrantyVIN)
-                                    }
-                                    .controlSize(.small)
-                                    .transition(.opacity)
-                                }
-                            }
-                        }
-                        .padding(8)
-                        .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 0, style: .continuous))
-                        // Both override texts feed the Reset button's visibility; keying
-                        // on their emptiness animates its appear/disappear as one.
-                        .animation(Motion.resolve(Motion.layout),
-                                   value: usableBatteryCapacityOverride.isEmpty && wltpRangeOverride.isEmpty)
-                    }
-                    if state?.powertrain.hasElectricRange != true && state?.maintenance.warranty != nil {
-                        Text(L10n.text("This vehicle has no editable warranty or battery references."))
-                            .hisType(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-            .task(id: warrantyVIN) {
-                let savedDate = prefs.warrantyInServiceDate(for: warrantyVIN)
-                hasWarrantyInServiceDate = savedDate != nil
-                warrantyInServiceDate = savedDate ?? Date()
-                let reference = prefs.vehicleSpecificationOverride(for: warrantyVIN)
-                usableBatteryCapacityOverride = reference?.usableBatteryCapacityKwh
-                    .map { String(format: "%.1f", locale: L10n.displayLocale, $0) } ?? ""
-                wltpRangeOverride = reference?.wltpRangeKm
-                    .map { String(format: "%.0f", locale: L10n.displayLocale, $0) } ?? ""
-                specificationValidationMessage = nil
-            }
-        } else {
+        if vin.isEmpty {
             UnavailableFeatureCard(
                 symbol: "car",
                 title: L10n.text("Vehicle References"),
@@ -189,6 +25,104 @@ struct SettingsVehicleReferencesCard: View {
                 message: L10n.text("Connect an account and choose a vehicle to edit its references."),
                 state: .unavailable
             )
+        } else {
+            let hasBattery = state?.powertrain.hasElectricRange == true
+            let needsWarranty = state?.maintenance.warranty == nil
+            SettingsCard(L10n.text("Vehicle References"), accessory: {
+                if reference != nil {
+                    Button(L10n.text("Reset")) { save(nil) }
+                        .buttonStyle(.hisSecondary)
+                        .controlSize(.small)
+                }
+            }, content: {
+                if needsWarranty { warranty }
+                if hasBattery { specification }
+                if !needsWarranty, !hasBattery {
+                    SettingsNote(L10n.text("This vehicle has no editable warranty or battery references."))
+                }
+            })
+            .id(vin)
         }
+    }
+
+    // MARK: Warranty
+
+    @ViewBuilder
+    private var warranty: some View {
+        let date = prefs.warrantyInServiceDate(for: vin)
+        SettingsToggleRow(
+            L10n.text("Warranty in-service date"),
+            detail: L10n.text("The car does not report it. Use the delivery date in your warranty papers."),
+            isOn: Binding(get: { date != nil }, set: { saveWarranty($0 ? Date() : nil) }))
+        if let date {
+            SettingsRow(L10n.text("In-service date"), isDependent: true) {
+                DatePicker("", selection: Binding(get: { date }, set: { saveWarranty($0) }), in: ...Date(), displayedComponents: .date)
+                    .labelsHidden()
+                    .datePickerStyle(.compact)
+                    .controlSize(.small)
+                    .accessibilityLabel(L10n.text("In-service date"))
+            }
+            .transition(.hisDrop)
+        }
+    }
+
+    private func saveWarranty(_ date: Date?) {
+        withAnimation(Motion.resolve(Motion.layout)) {
+            prefs.setWarrantyInServiceDate(date, for: vin)
+            binder.bump()
+        }
+        binder.notify(.presentation)
+    }
+
+    // MARK: Data sheet
+
+    @ViewBuilder
+    private var specification: some View {
+        let unit = prefs.distanceUnit
+        SettingsGroupHeading(L10n.text("From the data sheet"))
+        SettingsNote(L10n.text("Used for range and battery health instead of the figures for the whole model family."))
+        SettingsFieldRow(
+            L10n.text("Usable battery capacity"), placeholder: L10n.text("Automatic"), unit: L10n.text("kWh"),
+            value: reference?.usableBatteryCapacityKwh.map { Format.number($0, decimals: 1) } ?? ""
+        ) { text in
+            guard let value = Self.parse(text, in: Self.capacityRange) else {
+                return L10n.text("Usable battery capacity must be between 5 and 200 kWh.")
+            }
+            save(VehicleSpecificationOverride(usableBatteryCapacityKwh: value.number, wltpRangeKm: reference?.wltpRangeKm))
+            return nil
+        }
+        SettingsFieldRow(
+            L10n.text("WLTP reference range"), placeholder: L10n.text("Automatic"), unit: unit.suffix,
+            value: reference?.wltpRangeKm.map { Format.number(unit.convert(km: $0), decimals: 0) } ?? ""
+        ) { text in
+            let factor = unit.convert(km: 1.0)
+            let bounds = (Self.rangeKmRange.lowerBound * factor)...(Self.rangeKmRange.upperBound * factor)
+            guard let value = Self.parse(text, in: bounds) else {
+                return L10n.format("WLTP reference range must be between %@ and %@.",
+                                   Format.distance(km: Int(Self.rangeKmRange.lowerBound), unit: unit),
+                                   Format.distance(km: Int(Self.rangeKmRange.upperBound), grouped: true, unit: unit))
+            }
+            save(VehicleSpecificationOverride(usableBatteryCapacityKwh: reference?.usableBatteryCapacityKwh,
+                                              wltpRangeKm: value.number.map { $0 / factor }))
+            return nil
+        }
+    }
+
+    struct Entry: Equatable {
+        /// Nil is "automatic".
+        let number: Double?
+    }
+
+    /// An empty field means "automatic", which is an answer; nil means the text is not one.
+    static func parse(_ text: String, in range: ClosedRange<Double>) -> Entry? {
+        if text.isEmpty { return Entry(number: nil) }
+        guard let value = NumberParsing.decimal(from: text), range.contains(value) else { return nil }
+        return Entry(number: value)
+    }
+
+    private func save(_ value: VehicleSpecificationOverride?) {
+        prefs.setVehicleSpecificationOverride(value?.isEmpty == false ? value : nil, for: vin)
+        binder.bump()
+        binder.notify(.presentation)
     }
 }

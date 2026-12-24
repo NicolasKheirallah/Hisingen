@@ -152,7 +152,7 @@ extension Palette {
     static let hisingen = Palette(
         theme: .hisingen,
         name: L10n.text("Hisingen"),
-        subtitle: L10n.text("Monochrome panels, high-contrast type, Scandinavian minimalism"),
+        subtitle: L10n.text("Neutral greys with one warm orange signal"),
         category: .brand,
         accentHex: "#FFAA7A",
         swatches: ["#FFAA7A", "#F7F7F7", "#151515"],
@@ -175,7 +175,7 @@ extension Palette {
     static let polestar = Palette(
         theme: .polestar,
         name: L10n.text("Monochrome Precision"),
-        subtitle: L10n.text("Monochrome panels, high-contrast type, Scandinavian minimalism"),
+        subtitle: L10n.text("Pure black and white, no accent colour"),
         category: .brand,
         accentHex: "#000000",
         swatches: ["#FFFFFF", "#EFEFEF", "#000000"],
@@ -194,7 +194,7 @@ extension Palette {
     static let volvo = Palette(
         theme: .volvo,
         name: L10n.text("Heritage Blue"),
-        subtitle: L10n.text("Blue accents, calm surfaces, clear typographic contrast"),
+        subtitle: L10n.text("Deep blue on cool grey"),
         category: .brand,
         accentHex: "#005B94",
         swatches: ["#005B94", "#003057", "#F4F6F9"],
@@ -213,7 +213,7 @@ extension Palette {
     static let nordicNight = Palette(
         theme: .nordicNight,
         name: L10n.text("Nordic Night"),
-        subtitle: L10n.text("Pitch OLED black, electric cyan glow, modern dark style"),
+        subtitle: L10n.text("Cyan, on pure black in dark mode"),
         category: .dark,
         accentHex: "#00E5FF",
         swatches: ["#00E5FF", "#0A192F", "#000000"],
@@ -232,7 +232,7 @@ extension Palette {
     static let aurora = Palette(
         theme: .aurora,
         name: L10n.text("Aurora Borealis"),
-        subtitle: L10n.text("Deep midnight slate with radiant northern lights emerald"),
+        subtitle: L10n.text("Green, on slate blue in dark mode"),
         category: .nature,
         accentHex: "#00E676",
         swatches: ["#00E676", "#1DE9B6", "#0B132B"],
@@ -270,7 +270,7 @@ extension Palette {
     static let circuitBlue = Palette(
         theme: .circuitBlue,
         name: L10n.text("Circuit Blue"),
-        subtitle: L10n.text("Championship blue, crisp track geometry"),
+        subtitle: L10n.text("Bright blue, on navy in dark mode"),
         category: .sport,
         accentHex: "#0090D0",
         swatches: ["#0090D0", "#00B4D8", "#0A0F1A"],
@@ -289,7 +289,7 @@ extension Palette {
     static let forest = Palette(
         theme: .forest,
         name: L10n.text("Gothenburg Forest"),
-        subtitle: L10n.text("Swedish pine and eucalyptus earth tones, organic soft feel"),
+        subtitle: L10n.text("Pine green, on green-black in dark mode"),
         category: .nature,
         accentHex: "#4CAF50",
         swatches: ["#2E7D32", "#4CAF50", "#0D1F0F"],
@@ -308,7 +308,7 @@ extension Palette {
     static let sandDune = Palette(
         theme: .sandDune,
         name: L10n.text("Sand Dune"),
-        subtitle: L10n.text("Warm desert sand and titanium champagne minimalism"),
+        subtitle: L10n.text("Sand and bronze"),
         category: .brand,
         accentHex: "#C5A059",
         swatches: ["#C5A059", "#E0C097", "#1E1B18"],

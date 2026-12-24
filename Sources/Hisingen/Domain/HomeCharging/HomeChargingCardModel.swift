@@ -130,6 +130,18 @@ struct HomeChargingCardModel: Equatable {
     var actions: [Action]
     var accessibilitySummary: String
 
+    /// What VoiceOver is told when a charger command moves on. Sending is left out: the press
+    /// that caused it was just read.
+    func announcement(for phase: HomeChargerCommandTracker.Phase) -> String? {
+        switch phase {
+        case .idle, .sending: return nil
+        case .confirmed(_, _, .charging): return L10n.text("Charging started")
+        case .confirmed(_, _, .stopped): return L10n.text("Charging paused")
+        case .awaitingCharger, .rejected, .unconfirmed, .confirmed:
+            return notice.map { [$0.text, $0.detail].compactMap { $0 }.joined(separator: ". ") }
+        }
+    }
+
     static func make(_ input: HomeChargingCardInput) -> HomeChargingCardModel {
         let zone = input.pairing.timeZone
         let now = input.now

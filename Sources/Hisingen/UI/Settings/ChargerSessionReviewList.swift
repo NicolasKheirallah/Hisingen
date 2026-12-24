@@ -19,10 +19,10 @@ struct ChargerSessionReviewList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if !open.isEmpty {
-                Text(L10n.text("Sessions Without a Car")).hisType(.body, weight: .medium)
+                Text(L10n.text("Sessions Without a Car")).hisType(.subhead).foregroundStyle(HisingenTheme.ink)
                     .accessibilityAddTraits(.isHeader)
                 Text(L10n.text("Choose the car that charged, or Guest to keep the session out of every car’s history."))
-                    .hisType(.caption).foregroundStyle(HisingenTheme.inkMuted)
+                    .hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
                 ForEach(open) { row($0) }
             }
@@ -32,6 +32,7 @@ struct ChargerSessionReviewList: View {
                 } label: {
                     Text(L10n.text("Sessions You Assigned")).hisType(.body)
                 }
+                .disclosureGroupStyle(WholeRowDisclosureStyle())
             }
         }
         .task(id: model.historyRevision) { reviews = await model.sessionsForReview() }
@@ -59,21 +60,19 @@ struct ChargerSessionReviewList: View {
                     .controlSize(.small)
                     .accessibilityLabel(L10n.format("Undo choice for %@", Self.title(review.session)))
             } else {
-                Menu(L10n.text("Choose")) {
+                SettingsMenu(L10n.text("Choose"), name: L10n.format("Choose car for %@", Self.title(review.session))) {
                     ForEach(vins, id: \.self) { vin in
                         Button(vehicleTitle(vin)) { model.settleSession(review.id, vin: vin) }
                     }
                     Divider()
                     Button(L10n.text("Guest")) { model.settleSession(review.id, vin: nil) }
                 }
-                .fixedSize()
-                .accessibilityLabel(L10n.format("Choose car for %@", Self.title(review.session)))
             }
         }
     }
 
     private func caption(_ text: String) -> some View {
-        Text(text).hisType(.caption).foregroundStyle(HisingenTheme.inkMuted)
+        Text(text).hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
             .fixedSize(horizontal: false, vertical: true)
     }
 

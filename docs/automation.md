@@ -11,7 +11,7 @@ You can run Hisingen's readings and commands from schedules, Apple Shortcuts, li
 
 ## Scheduled and triggered actions
 
-Set these up in **Settings → Features → Automations**. Nothing runs until you add it. The Mac must be awake and Hisingen must be open.
+Set these up in **Settings → Automations**. Nothing runs until you add it. The Mac must be awake and Hisingen must be open.
 
 | Type | What starts it |
 |---|---|
@@ -39,9 +39,9 @@ This needs full calendar access, because macOS write-only access does not let an
 | Group | Actions |
 |---|---|
 | Status | Get Vehicle Battery, Get Vehicle Status, Get Garage Status, Get Charging Status, Get Recent Trip Summary, Get Energy Breakdown, Get Tire Pressures, Where Is My Car, Refresh Vehicle Data |
-| Charging | Set Charge Target, Set Charging Current, Charge Now, Resume Charging Schedule |
+| Charging | Set Charge Limit, Set Charging Current, Charge Now, Resume Charging Schedule |
 | Home charging | Get Electricity Price, Get Cheapest Charging Window, Get Home Charger Status, Start Home Charger, Pause Home Charger |
-| Climate | Start Cabin Climate, Stop Cabin Climate, Start Cabin Pre-Cleaning, Stop Cabin Pre-Cleaning, Start Engine, Stop Engine |
+| Climate | Start Cabin Climate, Stop Cabin Climate, Start Air Cleaning, Stop Air Cleaning, Start Engine, Stop Engine |
 | Security | Lock Vehicle, Unlock Vehicle, Flash Vehicle Lights, Honk and Flash Vehicle |
 
 Each car action has a **Car** field that lists your cars, and a **Vehicle** text field that older shortcuts use. A picked car wins over the text. Cars that share a nickname are listed with the last four characters of their VIN.
@@ -50,7 +50,7 @@ Get Vehicle Battery, Get Vehicle Status and Get Charging Status also show a card
 
 A command action hands the request to Hisingen and does not claim that the car has changed. The app reports the provider's result.
 
-The **Hisingen Focus filter** in System Settings applies a vehicle and notification choice while a Focus is on.
+The **Hisingen Focus filter** in System Settings applies a vehicle and notification choice while a Focus is on. It can also switch to a saved layout, which is replaced by your own arrangement again when the Focus ends. A car the Focus muted gets its alerts back then, and one you muted yourself stays muted.
 
 ## Links
 
@@ -66,14 +66,14 @@ Hisingen registers the `hisingen://` URL scheme. Because a link comes from outsi
 | `hisingen://honk-flash` | Honk and flash | Volvo, Polestar |
 | `hisingen://engine/start?minutes=15` | Start the engine for 5, 10 or 15 minutes | Volvo |
 | `hisingen://engine/stop` | Stop the engine | Volvo |
-| `hisingen://precleaning/start` | Start cabin pre-cleaning | Polestar |
-| `hisingen://precleaning/stop` | Stop cabin pre-cleaning | Polestar |
+| `hisingen://precleaning/start` | Start air cleaning | Polestar |
+| `hisingen://precleaning/stop` | Stop air cleaning | Polestar |
 | `hisingen://windows/open` | Open all windows | Polestar |
 | `hisingen://windows/close` | Close all windows | Polestar |
 | `hisingen://tailgate/open` | Open the tailgate | Polestar |
 | `hisingen://tailgate/close` | Close the tailgate | Polestar |
 | `hisingen://trunk/unlock` | Unlock the trunk | Polestar |
-| `hisingen://charge-target?percent=80` | Set the charge target, 40 to 100% | Polestar |
+| `hisingen://charge-target?percent=80` | Set the charge limit, 40 to 100% | Polestar |
 | `hisingen://charge-limit?amps=16` | Set the charging current, 6 to 32 A | Polestar |
 | `hisingen://charging/override-start` | Charge now, overriding the schedule | Polestar |
 | `hisingen://charging/override-stop` | Resume the charging schedule | Polestar |
@@ -81,7 +81,9 @@ Hisingen registers the `hisingen://` URL scheme. Because a link comes from outsi
 | `hisingen://ota/install` | Install software now | Polestar |
 | `hisingen://ota/cancel` | Cancel the software installation | Polestar |
 
-Add `vin=` to a link to send it to a car other than the selected one. Temperature, charge target and current are limited to the ranges shown. An engine time or a software delay that is not listed is refused. A command the brand or the car does not support shows a notice and is not sent.
+`hisingen://settings` opens Settings, and `hisingen://settings/<page>` opens one page: `overview`, `accounts`, `vehicles`, `features`, `appearance`, `menuBarPanel`, `tabsAndCards`, `general`, `electricity`, `automations`, `notifications`, `privacyData` or `updates`. These links change nothing, so they do not ask.
+
+Add `vin=` to a link to send it to a car other than the selected one. Temperature, charge limit and current are limited to the ranges shown. An engine time or a software delay that is not listed is refused. A command the brand or the car does not support shows a notice and is not sent.
 
 Polestar commands need a Polestar ID or Augmented connection. The Developer Portal connection is read-only.
 

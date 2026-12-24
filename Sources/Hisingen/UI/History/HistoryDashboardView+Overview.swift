@@ -12,7 +12,20 @@ extension HistoryDashboardView {
 
     var periodPicker: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .bottom, spacing: 10) {
+            if usesPages {
+                HStack(alignment: .bottom, spacing: 4) {
+                    UnderlineSegments(
+                        options: LogPage.allCases.map { ($0, $0.title) },
+                        selection: $page,
+                        accessibilityLabel: L10n.text("Log page")
+                    )
+                    logSearchButton
+                    logMenu
+                }
+            }
+            // Reports covers a week, a month or a year of its own, so the period stands above the other pages.
+            if !usesPages || page != .reports {
+            HStack(alignment: .center, spacing: 10) {
                 // Custom is the last period, not a separate calendar glyph: choosing it opens the
                 // range editor, and the period only becomes Custom once a range is applied.
                 UnderlineSegments(
@@ -32,6 +45,7 @@ extension HistoryDashboardView {
                     subject: L10n.text("History Period")
                 )
             }
+            }
 
             // History describes energy, cost and range, and it was the one data surface that never
             // said whether the snapshot behind those numbers was current. Info, the Vehicle tab and
@@ -39,12 +53,12 @@ extension HistoryDashboardView {
             if state.hasOldData() || state.freshness.isCached {
                 HStack(spacing: 4) {
                     Image(systemName: state.freshness.isCached ? "wifi.slash" : "moon.stars")
-                        .hisType(.micro)
+                        .hisType(.label)
                         .accessibilityHidden(true)
                     Text(state.freshness.isCached
                          ? L10n.text("Showing an offline copy")
                          : state.freshnessDescription)
-                        .hisType(.micro, weight: .semibold)
+                        .hisType(.label, weight: .semibold)
                         .lineLimit(1)
                         .minimumScaleFactor(0.9)
                         .truncationMode(.middle)
@@ -57,17 +71,27 @@ extension HistoryDashboardView {
                                  ? HisingenTheme.semanticWarning : HisingenTheme.inkMuted)
             }
 
-            HStack(alignment: .bottom, spacing: 4) {
+            if usesPages, page == .timeline {
                 UnderlineSegments(
-                    options: HistorySectionGroup.allCases.map { ($0, $0.title) },
-                    selection: $sectionGroup,
-                    accessibilityLabel: L10n.text("History section category")
+                    options: TimelineFilter.allCases.map { ($0, $0.title) },
+                    selection: $timelineFilter,
+                    accessibilityLabel: L10n.text("Timeline entries")
                 )
-                logSearchButton
-                logMenu
+            } else if !usesPages || page == .trends {
+                HStack(alignment: .bottom, spacing: 4) {
+                    UnderlineSegments(
+                        options: trendGroups.map { ($0, $0.title) },
+                        selection: $sectionGroup,
+                        accessibilityLabel: L10n.text("History section category")
+                    )
+                    if !usesPages {
+                        logSearchButton
+                        logMenu
+                    }
+                }
             }
 
-            if period == .custom || snapshot.truncated {
+            if (period == .custom || snapshot.completeSince != nil), !usesPages || page != .reports {
                 HStack(spacing: 4) {
                     if period == .custom {
                         Text(L10n.format("Custom range: %@–%@",
@@ -77,8 +101,8 @@ extension HistoryDashboardView {
                             .foregroundStyle(HisingenTheme.inkMuted)
                     }
                     Spacer()
-                    if snapshot.truncated {
-                        Text(L10n.text("Older rows beyond the cap are not shown."))
+                    if let since = snapshot.completeSince {
+                        Text(L10n.format("Showing entries from %@ onward", Format.dateFormatter.string(from: since)))
                             .hisType(.caption)
                             .foregroundStyle(HisingenTheme.semanticWarning)
                     }
@@ -87,6 +111,13 @@ extension HistoryDashboardView {
         }
         // On the cards' own text edge, so the filters and what they filter line up.
         .padding(.horizontal, HisingenTheme.cardPadding)
+    }
+
+    /// What the period is called on the page: its name, or the dates of a custom one.
+    var periodTitle: String {
+        guard period == .custom else { return L10n.text(period.rawValue) }
+        let first = min(customRangeStart, customRangeEnd), last = max(customRangeStart, customRangeEnd)
+        return "\(Format.dateFormatter.string(from: first))–\(Format.dateFormatter.string(from: last))"
     }
 
     var customRangePopover: some View {
@@ -112,119 +143,9 @@ extension HistoryDashboardView {
         .frame(width: 260)
     }
 
-    // MARK: - Overview
+    // MARK: - Export
 
-    var overviewCard: some View {
-        let totalDistance = aggregateTrips.reduce(0) { $0 + $1.distanceKm }
-        let drivingTime = aggregateTrips.reduce(0) { $0 + $1.duration }
-        let energy = chargingSessions.reduce(0) { $0 + $1.energyDeliveredKwh }
-        let estimatedCost = aggregateChargingCost()
-        let serviceProjection = HistoryInsights.projectService(
-            currentOdometerKm: state.maintenance.odometerKm.map(Double.init),
-            distanceToServiceKm: state.maintenance.service.distanceToServiceKm,
-            daysToService: state.maintenance.service.daysToService,
-            odometerPoints: allTimeOdometerPoints
-        )
-        return Card {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    CardHeader(symbol: "chart.xyaxis.line", title: L10n.text("History Overview"), color: HisingenTheme.chartInfo)
-                    Spacer()
-                    if state.powertrain.hasCombustionEngine && !draws(.historyRecentFills) {
-                        Button { showFuelSheet = true } label: {
-                            Label(L10n.text("Add Fuel"), hisSymbol: "his.fillUp")
-                                .hisType(.caption, weight: .medium)
-                        }
-                        .buttonStyle(.pressable)
-                        .help(L10n.text("Log a fill-up so fuel spend is included in cost estimates"))
-                    }
-                    if !showsHistoryExportHeader { exportMenu }
-                }
-                if !aggregateTrips.isEmpty {
-                    HStack(spacing: 10) {
-                        metric(L10n.text("Distance"), Format.distance(km: totalDistance, decimals: 1, unit: preferences.distanceUnit), "road.lanes")
-                        metricColumnDivider
-                        metric(L10n.text("Trips"), Format.count(aggregateTrips.count), "car.side")
-                        metricColumnDivider
-                        metric(L10n.text("Driving"), Format.shortDuration(minutes: Int(drivingTime / 60)), "clock")
-                    }
-                } else if chargingSessions.isEmpty {
-                    Text(L10n.text("No trips were recorded in this period."))
-                        .hisType(.body)
-                }
-                if !chargingSessions.isEmpty && (aggregateTrips.isEmpty || !showsChargingSummary) {
-                    HStack(spacing: 10) {
-                        metric(L10n.text("Charge Sessions"), Format.count(chargingSessions.count), "bolt")
-                        metricColumnDivider
-                        metric(L10n.text("Estimated Energy"), Format.energyKwh(energy), "bolt.circle")
-                        metricColumnDivider
-                        metric(
-                            L10n.text("Estimated Cost"),
-                            estimatedCost.map { Format.currency($0.amount, symbol: $0.currency) } ?? "–",
-                            "creditcard"
-                        )
-                    }
-                    if estimatedCost == nil, !chargingSessions.isEmpty, !hasChargingCostWithUnknownCurrency {
-                        footnote("exclamationmark.triangle",
-                                 L10n.text("Charging cost spans multiple currencies, so it is not totalled here. See the per-location breakdown below."))
-                    }
-                }
-                // No fail-open `?? Date()`. It read as a real projection of "today", which is the
-                // one answer a service date must never invent; a missing date is stated as missing.
-                if let serviceProjection, serviceProjection.projectedDate != nil
-                    || serviceProjection.projectedOdometerKm != nil {
-                    HStack(spacing: 5) {
-                        HisSymbol("wrench.and.screwdriver")
-                            .hisType(.caption).foregroundStyle(HisingenTheme.accent)
-                        Text(serviceProjection.projectedDate.map {
-                            L10n.format("Next service projected around %@",
-                                        Format.dateFormatter.string(from: $0))
-                        } ?? L10n.text("Next service projection has no date."))
-                            .hisType(.micro).foregroundStyle(.secondary)
-                        if let odo = serviceProjection.projectedOdometerKm {
-                            Text("· " + Format.distance(km: Int(odo.rounded()), unit: preferences.distanceUnit))
-                                .hisType(.micro).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-                if state.powertrain.hasCombustionEngine {
-                    let hybrid = HybridCosts.build(months: lifetime.months, fills: lifetime.fuelEntries,
-                                                   currency: preferences.currencySymbol)
-                    // A car that never plugs in has nothing to put beside its fuel.
-                    if hybrid.electricityKwh > 0 { HybridCostSection(preferences: preferences, costs: hybrid) }
-                }
-                let lifetimePrice = effectiveLifetimePricePerKwh()
-                if let use = lifetime.comparableUse, lifetimePrice > 0, !state.powertrain.hasCombustionEngine {
-                    PetrolComparisonSection(preferences: preferences, since: use.since, distanceKm: use.distanceKm,
-                                            chargingCost: use.energyKwh * lifetimePrice)
-                }
-                let lifetimeCostPerKm = lifetime.comparableUse.flatMap {
-                    HistoryInsights.costPerKm(electricSpend: $0.energyKwh * lifetimePrice,
-                                              distanceKm: $0.distanceKm, fuelCost: $0.fuelCost)
-                }
-                if let costPerKm = lifetimeCostPerKm, lifetimePrice > 0 {
-                    let perUnit = preferences.distanceUnit == .kilometers
-                        ? costPerKm
-                        : costPerKm / UnitConversion.milesPerKilometer
-                    HStack(spacing: 5) {
-                        HisSymbol("speedometer")
-                            .hisType(.caption).foregroundStyle(HisingenTheme.accent)
-                        Text(L10n.format("Lifetime charging cost ≈ %@ per %@",
-                                         Format.currency(perUnit, symbol: preferences.currencySymbol, decimals: 3),
-                                         preferences.distanceUnit == .kilometers ? "km" : "mi"))
-                            .hisType(.micro).foregroundStyle(.secondary)
-                        Text(L10n.text("(estimated)")).hisType(.nano).foregroundStyle(.secondary)
-                        Spacer()
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-            }
-        }
-    }
-
-    private enum WorkspaceExportFormat {
+    enum WorkspaceExportFormat {
         case csv
         case xlsx
     }
@@ -254,7 +175,7 @@ extension HistoryDashboardView {
     /// One path for every export entry: the workspace decides how the CSV is built
     /// (period rows it is handed, or a full-history ledger query off-main). The workbook is
     /// derived from that same CSV, so the two formats cannot describe different rows.
-    private func exportThroughWorkspace(_ kind: HistoryWorkspace.ExportKind, name: String,
+    func exportThroughWorkspace(_ kind: HistoryWorkspace.ExportKind, name: String,
                                         scope: HistoryWorkspace.ExportScope = .fullHistory,
                                         format: WorkspaceExportFormat = .csv) {
         let vin = state.identity.vin
@@ -285,7 +206,7 @@ extension HistoryDashboardView {
 
     /// GPS tracks for the trips in scope. A trip whose row has no position is skipped by the
     /// builder, so a trackless trip leaves no point at 0,0 behind.
-    private func exportTripTracks(scope: HistoryWorkspace.ExportScope) {
+    func exportTripTracks(scope: HistoryWorkspace.ExportScope) {
         let vin = state.identity.vin
         let periodTrips = aggregateTrips
         let vehicle = vehicleExportName
@@ -297,141 +218,26 @@ extension HistoryDashboardView {
         }
     }
 
-    var exportMenu: some View {
-        Menu {
-            Menu(L10n.text("Selected Period (CSV)")) {
-                Button(L10n.text("Trips")) {
-                    exportThroughWorkspace(.trips, name: "Trips", scope: .selectedPeriod)
-                }
-                .disabled(aggregateTrips.isEmpty)
-                Button(L10n.text("Charging Sessions")) {
-                    exportThroughWorkspace(.chargingSessions, name: "Charging-Sessions", scope: .selectedPeriod)
-                }
-                .disabled(chargingSessions.isEmpty)
-            }
-
-            Menu(L10n.text("Full History (CSV)")) {
-                Button(L10n.text("Trips")) { exportThroughWorkspace(.trips, name: "Trips") }
-                Button(L10n.text("Charging Sessions")) {
-                    exportThroughWorkspace(.chargingSessions, name: "Charging-Sessions")
-                }
-                Button(L10n.text("Battery Health")) { exportThroughWorkspace(.batteryHealth, name: "Battery-Health") }
-                Button(L10n.text("Air Quality")) { exportThroughWorkspace(.airQuality, name: "Air-Quality") }
-                Button(L10n.text("Telemetry")) { exportThroughWorkspace(.telemetry, name: "Telemetry") }
-                Button(L10n.text("Automation Log")) {
-                    exportThroughWorkspace(.commandAudits, name: "Automation-Log")
-                }
-                if state.powertrain.hasCombustionEngine {
-                    Button(L10n.text("Fuel Fill-Ups")) { exportThroughWorkspace(.fuelEntries, name: "Fuel") }
-                }
-                Button(L10n.text("Cabin Climate")) { exportThroughWorkspace(.cabinClimate, name: "Cabin-Climate") }
-            }
-            Button(L10n.text("Selected Session Samples (CSV)")) {
-                exportThroughWorkspace(.sessionSamples, name: "Charging-Samples")
-            }
-            .disabled(selectedSession == nil || selectedSessionSamples.isEmpty)
-
-            Menu(L10n.text("XLSX Workbook")) {
-                Menu(L10n.text("Selected Period")) {
-                    Button(L10n.text("Trips")) {
-                        exportThroughWorkspace(.trips, name: "Trips", scope: .selectedPeriod, format: .xlsx)
-                    }
-                    .disabled(aggregateTrips.isEmpty)
-                    Button(L10n.text("Charging Sessions")) {
-                        exportThroughWorkspace(.chargingSessions, name: "Charging-Sessions",
-                                               scope: .selectedPeriod, format: .xlsx)
-                    }
-                    .disabled(chargingSessions.isEmpty)
-                }
-                Menu(L10n.text("Full History")) {
-                    Button(L10n.text("Trips")) {
-                        exportThroughWorkspace(.trips, name: "Trips", format: .xlsx)
-                    }
-                    Button(L10n.text("Charging Sessions")) {
-                        exportThroughWorkspace(.chargingSessions, name: "Charging-Sessions", format: .xlsx)
-                    }
-                    Button(L10n.text("Battery Health")) {
-                        exportThroughWorkspace(.batteryHealth, name: "Battery-Health", format: .xlsx)
-                    }
-                    Button(L10n.text("Air Quality")) {
-                        exportThroughWorkspace(.airQuality, name: "Air-Quality", format: .xlsx)
-                    }
-                    Button(L10n.text("Telemetry")) {
-                        exportThroughWorkspace(.telemetry, name: "Telemetry", format: .xlsx)
-                    }
-                    Button(L10n.text("Automation Log")) {
-                        exportThroughWorkspace(.commandAudits, name: "Automation-Log", format: .xlsx)
-                    }
-                    if state.powertrain.hasCombustionEngine {
-                        Button(L10n.text("Fuel Fill-Ups")) {
-                            exportThroughWorkspace(.fuelEntries, name: "Fuel", format: .xlsx)
-                        }
-                    }
-                    Button(L10n.text("Cabin Climate")) {
-                        exportThroughWorkspace(.cabinClimate, name: "Cabin-Climate", format: .xlsx)
-                    }
-                }
-                Button(L10n.text("Selected Session Samples (XLSX)")) {
-                    exportThroughWorkspace(.sessionSamples, name: "Charging-Samples", format: .xlsx)
-                }
-                .disabled(selectedSession == nil || selectedSessionSamples.isEmpty)
-            }
-
-            Menu(L10n.text("GPX Tracks")) {
-                Button(L10n.text("Selected Period")) {
-                    exportTripTracks(scope: .selectedPeriod)
-                }
-                .disabled(aggregateTrips.isEmpty)
-                Button(L10n.text("Full History")) {
-                    exportTripTracks(scope: .fullHistory)
-                }
-            }
-            Button(L10n.text("Selected Session Prices (CSV)")) {
-                guard let series = selectedSessionPrices else { return }
-                exportCSV(series.csv(currency: series.currency ?? ""), name: "Charging-Prices")
-            }
-            .disabled(selectedSession == nil || selectedSessionPrices == nil || loadedSessionPricesID != selectedSession?.id)
-            Button(L10n.text("Recent Completed Charging Sessions (JSON)")) {
-                Task { await exportRecentChargingSessions() }
-            }
-            Button(L10n.text("Full Backup (JSON)")) {
-                let includeCoordinates = preferences.persistLocationHistory
-                Task {
-                    guard let data = await history.exportBackupJSON(includeCoordinates: includeCoordinates) else {
-                        exportError = L10n.text("The backup could not be created.")
-                        return
-                    }
-                    exportJSON(data, name: "Full-Backup")
-                }
-            }
-            .disabled(storeUnreadable)
-            Divider()
-            Button(L10n.text("Copy Summary")) {
-                HistoryExport.copyToClipboard(historySummaryText)
-                NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
-                exportNotice = L10n.text("Summary copied")
-                Task { @MainActor in
-                    try? await Task.sleep(for: .seconds(2))
-                    exportNotice = nil
-                }
-            }
-            Button(L10n.text("Print / Save as PDF…")) {
-                HistoryExport.printText(historySummaryText,
-                                        jobTitle: "Hisingen History \(state.identity.vin.suffix(6))")
-            }
-        } label: {
-            Label(L10n.text("Export"), systemImage: "square.and.arrow.up")
-                .hisType(.caption, weight: .medium)
+    var exportButton: some View {
+        Button { showExportSheet = true } label: {
+            Label(L10n.text("Export…"), systemImage: "square.and.arrow.up").hisType(.label, weight: .medium)
         }
-        .menuStyle(.borderlessButton)
-        .hisCaptionLeading()
-        .fixedSize(horizontal: false, vertical: true)
+        .buttonStyle(.pressable)
         .help(L10n.text("Export history data"))
-        .accessibilityLabel(L10n.text("Export history data"))
         .disabled(storeUnreadable || isLoading)
     }
 
-    private func exportRecentChargingSessions() async {
+    func copySummary() {
+        HistoryExport.copyToClipboard(historySummaryText)
+        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+        exportNotice = L10n.text("Summary copied")
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            exportNotice = nil
+        }
+    }
+
+    func exportRecentChargingSessions() async {
         let vin = state.identity.vin
         let sessions = await history.persistentChargingSessions(vin: vin, state: state)
         guard !sessions.isEmpty else {
@@ -441,42 +247,13 @@ extension HistoryDashboardView {
         ChargingHistoryExport.saveJSON(sessions: sessions, vin: vin)
     }
 
-    /// One overview reading: a value over its label, typography on the panel glass. The old
-    /// tile drew a filled rounded rectangle, which is a card by any definition and the one
-    /// surface the 2026 grammar retired; the columns separate on hairlines instead.
-    func metric(_ title: String, _ value: String, _ symbol: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HisSymbol(symbol).hisType(.caption).foregroundStyle(HisingenTheme.accent)
-            Text(value)
-                .hisType(.body, weight: .bold, design: .rounded).lineLimit(1)
-                .minimumScaleFactor(0.9)
-                .monospacedDigit()
-                .hisTelemetryValue(value, reduceMotion: reduceMotion)
-            Text(title).hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(title): \(value)")
-    }
-
-    /// The hairline that separates metric columns now that no column carries a fill.
-    var metricColumnDivider: some View {
-        Divider()
-            .opacity(HisingenTheme.dividerOpacity)
-            .frame(maxHeight: 30)
-    }
-
-    // MARK: - Month / year comparison
-
     var monthComparisonCard: some View {
         let thisMonth = snapshot.thisMonth
         let lastMonth = snapshot.lastMonth
         let thisYear = snapshot.thisYear
         let lastYear = snapshot.lastYear
-        let hasMonth = thisMonth.distanceKm > 0 || thisMonth.energyKwh > 0 || lastMonth.distanceKm > 0 || lastMonth.energyKwh > 0
         let years = lifetime.years
-        guard hasMonth || years.count > 1 else { return AnyView(EmptyView()) }
+        guard hasMonthComparison else { return AnyView(EmptyView()) }
         return AnyView(Card {
             VStack(alignment: .leading, spacing: 8) {
                 CardHeader(symbol: "calendar", title: L10n.text("This Month vs Last"), color: HisingenTheme.chartInfo)
@@ -488,8 +265,9 @@ extension HistoryDashboardView {
                                      Format.energyKwh(thisMonth.energyKwh),
                                      delta(thisMonth.energyKwh, lastMonth.energyKwh), higherIsBetter: nil)
                     if let thisConsumption = thisMonth.averageConsumption {
-                        comparisonMetric(L10n.text("Consumption"),
-                                         preferences.energyConsumptionUnit.format(kwhPer100Km: thisConsumption),
+                        // The unit goes under the figure: beside it, this one would shrink below its neighbours.
+                        comparisonMetric(preferences.energyConsumptionUnit.title,
+                                         consumptionFigure(thisConsumption),
                                          lastMonth.averageConsumption.flatMap { delta(thisConsumption, $0) },
                                          higherIsBetter: false)
                     }
@@ -497,10 +275,10 @@ extension HistoryDashboardView {
                 Text(L10n.text("Compares the elapsed part of this month against the same number of days last month."))
                     .hisType(.caption).foregroundStyle(HisingenTheme.inkMuted)
                 monthProjectionText
-                if lastYear.distanceKm > 0 || lastYear.energyKwh > 0 {
+                if delta(thisYear.distanceKm, lastYear.distanceKm) != nil || delta(thisYear.energyKwh, lastYear.energyKwh) != nil {
                     Divider().opacity(HisingenTheme.dividerOpacity)
                     HStack(spacing: 10) {
-                        Text(L10n.text("Year to date")).hisType(.micro, weight: .semibold).foregroundStyle(.secondary)
+                        Text(L10n.text("Year to date")).hisType(.label, weight: .semibold).foregroundStyle(.secondary)
                         if let d = delta(thisYear.distanceKm, lastYear.distanceKm) {
                             yoyChip(L10n.text("Distance"), d)
                         }
@@ -515,11 +293,16 @@ extension HistoryDashboardView {
         })
     }
 
+    var hasMonthComparison: Bool {
+        [snapshot.thisMonth, snapshot.lastMonth].contains { $0.distanceKm > 0 || $0.energyKwh > 0 }
+            || lifetime.years.count > 1
+    }
+
     /// One row per calendar year. Years older than the detailed history come from its monthly totals.
     private func yearTotalsTable(_ years: [VehicleHistoryLedger.YearTotals]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Divider().opacity(HisingenTheme.dividerOpacity)
-            Text(L10n.text("By year")).hisType(.micro, weight: .semibold).foregroundStyle(.secondary)
+            Text(L10n.text("By year")).hisType(.label, weight: .semibold).foregroundStyle(.secondary)
             Grid(alignment: .trailing, horizontalSpacing: 16, verticalSpacing: 4) {
                 ForEach(years) { row in
                     let year = String(row.year)
@@ -543,9 +326,16 @@ extension HistoryDashboardView {
         }
     }
 
+    private func consumptionFigure(_ kwhPer100Km: Double) -> String {
+        switch preferences.energyConsumptionUnit {
+        case .kwhPer100Km: Format.number(kwhPer100Km, decimals: 1)
+        case .kwhPer100Miles: Format.number(kwhPer100Km * 1.609344, decimals: 1)
+        case .milesPerKwh: Format.number(62.1371192 / kwhPer100Km, decimals: 2)
+        }
+    }
+
     func delta(_ current: Double, _ previous: Double) -> Double? {
-        guard previous > 0 else { return nil }
-        return (current - previous) / previous * 100
+        LogPeriodTotals.change(current, from: previous)
     }
 
     func comparisonMetric(_ title: String, _ value: String, _ delta: Double?, higherIsBetter: Bool?) -> some View {
@@ -580,9 +370,9 @@ extension HistoryDashboardView {
 
     func yoyChip(_ title: String, _ delta: Double) -> some View {
         HStack(spacing: 3) {
-            Text(title).hisType(.nano).foregroundStyle(.secondary)
+            Text(title).hisType(.caption).foregroundStyle(.secondary)
             Text(Format.signedPercent(delta))
-                .hisType(.nano, weight: .semibold)
+                .hisType(.caption, weight: .semibold)
                 .foregroundStyle(.secondary)
                 .hisTelemetryValue(delta, reduceMotion: reduceMotion)
         }
@@ -592,21 +382,23 @@ extension HistoryDashboardView {
 
     // MARK: - Emissions
 
-    var emissionsCard: AnyView {
+    var emissionsComparison: HistoryInsights.EmissionsComparison? {
         let electricKm = HistoryInsights.distanceCovered(from: odometerPoints)
-            ?? trips.reduce(0) { $0 + $1.distanceKm }
+            ?? aggregateTrips.reduce(0) { $0 + $1.distanceKm }
         let consumption = HistoryInsights.averageEfficiency(of: efficiencyPoints)
         // Battery-only: on a plug-in hybrid the odometer span mixes electric and engine
         // kilometres, so an "avoided" figure that treats all of it as electric would be
         // misleading.
         guard state.powertrain.hasElectricRange, !state.powertrain.hasCombustionEngine,
-              electricKm > 5,
-              let consumption,
-              let comparison = HistoryInsights.emissionsComparison(
-                electricKm: electricKm,
-                consumptionKwhPer100Km: consumption,
-                gridGramsCO2PerKwh: preferences.gridCarbonIntensityGramsPerKwh)
-        else { return AnyView(EmptyView()) }
+              electricKm > 5, let consumption else { return nil }
+        return HistoryInsights.emissionsComparison(
+            electricKm: electricKm,
+            consumptionKwhPer100Km: consumption,
+            gridGramsCO2PerKwh: preferences.gridCarbonIntensityGramsPerKwh)
+    }
+
+    var emissionsCard: AnyView {
+        guard let comparison = emissionsComparison else { return AnyView(EmptyView()) }
         return AnyView(HistoryCardSurface {
             VStack(alignment: .leading, spacing: 8) {
                 HistorySectionHeading(symbol: "leaf", title: L10n.text("Emissions vs Petrol"), color: HisingenTheme.semanticGood)
@@ -615,10 +407,10 @@ extension HistoryDashboardView {
                     curveStat(L10n.text("EV Generation"), Format.massKg(comparison.electricKgCO2))
                     curveStat(L10n.text("Petrol Equivalent"), Format.massKg(comparison.petrolKgCO2))
                 }
-                Text(L10n.format("Indicative only: assumes %@ g CO₂/kWh grid intensity and a %@ g CO₂/km petrol car, well-to-wheel. Set the grid figure in Settings → General → Grid Carbon Intensity.",
+                Text(L10n.format("Indicative only: assumes %@ g CO₂/kWh grid intensity and a %@ g CO₂/km petrol car, well-to-wheel. Set the grid figure in Settings → Electricity → Grid Carbon Intensity.",
                                  Format.count(Int(preferences.gridCarbonIntensityGramsPerKwh)),
                                  Format.count(Int(HistoryInsights.petrolCarGramsCO2PerKm))))
-                    .hisType(.micro).foregroundStyle(.secondary)
+                    .hisType(.label).foregroundStyle(.secondary)
                     .hisCaptionLeading()
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -714,8 +506,8 @@ extension HistoryDashboardView {
         var lines: [String] = []
         lines.append(L10n.text("Hisingen · History summary"))
         lines.append("\(L10n.text("Vehicle")): …\(state.identity.vin.suffix(6))")
-        lines.append("\(L10n.text("Range")): \(period.rawValue)")
-        if let range = activeRange {
+        lines.append("\(L10n.text("Range")): \(periodTitle)")
+        if period != .custom, let range = activeRange {
             lines.append("       \(Format.dateFormatter.string(from: range.lowerBound))–\(Format.dateFormatter.string(from: range.upperBound))")
         }
         lines.append("\(L10n.text("Generated")): \(Format.dateTimeFormatter.string(from: Date()))")

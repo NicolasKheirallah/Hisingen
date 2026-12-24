@@ -145,6 +145,28 @@ class LocalizationSafetyTests(unittest.TestCase):
             self.assertIn("newly untranslated keys", output.getvalue())
 
 
+class PluralTableTests(unittest.TestCase):
+    @staticmethod
+    def entry(pattern="%#@count@", **forms):
+        return {"NSStringLocalizedFormatKey": pattern,
+                "count": {"NSStringFormatSpecTypeKey": "NSStringPluralRuleType", **forms}}
+
+    def failures(self, entry, value, locale="sv"):
+        table = {"%d trips": entry}
+        return localization.plural_failures(locale, table, table, {"%d trips": value})
+
+    def test_a_complete_entry_passes(self):
+        self.assertEqual(self.failures(self.entry(one="%d resa", other="%d resor"), "%d resor"), [])
+        self.assertEqual(self.failures(self.entry(other="주행 %d회"), "주행 %d회", "ko"), [])
+
+    def test_a_missing_form_argument_or_key_fails(self):
+        self.assertTrue(self.failures(self.entry(one="%d sesja", other="%d sesji"), "%d sesji", "pl"))
+        self.assertTrue(self.failures(self.entry(one="en resa", other="%d resor"), "%d resor"))
+        self.assertTrue(self.failures(self.entry(one="%d resa", other="%d resor"), "%d turer"))
+        base = {"%d trips": self.entry(one="%d trip", other="%d trips")}
+        self.assertTrue(localization.plural_failures("sv", {}, base, {"%d trips": "%d resor"}))
+
+
 class GitPathTests(unittest.TestCase):
     def test_nul_delimited_paths_preserve_whitespace_and_non_utf8(self):
         result = subprocess.CompletedProcess([], 0, stdout=b"Sources/one.swift\0Sources/line\nbreak.swift\0Sources/a b.swift\0Sources/\xff.swift\0")

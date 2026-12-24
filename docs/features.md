@@ -8,7 +8,7 @@ For a list of every single card, see the [card and settings reference](card-refe
 
 ## Before you start
 
-- **Remote commands are off** until you turn on each group under **Settings → Features**. Polestar also needs a separate authorization.
+- **Remote commands are off** until you turn on each group under **Settings → Data & Controls**. Polestar also needs a separate authorization.
 - **A missing reading shows as unknown.** Hisingen does not turn it into "closed", "locked" or zero.
 - **The Mac has to be awake** for automations, alerts and automatic charging. Schedules stored in the car, in a charger or in Home Assistant run without it.
 
@@ -80,7 +80,7 @@ Both are on by default. Address lookup sends coordinates to Apple, and weather s
 
 ### Several cars
 
-Keep Polestar and Volvo cars in one garage, each with its own history, nickname and theme. Switch from the header, with a shortcut or in **Settings → Accounts**.
+Keep Polestar and Volvo cars in one garage, each with its own history, nickname and theme. Switch from the header, with a shortcut or in **Settings → Vehicles**.
 
 <img src="../assets/screenshots/tour/settings-garage.png" width="560" loading="lazy" alt="Garage and Fleet settings with sample cars">
 
@@ -94,7 +94,7 @@ With the Polestar Developer Portal, **Settings → Accounts** shows today's call
 
 ### Locks, climate, windows and lights
 
-Lock or unlock, start or stop cabin climate, and honk or flash the lights. Compatible Polestars add windows, tailgate and cabin cleaning. Compatible Volvos add engine start and stop. Riskier commands such as unlock can ask for Touch ID or your Mac password.
+Lock or unlock, start or stop cabin climate, and honk or flash the lights. Compatible Polestars add windows, tailgate and air cleaning. Compatible Volvos add engine start and stop. Riskier commands such as unlock can ask for Touch ID or your Mac password.
 
 <img src="../assets/screenshots/tour/car-controls.png" width="560" loading="lazy" alt="Remote controls for locks, windows and locating the car">
 
@@ -116,7 +116,7 @@ A routine runs several commands in order. It checks every step before it sends t
 
 ### Turning commands on
 
-Choose command groups under **Settings → Features**. For Polestar, also choose **Authorize Remote Commands** under **Settings → Accounts**.
+Choose command groups under **Settings → Data & Controls**. For Polestar, also choose **Authorize Remote Commands** under **Settings → Connections**.
 
 <img src="../assets/screenshots/tour/settings-remote-commands.png" width="560" loading="lazy" alt="Switches for each group of remote commands">
 
@@ -140,7 +140,7 @@ Set charging windows and climate timers that are stored in the car, including re
 
 Set the battery target and charging current, charge now, or return to the schedule. Compatible Polestars can save places with their own current limit and minimum charge.
 
-<img src="../assets/screenshots/tour/plan-charging.png" width="560" loading="lazy" alt="Charge target and current limit controls">
+<img src="../assets/screenshots/tour/plan-charging.png" width="560" loading="lazy" alt="Charge limit and current limit controls">
 
 <img src="../assets/screenshots/tour/car-charge-locations.png" width="560" loading="lazy" alt="Saved charge locations with their own limits">
 
@@ -277,7 +277,7 @@ Connect a Perific meter to see what the whole house draws and how much of it is 
 
 ## Automations
 
-**Settings → Features → Automations** runs actions with nobody at the Mac. Everything is empty until you add it.
+**Settings → Automations** runs actions with nobody at the Mac. Everything is empty until you add it.
 
 | Type | Runs when |
 | --- | --- |
@@ -299,7 +299,7 @@ Schedules, places and triggers can run a saved routine instead of one command. C
 
 ## History
 
-**Log** uses readings stored on this Mac. Pick a period, filter by category, or press **⌘F** to search.
+**Log** uses readings stored on this Mac. **Timeline** lists each day's drives, charges and events, **Trends** holds the charts, and **Reports** the reports, budget, lease and year in review. Pick a period, filter by category, or press **⌘F** to search.
 
 <img src="../assets/screenshots/log.png" width="560" loading="lazy" alt="Log tab with an overview of the selected period">
 
@@ -307,7 +307,7 @@ Schedules, places and triggers can run a saved routine instead of one command. C
 
 ### Charging sessions and costs
 
-Open a session to see its charging curve, energy, cost and where the figures come from. Add a public charge by hand with **Add Session**. Costs are grouped by month, place and home or public charging.
+Open a session to see its charging curve, energy, cost and where the figures come from. Add a public charge by hand with **Add Session**. Costs are grouped by month, place and home or public charging. Attach a receipt to a session, or export a home charging statement for an expense claim.
 
 <img src="../assets/screenshots/tour/log-sessions.png" width="560" loading="lazy" alt="List of charging sessions">
 
@@ -315,7 +315,7 @@ Open a session to see its charging curve, energy, cost and where the figures com
 
 ### Trends
 
-Follow consumption, distance, battery health, tyre pressure and cabin readings over time. Petrol and hybrid cars can log fuel fill-ups.
+Follow consumption, distance, battery health, tyre pressure and cabin readings over time. Petrol and hybrid cars can log fuel fill-ups. Drives you repeat are listed as routes, and a map shows where the car stopped.
 
 <img src="../assets/screenshots/tour/log-driving-trends.png" width="560" loading="lazy" alt="Driving and consumption trends">
 
@@ -344,7 +344,7 @@ The warning timeline shows when each warning appeared and cleared. The command l
 
 ### Detected trips
 
-Hisingen infers trips from the odometer and other readings. Mark each one **Business** or **Private** for the monthly mileage report.
+Hisingen infers trips from the odometer and other readings. Mark each one **Business** or **Private** for the monthly mileage report, or let a trip rule do it by day, hour or place. Name a place once and every trip that starts or ends there shows it.
 
 <img src="../assets/screenshots/tour/log-trips.png" width="560" loading="lazy" alt="Detected trips marked as business or private">
 
@@ -366,7 +366,7 @@ Under the trip list, **Repeated routes** compares journeys that start and end wi
 
 ### Add or complete a trip
 
-**Add Trip…** in the Log export menu records a drive Hisingen missed. **Details** on a detected trip adds places, a reason and odometer readings.
+**Add Trip…** in the Log menu records a drive Hisingen missed. **Details** on a detected trip adds places, a reason, odometer readings, and tolls and parking. A trip can be split in two or joined with the one before.
 
 <img src="../assets/screenshots/guide/trip-entry.png" width="420" loading="lazy" alt="Form for adding a business trip">
 
@@ -391,7 +391,7 @@ Before export it lists business trips without a reason, overlapping trips and pl
 
 ### Polestar Journey Log
 
-**Import Journey Log…** reads the CSV exported from the car and sets each row against the inferred trips before anything is stored. Leave out the rows you do not want; a file whose dates read both ways asks which comes first. **Imported Files…** removes the trips of one import. It has not been tried on a real export yet, so check the rows before you accept.
+**Import Trips…** reads the CSV exported from the car, or one from another logbook app, and sets each row against the inferred trips before anything is stored. Leave out the rows you do not want; a file whose dates read both ways asks which comes first. **Imported Files…** removes the trips of one import. It has not been tried on a real export from the car yet, so check the rows before you accept.
 
 ## Combine history from two Macs
 
@@ -405,11 +405,17 @@ See distance, energy, trip costs, maintenance, insurance and depreciation for a 
 
 <img src="../assets/screenshots/guide/period-report.png" width="560" loading="lazy" alt="Monthly period report for a sample car">
 
+To have every finished report saved as a PDF, turn on **Recurring Report** in Settings and choose a folder.
+
+### Budget, lease and petrol
+
+**Budget and Lease** in Reports shows where you stand and where the pace leads. Its **Edit** menu sets a monthly charging budget, the distance your lease allows and public charging plans. The budget and the plans count all your cars. Open **Compare with a petrol car** on the same card to enter a petrol car's use and price.
+
 ### Ownership records
 
 Under the period report you can keep a lease allowance, seasonal tyre sets with rotation reminders, warranty limits and dated mileage rates. A second claim for a month exports only corrections.
 
-The same place offers business suggestions from your saved places (off until you turn it on), a service visit PDF without location or VIN, energy per trip from the car's counter or an imported Journey Log, and how far saved range estimates were off.
+The same place offers business suggestions from your saved places (off until you turn it on), a service visit PDF without location or VIN, energy per trip from the car's counter or an imported Journey Log, and how far saved range estimates were off. Trip rules from **Log Setup…** run first, so a suggestion only covers trips no rule has classified.
 
 ### Compare periods or cars
 
@@ -421,7 +427,7 @@ Press **⌥⌘C** in the report to put two date ranges or two cars side by side.
 
 | Export | Where |
 | --- | --- |
-| Charging, trips and mileage as CSV, an XLSX workbook, GPX tracks, full JSON backup | **Log**, export menu |
+| Charging, trips and a home charging statement as PDF, CSV or an XLSX workbook, GPX tracks, full JSON backup | **Log → Export…** |
 | Vehicle report as text or PDF, handover pack for a sale | **Car**, report menu |
 | Factory passport as CSV | **Car**, Factory Build & Identity |
 
@@ -429,7 +435,7 @@ Press **⌥⌘C** in the report to put two date ranges or two cars side by side.
 
 ## Notifications
 
-Choose alerts for charging, low battery, tyres, warnings, an unlocked car, rain with open windows, service and electricity prices. Set quiet hours, a daily summary and which cars are muted. A condition alerts once until it recovers; repeats are combined into an open incident.
+Choose alerts for charging, low battery, tyres, warnings, an unlocked car, rain with open windows, service and electricity prices. Pick a ready-made set, or decide for each alert whether it shows on the Mac, plays a sound, goes to your phone and arrives during quiet hours. Set quiet hours to the minute and for the days you want, pause everything for an hour, and mute a car. A condition alerts once until it recovers; repeats are combined into an open incident.
 
 <img src="../assets/screenshots/tour/settings-notifications.png" width="560" loading="lazy" alt="Notification settings">
 
@@ -470,7 +476,7 @@ The desktop widget shows charge, range, charging and the next departure for a ca
 | Tool | Use it for |
 | --- | --- |
 | Apple Shortcuts | Actions for status, charging, climate, locks, the home charger and prices |
-| Spotlight | Find a car by nickname and see its charge |
+| Spotlight | Find a car by nickname and see its charge. Finding trips is optional and off by default |
 | Focus filter | Change car or mute alerts with a Focus |
 | `hisingen://` links | Open views or send commands from other tools, always with a confirmation |
 | `hisingen cli` | List cars and send commands from a terminal |

@@ -10,7 +10,7 @@ extension HistoryDashboardView {
     @ViewBuilder
     var tripEntryMenuItems: some View {
         Button(L10n.text("Add Trip…")) { tripEntry = .add }
-        Button(L10n.text("Import Journey Log…")) { chooseJourneyLog() }
+        Button(L10n.text("Import Trips…")) { chooseJourneyLog() }
         Button(L10n.text("Imported Files…")) { journeySheet = .batches }
         Button(L10n.text("Named Places…")) { placesRequest = PlacesSheet.Request() }
         if !snapshot.reportTrips.isEmpty {
@@ -40,7 +40,7 @@ extension HistoryDashboardView {
         panel.allowedContentTypes = [.commaSeparatedText, .plainText]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
-        panel.message = L10n.text("Choose the CSV file exported from the Journey Log app in your Polestar.")
+        panel.message = L10n.text("Choose a CSV file with a start, an end and a distance for each trip, such as one from Journey Log, another logbook app or Hisingen.")
         panel.begin { result in
             guard result == .OK, let url = panel.url else { return }
             readJourneyLog(url)
@@ -70,7 +70,7 @@ extension HistoryDashboardView {
                 journeySheet = .review(file)
             case .failure(let error):
                 journeyImportMessage = switch error as? JourneyLogImport.Failure {
-                case .notAJourneyLog: L10n.text("This file has no start, end and distance columns, so it is not a journey log Hisingen can read.")
+                case .notAJourneyLog: L10n.text("This file has no start, end and distance columns, so Hisingen cannot read trips from it.")
                 case .noJourneys: L10n.text("No trips could be read from this file.")
                 case nil: L10n.format("Could not read %@: %@", url.lastPathComponent, error.localizedDescription)
                 }

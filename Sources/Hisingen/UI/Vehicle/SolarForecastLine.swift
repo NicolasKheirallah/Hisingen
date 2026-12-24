@@ -138,7 +138,7 @@ struct SolarForecastLine: View {
     }
 
     private var placeMenu: some View {
-        Menu {
+        SettingsMenu(placeName, name: L10n.text("Solar forecast place"), value: placeName, symbol: "chevron.up.chevron.down") {
             Picker(L10n.text("Solar forecast place"), selection: Binding(
                 get: { selectedPlaceID },
                 set: { onSelectPlace($0) }
@@ -149,15 +149,8 @@ struct SolarForecastLine: View {
                 }
             }
             .pickerStyle(.inline)
-        } label: {
-            Text(placeName)
-                .hisType(.micro, weight: .medium)
+            .labelsHidden()
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.visible)
-        .fixedSize()
-        .accessibilityLabel(L10n.text("Solar forecast place"))
-        .accessibilityValue(placeName)
     }
 
     private func chart(first: SolarForecastPoint, last: SolarForecastPoint, selected: SolarForecastPoint?,

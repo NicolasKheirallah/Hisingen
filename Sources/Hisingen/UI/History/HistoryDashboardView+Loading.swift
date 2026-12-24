@@ -16,6 +16,12 @@ extension HistoryDashboardView {
         return "\(state.identity.vin)_\(period.rawValue)_\(custom)_\(refreshToken)_\(dataToken)"
     }
 
+    /// What the reader is looking at, without the data tokens: a list goes back to its first page
+    /// when the period changes, not each time the car reports.
+    var periodScopeKey: String {
+        period == .custom ? "\(state.identity.vin)_\(customRangeStart)_\(customRangeEnd)" : "\(state.identity.vin)_\(period.rawValue)"
+    }
+
     var lifetimeLoadKey: String { "\(state.identity.vin)_\(refreshToken)" }
 
     // MARK: - Data identities for chart animation
@@ -51,11 +57,11 @@ extension HistoryDashboardView {
 
     var tripPresentationKey: String {
         let hidden = preferences.hiddenTripIDs(for: state.identity.vin).subtracting(restoredTripIDs)
-        return "\(periodDataKey)_\(locale.identifier)_\(tripSort.rawValue)_\(tripFilterText)_\(hidden.sorted().joined(separator: ","))"
+        return "\(snapshotRevision)_\(locale.identifier)_\(tripSort.rawValue)_\(tripFilterText)_\(hidden.sorted().joined(separator: ","))_\(snapshot.tripPurposes.hashValue)"
     }
 
     var sessionPresentationKey: String {
-        "\(periodDataKey)_\(locale.identifier)_\(preferences.privacyRedactionEnabled)_\(sessionSearchText.trimmingCharacters(in: .whitespacesAndNewlines))_\(String(describing: sessionFilter))"
+        "\(snapshotRevision)_\(sessionPendingDeletion?.id ?? "")_\(locale.identifier)_\(preferences.privacyRedactionEnabled)_\(sessionSearchText.trimmingCharacters(in: .whitespacesAndNewlines))_\(String(describing: sessionFilter))"
     }
 
     var sessionCurveLoadKey: String {
@@ -95,7 +101,8 @@ extension HistoryDashboardView {
     /// fixed telemetry-row ceiling.
     var rowCap: Int { period == .all ? 10_000 : 3_000 }
 
-    var tripCap: Int { min(rowCap, 3_000) }
+    /// Above what any period holds in practice, so distance, cost and comparisons are complete.
+    var tripCap: Int { 10_000 }
 
     func loadDashboardData() async {
         isLoading = true
@@ -128,16 +135,18 @@ extension HistoryDashboardView {
         isLoading = false
         didInitialLoad = true
         snapshot = loaded.dashboard
+        snapshotRevision &+= 1
         lifetime = loaded.lifetime
         presentation = loaded.presentation
         if loadedLifetimeKey != lifetimeKey { loadedLifetimeKey = lifetimeKey }
         // Reloads arrive on their own while the car reports, so an open trip stays open.
         expandedTripIDs.formIntersection(loaded.dashboard.reportTrips.map(\.id))
+        sessionNotes = loaded.dashboard.sessionNotes
+        tripDetails = loaded.dashboard.tripDetails
+        applyTripRules()
         refreshSearchLabels()
         let hidden = preferences.hiddenTripIDs(for: query.vin).subtracting(restoredTripIDs)
         hiddenTripRows = loaded.dashboard.reportTrips.filter { hidden.contains($0.id) }
-        sessionNotes = loaded.dashboard.sessionNotes
-        tripDetails = loaded.dashboard.tripDetails
         // `selectedSession` resolves to nil on its own when the remembered id isn't in the
         // current range, so the curve card just hides; the saved preference is kept so the
         // curve reappears if the range later includes that session again.
@@ -145,7 +154,17 @@ extension HistoryDashboardView {
 
     func refreshSearchLabels() {
         let formatter = Format.dateTimeFormatter
-        tripDateStrings = Dictionary(snapshot.reportTrips.map { ($0.id, formatter.string(from: $0.endedAt)) },
+        let showsPlaces = !preferences.privacyRedactionEnabled
+        let places = knownPlaces
+        tripDateStrings = Dictionary(snapshot.reportTrips.map { trip in
+            var words = [formatter.string(from: trip.startedAt), formatter.string(from: trip.endedAt)]
+            if let purpose = snapshot.tripPurposes[trip.id] { words.append(purpose.displayName) }
+            if showsPlaces {
+                let ends = TripEnds(trip, details: tripDetails[trip.id], places: places)
+                words += [ends.start, ends.end, tripDetails[trip.id]?.note].compactMap { $0 }
+            }
+            return (trip.id, words.joined(separator: " "))
+        },
                                      uniquingKeysWith: { first, _ in first })
         sessionLabelStrings = Dictionary(chargingSessions.map { ($0.id, sessionLabel($0)) },
                                          uniquingKeysWith: { first, _ in first })
@@ -210,9 +229,11 @@ extension HistoryDashboardView {
         let search = tripFilterText
         let sort = tripSort
         let dates = tripDateStrings
+        let reportTrips = snapshot.reportTrips
+        let purposes = snapshot.tripPurposes
         let loaded = await Task.detached(priority: .userInitiated) {
             HistoryTripPresentation.build(
-                from: source, hidden: hidden, searchText: search,
+                from: source, reportTrips: reportTrips, purposes: purposes, hidden: hidden, searchText: search,
                 sort: sort, dateStrings: dates
             )
         }.value

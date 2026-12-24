@@ -9,7 +9,7 @@ extension HistoryDashboardView {
             VStack(alignment: .leading, spacing: 8) {
                 HistorySectionHeading(symbol: "wind", title: L10n.text("Observed Air-Cleaning Runs"), color: HisingenTheme.chartPositive)
                 PaginatedSection(items: cycles, pageSize: preferences.historyPageSize(for: .historyAirCleaning),
-                                 resetKeys: [periodLoadKey],
+                                 resetKeys: [periodScopeKey],
                                  emptyMessage: L10n.text("No air-cleaning cycles were recorded in this period.")) { visible, footer in
                     ForEach(visible) { cycle in
                         HStack {
@@ -22,7 +22,7 @@ extension HistoryDashboardView {
                     footer
                 }
                 Text(L10n.text("Intervals between observed running and stopped states, not exact cycle duration or proof of successful cleaning. Runs crossing the selected period or a two-hour gap are excluded."))
-                    .hisType(.micro).foregroundStyle(.secondary)
+                    .hisType(.label).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

@@ -419,6 +419,9 @@ final class VehicleHistoryRecorder {
                 battery: split.battery?.wattHours ?? 0, other: split.other?.wattHours ?? 0)
             database.history.recordEnergyBreakdown(vin: vin, sample: sample, timestamp: at)
         }
+        if let consumption = state.energy.diagnostics?.averageConsumptionSinceCharge {
+            database.history.recordConsumptionSinceCharge(vin: vin, kwhPer100Km: consumption, timestamp: at)
+        }
     }
 
     private nonisolated static func chargingLocationName(for state: VehicleState, persistLocationHistory: Bool) -> String? {

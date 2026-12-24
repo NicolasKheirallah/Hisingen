@@ -80,6 +80,10 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_home-assistant._tcp</string>
+	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Hisingen connects to Home Assistant or evcc on your local network to read your home charger and run charging plans.</string>
 	<key>NSHumanReadableCopyright</key>
@@ -100,6 +104,16 @@
 	<true/>
 	<key>UTExportedTypeDeclarations</key>
 	<array>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Hisingen Tab</string>
+			<key>UTTypeIdentifier</key>
+			<string>io.kheirallah.hisingen.tab</string>
+		</dict>
 		<dict>
 			<key>UTTypeConformsTo</key>
 			<array>

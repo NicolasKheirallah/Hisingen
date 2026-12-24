@@ -280,33 +280,6 @@ enum HistoryExport {
         pasteboard.setString(text, forType: .string)
     }
 
-    /// Prints monospaced text through the standard macOS print panel – which also offers
-    /// "Save as PDF", covering both the print and PDF asks without a bespoke renderer.
-    @MainActor
-    static func printText(_ text: String, jobTitle: String) {
-        let longestLine = text.split(separator: "\n", omittingEmptySubsequences: false)
-            .map(\.count)
-            .max() ?? 80
-        let readableWidth = max(540, CGFloat(longestLine) * 6.2)
-        let textView = NSTextView(frame: NSRect(x: 0, y: 0, width: readableWidth, height: 720))
-        textView.string = text
-        textView.font = .monospacedSystemFont(ofSize: 10, weight: .regular)
-        textView.isEditable = false
-        // A copy, not `NSPrintInfo.shared`: mutating the shared instance means one CSV export
-        // permanently changes the margins, pagination and paper for every print the app makes
-        // afterwards, including ones the reader configures themselves in the print panel.
-        let info = NSPrintInfo.shared.copy() as? NSPrintInfo ?? NSPrintInfo()
-        info.topMargin = 36; info.bottomMargin = 36
-        info.leftMargin = 36; info.rightMargin = 36
-        // Preserve a readable font and paginate wide CSV horizontally instead of shrinking
-        // 25 columns to a few points on one sheet.
-        info.horizontalPagination = .automatic
-        info.verticalPagination = .automatic
-        let operation = NSPrintOperation(view: textView, printInfo: info)
-        operation.jobTitle = jobTitle
-        operation.run()
-    }
-
     static func tripsCSV(_ trips: [TripHistoryEntry]) -> String {
         var rows = [CSV.tripHistoryHeader]
         for trip in trips {

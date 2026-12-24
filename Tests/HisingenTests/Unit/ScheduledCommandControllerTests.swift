@@ -49,6 +49,60 @@ struct ScheduledCommandControllerTests {
     }
 
     @Test
+    func settingAScheduleNeverRunsTheMomentThatJustPassed() async {
+        let harness = ScheduleHarness(now: moment(2026, 11, 18, 7, 40))
+        var rule = ScheduledCommand(hour: 7, minute: 30, command: .lock, isEnabled: false)
+        harness.preferences.scheduledCommands = [rule]
+        harness.controller.start()
+
+        // Switched on, moved to another time that has passed, and added next to it.
+        rule.isEnabled = true
+        harness.preferences.scheduledCommands = [rule]
+        harness.controller.reload()
+        await harness.controller.evaluate()
+        rule.minute = 35
+        harness.preferences.scheduledCommands = [rule]
+        harness.controller.reload()
+        await harness.controller.evaluate()
+        harness.preferences.scheduledCommands = [rule, ScheduledCommand(hour: 7, minute: 40, command: .closeWindows)]
+        harness.controller.reload()
+        await harness.controller.evaluate()
+        #expect(harness.sent.isEmpty)
+
+        await harness.controller.evaluate(now: moment(2026, 11, 19, 7, 35))
+        #expect(harness.sent == [.lock])
+        harness.controller.stop()
+    }
+
+    @Test
+    func theFirstEditCountsAsOneWhenNothingWasStartedAtLaunch() async {
+        let harness = ScheduleHarness(now: moment(2026, 11, 18, 7, 40))
+        var rule = ScheduledCommand(hour: 7, minute: 30, command: .lock, isEnabled: false)
+        harness.preferences.scheduledCommands = [rule]
+        harness.controller.rememberSchedules()
+        rule.isEnabled = true
+        harness.preferences.scheduledCommands = [rule]
+        harness.controller.reload()
+        await harness.controller.evaluate()
+        #expect(harness.sent.isEmpty)
+        harness.controller.stop()
+    }
+
+    @Test
+    func aMissedMomentIsStillCaughtUpAfterALaunchAndAnEditThatLeavesTheTimeAlone() async {
+        let harness = ScheduleHarness(now: moment(2026, 11, 18, 7, 40))
+        var rule = ScheduledCommand(hour: 7, minute: 30, command: .lock)
+        harness.preferences.scheduledCommands = [rule]
+        harness.controller.start()
+        rule.command = .closeWindows
+        harness.preferences.scheduledCommands = [rule]
+        harness.controller.reload()
+        await harness.controller.evaluate()
+        #expect(harness.sent == [.closeWindows])
+        harness.controller.stop()
+    }
+
+    @Test
     func aScheduleMissedByHoursIsSkippedRatherThanReplayed() async {
         let harness = ScheduleHarness(now: moment(2026, 11, 18, 9, 0))
         harness.preferences.scheduledCommands = [

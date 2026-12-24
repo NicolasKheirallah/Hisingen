@@ -66,7 +66,7 @@ Hisingen can calculate State of Health from the readings it has seen. It is an e
 
 Two methods feed the estimate: the range shown at 100% charge, and the energy added in high-confidence charging sessions. When they agree, Hisingen shows one figure. When they disagree, it shows both. The displayed value stops at 100%, with the uncapped figure beside it.
 
-- The range method needs a known WLTP reference for the model. You can enter your own capacity and WLTP figures under **Settings → Accounts → Vehicle References**.
+- The range method needs a known WLTP reference for the model. You can enter your own capacity and WLTP figures under **Settings → Vehicles → Vehicle References**.
 - The charging method applies to battery electric cars only.
 - A plug-in hybrid is calculated only if it has its own electric WLTP figure. For the XC40 Twin Engine, Hisingen uses 45 km. The figure reads low for that car, because the reported range is the Hybrid mode value and not the Pure mode value that WLTP describes.
 

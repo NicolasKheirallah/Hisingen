@@ -21,63 +21,57 @@ struct TariffPeriodsSection: View {
 
     var body: some View {
         DisclosureGroup(L10n.text("More rates by season and day")) {
-            VStack(alignment: .leading, spacing: 8) {
-                note(L10n.text("The first matching rate wins over the high-load window. Public holidays count as weekends in Sweden."))
+            VStack(alignment: .leading, spacing: 0) {
+                SettingsNote(L10n.text("The first matching rate wins over the high-load window. Public holidays count as weekends in Sweden."))
                 ForEach(periods) { period in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(summary(period)).hisType(.caption).fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 8)
+                    SettingsRow(summary(period)) {
                         Button(L10n.text("Remove")) { onChange(periods.filter { $0.id != period.id }) }
                             .buttonStyle(.hisSecondary)
                             .controlSize(.small)
                             .accessibilityLabel(L10n.format("Remove the rate %@", summary(period)))
                     }
                 }
-                monthPicker(L10n.text("From month"), selection: $firstMonth)
-                monthPicker(L10n.text("Through month"), selection: $lastMonth)
-                HStack {
-                    Stepper(L10n.format("From %@", Format.clockTime(hour: startHour)), value: $startHour, in: 0...23)
-                    Stepper(L10n.format("Until %@", Format.clockTime(hour: endHour % 24)), value: $endHour, in: 1...24)
+                SettingsPickerRow(L10n.text("From month"), selection: $firstMonth, options: Array(1...12), label: monthName)
+                SettingsPickerRow(L10n.text("Through month"), selection: $lastMonth, options: Array(1...12), label: monthName)
+                SettingsRow(L10n.text("Hours")) {
+                    HStack(spacing: 6) {
+                        SettingsMenuPicker(L10n.text("Start time"), selection: $startHour, options: Array(0...23)) { Format.clockTime(hour: $0) }
+                        Text(L10n.text("to")).hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
+                        SettingsMenuPicker(L10n.text("End time"), selection: $endHour, options: Array(1...24)) { Format.clockTime(hour: $0 % 24) }
+                    }
                 }
-                Picker(L10n.text("Days"), selection: $days) {
-                    ForEach(TariffPeriod.Days.allCases, id: \.self) { Text(dayName($0)).tag($0) }
+                SettingsPickerRow(L10n.text("Days"), selection: $days, options: Array(TariffPeriod.Days.allCases), label: dayName)
+                SettingsRow(L10n.text("Fee per kWh in hundredths")) {
+                    HStack(spacing: 8) {
+                        HisTextField("0", text: $feeText, label: L10n.text("Fee per kWh in hundredths"))
+                            .frame(width: 90)
+                            .multilineTextAlignment(.trailing)
+                        Button(L10n.text("Add rate"), action: add)
+                            .buttonStyle(.hisSecondary)
+                            .controlSize(.small)
+                            .disabled(fee == nil)
+                    }
                 }
-                HStack {
-                    Text(L10n.text("Fee per kWh in hundredths")).hisType(.body)
-                    Spacer()
-                    HisTextField("0", text: $feeText)
-                        .frame(width: 90)
-                        .multilineTextAlignment(.trailing)
-                        .controlSize(.small)
-                        .accessibilityLabel(L10n.text("Fee per kWh in hundredths"))
-                }
-                Button(L10n.text("Add rate")) {
-                    guard let fee else { return }
-                    onChange(periods + [TariffPeriod(
-                        months: TariffPeriod.months(from: firstMonth, to: lastMonth), startHour: startHour,
-                        endHour: endHour, days: days, orePerKwh: fee)])
-                    feeText = ""
-                }
-                .buttonStyle(.hisSecondary)
-                .controlSize(.small)
-                .disabled(fee == nil)
             }
             .padding(.top, 4)
         }
         .disclosureGroupStyle(WholeRowDisclosureStyle())
-        .hisType(.body, weight: .medium)
+        .hisType(.body)
+        .padding(.vertical, SettingsMetrics.rowPadding)
+    }
+
+    private func add() {
+        guard let fee else { return }
+        onChange(periods + [TariffPeriod(
+            months: TariffPeriod.months(from: firstMonth, to: lastMonth), startHour: startHour,
+            endHour: endHour, days: days, orePerKwh: fee)])
+        feeText = ""
     }
 
     private func monthName(_ month: Int) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.locale = L10n.displayLocale
         return calendar.shortStandaloneMonthSymbols[month - 1]
-    }
-
-    private func monthPicker(_ title: String, selection: Binding<Int>) -> some View {
-        Picker(title, selection: selection) {
-            ForEach(1...12, id: \.self) { Text(monthName($0)).tag($0) }
-        }
     }
 
     private func dayName(_ days: TariffPeriod.Days) -> String {
@@ -93,9 +87,5 @@ struct TariffPeriodsSection: View {
             ? "" : period.months.sorted().map(monthName).joined(separator: ", ") + " · "
         return months + "\(Format.clockTime(hour: period.startHour))–\(Format.clockTime(hour: period.endHour % 24)) · "
             + dayName(period.days) + " · " + Format.number(period.orePerKwh, decimals: 1)
-    }
-
-    private func note(_ text: String) -> some View {
-        Text(text).hisType(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 }

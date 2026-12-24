@@ -11,18 +11,15 @@ struct RecurringReportFolderRow: View {
 
     var body: some View {
         let path = preferences.recurringReportFolder
-        VStack(alignment: .leading, spacing: 6) {
-            Text(path.isEmpty ? L10n.text("Also save each report as a file.")
-                              : L10n.format("Saving reports to %@", (path as NSString).abbreviatingWithTildeInPath))
-                .hisType(.micro)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+        SettingsRow(L10n.text("Also save each report as a file."),
+                    detail: path.isEmpty ? nil : L10n.format("Saving reports to %@", (path as NSString).abbreviatingWithTildeInPath),
+                    isDependent: true) {
             HStack(spacing: 8) {
-                Button(L10n.text("Choose folder…")) { choose() }.buttonStyle(.hisSecondary)
-                if !path.isEmpty {
-                    Button(L10n.text("Stop saving")) { set("") }.buttonStyle(.hisSecondary)
-                }
+                if !path.isEmpty { Button(L10n.text("Stop saving")) { set("") } }
+                Button(L10n.text("Choose folder…")) { choose() }
             }
+            .buttonStyle(.hisSecondary)
+            .controlSize(.small)
         }
     }
 

@@ -12,14 +12,11 @@ struct ChargingControlsCard: View {
 
     @State private var expandedLocations: Set<String> = []
 
-    @State private var chargeTargetDraft: Double?
-    @State private var ampLimitDraft: Double?
-    @State private var locationAmpDrafts: [String: Double] = [:]
-    @State private var locationSocDrafts: [String: Double] = [:]
-    /// Optimised-charging has no drag to end, so its optimistic value is held until the
-    /// provider reports it. Reading straight from server state made the switch animate back
-    /// to where it started, undoing the user's gesture and then redoing it seconds later.
-    @State private var optimisedDrafts: [String: Bool] = [:]
+    @State private var chargeTargetDraft = CommandDraft<Int>()
+    @State private var ampLimitDraft = CommandDraft<Int>()
+    @State private var locationAmpDrafts: [String: CommandDraft<Int>] = [:]
+    @State private var locationSocDrafts: [String: CommandDraft<Int>] = [:]
+    @State private var optimisedDrafts: [String: CommandDraft<Bool>] = [:]
     @State private var showAddLocation = false
     @State private var renamingLocation: ChargeLocationSnapshot?
     @State private var renameDraft: String = ""
@@ -43,11 +40,18 @@ struct ChargingControlsCard: View {
     /// What the slider is showing. The readout used to follow the server alone, so the knob
     /// moved under the pointer while the number beside it stayed frozen until the command
     /// round-tripped. §1 asks for feedback continuous *during* the interaction.
-    private var displayedChargeTarget: Int? {
-        chargeTargetDraft.map { Int($0.rounded()) } ?? chargeTarget
+    private var displayedChargeTarget: Int? { chargeTargetDraft.value ?? chargeTarget }
+    private var displayedAmpLimit: Int? { ampLimitDraft.value ?? ampLimit }
+    /// A change the car has accepted and not applied yet. New values are judged against it.
+    private var queuedChargeTarget: Int? {
+        state.energy.diagnostics?.unappliedTargetPercentage(current: chargeTarget)
     }
-    private var displayedAmpLimit: Int? {
-        ampLimitDraft.map { Int($0.rounded()) } ?? ampLimit
+    private var queuedAmpLimit: Int? {
+        state.energy.diagnostics?.unappliedLimitAmps(current: ampLimit)
+    }
+
+    private func draft<Value>(_ id: String, in drafts: Binding<[String: CommandDraft<Value>]>) -> Binding<CommandDraft<Value>> {
+        Binding(get: { drafts.wrappedValue[id] ?? CommandDraft() }, set: { drafts.wrappedValue[id] = $0 })
     }
 
     var body: some View {
@@ -157,16 +161,13 @@ struct ChargingControlsCard: View {
         .onChange(of: selectedLocationID, initial: true) { _, id in
             if let id { expandedLocations.insert(id) }
         }
-        .onChange(of: chargeTarget) { _, _ in chargeTargetDraft = nil }
-        .onChange(of: ampLimit) { _, _ in ampLimitDraft = nil }
     }
 
     private var deleteConfirmationMessage: Text {
         guard let location = locationPendingDelete else { return Text("") }
-        let name = location.alias.isEmpty ? L10n.text("Unnamed location") : location.alias
         return Text(L10n.format(
             "The vehicle will delete \u{201C}%@\u{201D} and its per-location charge limits.",
-            name
+            locationName(location)
         ))
     }
 
@@ -190,7 +191,7 @@ struct ChargingControlsCard: View {
     private var chargeTargetControls: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(L10n.text("Target Limit"))
+                Text(L10n.text("Charge Limit"))
                     .hisType(.subhead)
                     .foregroundStyle(HisingenTheme.inkMuted)
                 Spacer()
@@ -204,27 +205,12 @@ struct ChargingControlsCard: View {
             if !canWriteChargingSettings {
                 readOnlySettingLine
             } else if let chargeTarget {
-                Slider(
-                    value: Binding(
-                        get: { chargeTargetDraft ?? Double(chargeTarget) },
-                        set: { chargeTargetDraft = $0 }
-                    ),
-                    in: Double(chargeBounds.targetRange.lowerBound)...Double(chargeBounds.targetRange.upperBound),
-                    step: 5,
-                    onEditingChanged: { editing in
-                        guard !editing, let draft = chargeTargetDraft else { return }
-                        chargeTargetDraft = nil
-                        let rounded = Int(draft.rounded())
-                        guard rounded != chargeTarget else { return }
-                        gate.send(.setChargeTarget(rounded))
-                    }
+                CommandSlider(
+                    label: L10n.text("Charge limit"), position: chargeTarget, current: queuedChargeTarget ?? chargeTarget,
+                    range: chargeBounds.targetRange, step: 5, gate: gate, draft: $chargeTargetDraft,
+                    format: { Format.percent(Double($0)) }, command: { .setChargeTarget($0) }
                 )
-                .tint(HisingenTheme.accent)
                 .disabled(gate.isDisabled(.setChargeTarget(chargeTarget)))
-                .accessibilityLabel(L10n.text("Charge target"))
-                .accessibilityValue(Format.percent(Double(
-                    chargeTargetDraft.map { Int($0.rounded()) } ?? chargeTarget
-                )))
                 .transition(.opacity)
                 gate.sendingOverlay(.setChargeTarget(chargeTarget))
                 // The consequence of the draft, while the finger is still on it: the car's
@@ -232,7 +218,7 @@ struct ChargingControlsCard: View {
                 // nothing when the car did not report enough to project from.
                 ChargeTargetProjection(
                     state: state,
-                    draftPercent: chargeTargetDraft.map { Int($0.rounded()) } ?? chargeTarget,
+                    draftPercent: chargeTargetDraft.value ?? chargeTarget,
                     distanceUnit: preferences.distanceUnit
                 )
             } else {
@@ -247,14 +233,14 @@ struct ChargingControlsCard: View {
                     },
                     // Nothing is selected: the vehicle did not report a target to mark.
                     selection: Binding(get: { chargeTarget ?? -1 }, set: { gate.send(.setChargeTarget($0)) }),
-                    accessibilityLabel: L10n.text("Charge target")
+                    accessibilityLabel: L10n.text("Charge limit")
                 )
-                Text(L10n.text("The vehicle did not report its current target. Choose a preset to set a new value."))
+                Text(L10n.text("The car has not reported its charge limit. Choose one to set it."))
                     .hisType(.micro)
                     .foregroundStyle(.secondary)
                     .transition(.opacity)
             }
-            if let queued = state.energy.diagnostics?.unappliedTargetPercentage(current: chargeTarget) {
+            if let queued = queuedChargeTarget {
                 pendingSyncLine(Format.percent(Double(queued)))
             } else if let note = VehicleChargingCard.staleSettingNote(
                 reportedAt: state.energy.targetPercentageReportedAt
@@ -317,7 +303,7 @@ struct ChargingControlsCard: View {
                 Spacer()
                 if let ampLimit, canWriteChargingSettings {
                     LimitEntryButton(
-                        entry: amperageEntry(title: L10n.text("Current Limit"), current: ampLimit) { .setAmpLimit($0) },
+                        entry: amperageEntry(title: L10n.text("Current Limit"), current: queuedAmpLimit ?? ampLimit) { .setAmpLimit($0) },
                         isAvailable: !gate.isDisabled(.setAmpLimit(ampLimit)),
                         color: HisingenTheme.inkMuted, send: gate.send
                     )
@@ -341,39 +327,24 @@ struct ChargingControlsCard: View {
                         selection: Binding(
                             get: { ampLimit },
                             set: { preset in
-                                guard preset != ampLimit else { return }
+                                guard preset != queuedAmpLimit ?? ampLimit else { return }
                                 gate.send(.setAmpLimit(preset))
                             }
                         ),
-                        accessibilityLabel: L10n.text("Current limit")
+                        accessibilityLabel: L10n.text("Current Limit")
                     )
                     .disabled(gate.isDisabled(.setAmpLimit(ampLimit)))
                     gate.sendingOverlay(.setAmpLimit(ampLimit))
                 }
-                Slider(
-                    value: Binding(
-                        get: { ampLimitDraft ?? Double(ampLimit) },
-                        set: { ampLimitDraft = $0 }
-                    ),
-                    in: Double(chargeBounds.amperageRange.lowerBound)...Double(chargeBounds.amperageRange.upperBound),
-                    step: 1,
-                    onEditingChanged: { editing in
-                        guard !editing, let draft = ampLimitDraft else { return }
-                        ampLimitDraft = nil
-                        let rounded = Int(draft.rounded())
-                        guard rounded != ampLimit else { return }
-                        gate.send(.setAmpLimit(rounded))
-                    }
+                CommandSlider(
+                    label: L10n.text("Current Limit"), position: ampLimit, current: queuedAmpLimit ?? ampLimit,
+                    range: chargeBounds.amperageRange, step: 1, gate: gate, draft: $ampLimitDraft,
+                    format: { Format.amps($0) }, command: { .setAmpLimit($0) }
                 )
-                .tint(HisingenTheme.accent)
                 .disabled(gate.isDisabled(.setAmpLimit(ampLimit)))
-                .accessibilityLabel(L10n.text("Current limit"))
-                .accessibilityValue(Format.amps(
-                    ampLimitDraft.map { Int($0.rounded()) } ?? ampLimit
-                ))
                 .transition(.opacity)
             }
-            if let queued = state.energy.diagnostics?.unappliedLimitAmps(current: ampLimit) {
+            if let queued = queuedAmpLimit {
                 pendingSyncLine(Format.amps(queued))
             } else if let note = VehicleChargingCard.staleSettingNote(
                 reportedAt: state.energy.currentLimitReportedAt
@@ -549,14 +520,16 @@ struct ChargingControlsCard: View {
 
     private func locationReadings(_ location: ChargeLocationSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            KVRow(L10n.text("Current Limit"),
-                  location.ampLimit > 0 ? Format.amps(location.ampLimit) : L10n.text("Vehicle default"))
-            if location.minimumSoc > 0 {
-                KVRow(L10n.text("Minimum Charge"), Format.percent(Double(location.minimumSoc)))
+            KVRow(L10n.text("Current Limit"), location.ampLimitText)
+            if location.minimumSoc != 0 {
+                KVRow(L10n.text("Minimum Charge"),
+                      location.minimumSoc.map { Format.percent(Double($0)) } ?? L10n.text("Not reported"))
             }
-            if let mode = location.optimisedChargingModeName, location.optimisedChargingEnabled {
+            if location.optimisedChargingEnabled == nil {
+                KVRow(L10n.text("Optimised charging"), L10n.text("Not reported"))
+            } else if let mode = location.optimisedChargingModeName, location.optimisedChargingEnabled == true {
                 KVRow(L10n.text("Optimised charging"), mode)
-            } else if !location.optimisedChargingEnabled, let offer = location.optimisedChargingModeName {
+            } else if let offer = location.optimisedChargingModeName {
                 // The mode row above speaks once the switch is on; this is what the backend
                 // offers while it is still off, in the same words.
                 KVRow(L10n.text("Available optimised charging"), offer)
@@ -575,6 +548,7 @@ struct ChargingControlsCard: View {
 
     private func chargeLocationPresenceText(_ presence: ChargeLocationPresence) -> String {
         if preferences.privacyRedactionEnabled { return L10n.text("Saved charge location") }
+        guard !presence.alias.isEmpty else { return L10n.text("Saved charge location") }
         guard let since = presence.since else {
             return L10n.format("At %@", presence.alias)
         }
@@ -601,10 +575,10 @@ struct ChargingControlsCard: View {
                     .foregroundStyle(HisingenTheme.accent)
                 Spacer()
                 Button {
-                    renameDraft = location.alias
+                    renameDraft = preferences.privacyRedactionEnabled ? "" : location.alias
                     renamingLocation = location
                 } label: {
-                    Image(systemName: "pencil").hisType(.caption)
+                    Image(systemName: "square.and.pencil").hisType(.caption)
                         .foregroundStyle(HisingenTheme.accent)
                 }
                 .buttonStyle(.pressable)
@@ -616,95 +590,71 @@ struct ChargingControlsCard: View {
             }
 
             HStack {
-                Text(L10n.text("Minimum charge"))
+                Text(L10n.text("Minimum Charge"))
                     .hisType(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text(Format.percent(Double(
-                    locationSocDrafts[location.id].map { Int($0.rounded()) } ?? location.minimumSoc
-                )))
-                .hisType(.label, weight: .bold, design: .rounded)
-                .monospacedDigit()
-            }
-            Slider(
-                value: Binding(
-                    get: { locationSocDrafts[location.id] ?? Double(location.minimumSoc) },
-                    set: { locationSocDrafts[location.id] = $0 }
-                ),
-                in: 0...100,
-                step: 5,
-                onEditingChanged: { editing in
-                    guard !editing, let draft = locationSocDrafts[location.id] else { return }
-                    locationSocDrafts[location.id] = nil
-                    let rounded = Int(draft.rounded())
-                    guard rounded != location.minimumSoc else { return }
-                    gate.send(.updateChargeLocationMinimumSoc(id: location.id, soc: rounded))
-                }
-            )
-            .tint(HisingenTheme.accent)
-            .disabled(gate.isDisabled(.updateChargeLocationMinimumSoc(id: location.id, soc: 0)))
-            .accessibilityLabel(L10n.text("Minimum charge at location"))
-
-            let locationAmpDraft = locationAmpDrafts[location.id]
-            HStack {
-                Text(L10n.text("Current limit"))
-                    .hisType(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                // `location.ampLimit > 0` is the vehicle's own answer; 0 means it does not have a
-                // per-location limit. The slider below still started at 16 A for that case while
-                // this label read "Vehicle default", so the two halves of one control disagreed.
-                if location.ampLimit == 0, locationAmpDraft == nil {
-                    Text(L10n.text("Vehicle default"))
-                        .hisType(.caption)
-                        .foregroundStyle(.secondary)
-                } else if let draftAmps = locationAmpDraft.map({ Int($0.rounded()) }) {
-                    Text(Format.amps(draftAmps))
-                        .hisType(.label, weight: .bold, design: .rounded)
-                        .monospacedDigit()
-                } else if location.ampLimit > 0 {
-                    Text(Format.amps(location.ampLimit))
+                if let soc = locationSocDrafts[location.id]?.value ?? location.minimumSoc {
+                    Text(Format.percent(Double(soc)))
                         .hisType(.label, weight: .bold, design: .rounded)
                         .monospacedDigit()
                 } else {
-                    Text(L10n.text("Vehicle default"))
+                    Text(L10n.text("Not reported"))
+                        .hisType(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            CommandSlider(
+                label: L10n.text("Minimum Charge"), position: location.minimumSoc ?? 0,
+                current: location.minimumSoc, unset: L10n.text("Not reported"), range: 0...100, step: 5, gate: gate,
+                draft: draft(location.id, in: $locationSocDrafts), format: { Format.percent(Double($0)) },
+                command: { .updateChargeLocationMinimumSoc(id: location.id, soc: $0) }
+            )
+            .disabled(gate.isDisabled(.updateChargeLocationMinimumSoc(id: location.id, soc: 0)))
+
+            let locationAmpDraft = locationAmpDrafts[location.id]?.value
+            HStack {
+                Text(L10n.text("Current Limit"))
+                    .hisType(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if let amps = locationAmpDraft ?? location.setAmpLimit {
+                    Text(Format.amps(amps))
+                        .hisType(.label, weight: .bold, design: .rounded)
+                        .monospacedDigit()
+                } else {
+                    Text(location.ampLimitText)
                         .hisType(.caption)
                         .foregroundStyle(.secondary)
                 }
                 LimitEntryButton(
                     entry: amperageEntry(
-                        title: L10n.text("Current limit"),
-                        current: location.ampLimit > 0 ? location.ampLimit : nil
+                        title: L10n.text("Current Limit"),
+                        current: location.setAmpLimit
                     ) { .updateChargeLocationAmpLimit(id: location.id, amps: $0) },
                     isAvailable: !gate.isDisabled(.updateChargeLocationAmpLimit(id: location.id, amps: 0)),
                     color: HisingenTheme.inkMuted, send: gate.send
                 )
             }
-            Slider(
-                value: Binding(
-                    get: { locationAmpDraft ?? Double(location.ampLimit > 0 ? location.ampLimit : 16) },
-                    set: { locationAmpDrafts[location.id] = $0 }
-                ),
-                in: Double(chargeBounds.amperageRange.lowerBound)...Double(chargeBounds.amperageRange.upperBound),
-                step: 1,
-                onEditingChanged: { editing in
-                    guard !editing, let draft = locationAmpDrafts[location.id] else { return }
-                    locationAmpDrafts[location.id] = nil
-                    let rounded = Int(draft.rounded())
-                    guard rounded != location.ampLimit else { return }
-                    gate.send(.updateChargeLocationAmpLimit(id: location.id, amps: rounded))
-                }
+            CommandSlider(
+                label: L10n.text("Current Limit"),
+                position: location.setAmpLimit ?? 16,
+                current: location.setAmpLimit, unset: location.ampLimitText,
+                range: chargeBounds.amperageRange, step: 1, gate: gate,
+                draft: draft(location.id, in: $locationAmpDrafts), format: { Format.amps($0) },
+                command: { .updateChargeLocationAmpLimit(id: location.id, amps: $0) }
             )
-            .tint(HisingenTheme.accent)
             // Probed with 0 A so the question is "does this vehicle support location amperage",
             // not "is the reading the vehicle last sent inside its own range".
             .disabled(gate.isDisabled(.updateChargeLocationAmpLimit(id: location.id, amps: 0)))
-            .accessibilityLabel(L10n.text("Charging current at location"))
             Toggle(
                 isOn: Binding(
-                    get: { optimisedDrafts[location.id] ?? location.optimisedChargingEnabled },
+                    get: { optimisedDrafts[location.id]?.value ?? location.optimisedChargingEnabled ?? false },
                     set: { newValue in
-                        optimisedDrafts[location.id] = newValue
+                        var choice = CommandDraft<Bool>()
+                        choice.edit(newValue)
+                        guard choice.commit(over: location.optimisedChargingEnabled) != nil else { return }
+                        optimisedDrafts[location.id] = choice
                         gate.send(.setChargeLocationOptimisedCharging(id: location.id, enabled: newValue))
                     }
                 )
@@ -714,14 +664,16 @@ struct ChargingControlsCard: View {
             .toggleStyle(.switch)
             .controlSize(.mini)
             .disabled(gate.isDisabled(.setChargeLocationOptimisedCharging(
-                id: location.id, enabled: location.optimisedChargingEnabled
+                id: location.id, enabled: location.optimisedChargingEnabled ?? false
             )))
-            .onChange(of: location.optimisedChargingEnabled) { _, _ in
-                // The provider has caught up, or disagreed and won. Either way the reading is
-                // authoritative again, so stop shadowing it.
-                optimisedDrafts[location.id] = nil
-            }
-            if let modeName = location.optimisedChargingModeName {
+            .settles(draft(location.id, in: $optimisedDrafts), reported: location.optimisedChargingEnabled, gate: gate,
+                     identifier: RemoteCommand.setChargeLocationOptimisedCharging(id: location.id, enabled: true).identifier)
+            if location.optimisedChargingEnabled == nil, optimisedDrafts[location.id]?.value == nil {
+                Text(L10n.text("Not reported"))
+                    .hisType(.micro)
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 4)
+            } else if let modeName = location.optimisedChargingModeName {
                 Text(modeName)
                     .hisType(.micro)
                     .foregroundStyle(.secondary)

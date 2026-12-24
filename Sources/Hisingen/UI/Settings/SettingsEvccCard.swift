@@ -19,7 +19,6 @@ struct SettingsEvccCard: View {
     var body: some View {
         SettingsConnectedServiceCard(
             title: "evcc",
-            symbol: "ev.charger",
             detail: "Optional. Reads the first charging point of your own evcc on the local network. Hisingen never changes anything in evcc."
         ) {
             if saved.isEmpty { setup } else { connected }
@@ -53,7 +52,7 @@ struct SettingsEvccCard: View {
                 Text(failure == nil
                      ? L10n.format("Read at %@", Format.shortTime(date: reading.at))
                      : L10n.format("Last known, read at %@", Format.shortTime(date: reading.at)))
-                    .hisType(.caption).foregroundStyle(HisingenTheme.inkMuted)
+                    .hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
                 if reading.point.mode != "off", preferences.plannerAutoStartEnabled {
                     Text(L10n.text("evcc and Hisingen's auto-start can both control charging. Keep only one of them on."))
                         .hisType(.label).foregroundStyle(HisingenTheme.ink)
@@ -72,6 +71,7 @@ struct SettingsEvccCard: View {
                 failure = nil
             }
             .buttonStyle(.hisSecondary)
+            .controlSize(.small)
         }
     }
 

@@ -318,13 +318,15 @@ struct TripHistoryEntry: Codable, Equatable, Identifiable, Sendable {
     let startedAt: Date
     let endedAt: Date
     let distanceKm: Double
-    let averageConsumption: Double?
+    var averageConsumption: Double?
     let ambientTemperatureCelsius: Double?
     let startLatitude: Double?
     let startLongitude: Double?
     let endLatitude: Double?
     let endLongitude: Double?
     var isReconciledGap: Bool = false
+    /// True when `averageConsumption` was worked out by ``ConsumptionEstimate``, not recorded for the trip.
+    var consumptionIsEstimated: Bool = false
 
     init(
         id: String,
@@ -338,7 +340,8 @@ struct TripHistoryEntry: Codable, Equatable, Identifiable, Sendable {
         startLongitude: Double?,
         endLatitude: Double?,
         endLongitude: Double?,
-        isReconciledGap: Bool = false
+        isReconciledGap: Bool = false,
+        consumptionIsEstimated: Bool = false
     ) {
         self.id = id
         self.vin = vin
@@ -352,6 +355,7 @@ struct TripHistoryEntry: Codable, Equatable, Identifiable, Sendable {
         self.endLatitude = endLatitude
         self.endLongitude = endLongitude
         self.isReconciledGap = isReconciledGap
+        self.consumptionIsEstimated = consumptionIsEstimated
     }
 
     init(from decoder: Decoder) throws {
@@ -368,11 +372,22 @@ struct TripHistoryEntry: Codable, Equatable, Identifiable, Sendable {
             startLongitude: try c.decodeIfPresent(Double.self, forKey: .startLongitude),
             endLatitude: try c.decodeIfPresent(Double.self, forKey: .endLatitude),
             endLongitude: try c.decodeIfPresent(Double.self, forKey: .endLongitude),
-            isReconciledGap: try c.decodeIfPresent(Bool.self, forKey: .isReconciledGap) ?? false
+            isReconciledGap: try c.decodeIfPresent(Bool.self, forKey: .isReconciledGap) ?? false,
+            consumptionIsEstimated: try c.decodeIfPresent(Bool.self, forKey: .consumptionIsEstimated) ?? false
         )
     }
 
     var duration: TimeInterval { endedAt.timeIntervalSince(startedAt) }
+}
+
+extension Array where Element == TripHistoryEntry {
+    /// The trips Hisingen saw being driven. A reconciled gap is distance the odometer gained while
+    /// nothing was recorded: the kilometres are real, but its start, end and duration are not a drive's.
+    var observed: [TripHistoryEntry] { filter { !$0.isReconciledGap } }
+
+    var unrecordedKm: Double { reduce(0) { $1.isReconciledGap ? $0 + $1.distanceKm : $0 } }
+
+    var drivingTime: TimeInterval { reduce(0) { $1.isReconciledGap ? $0 : $0 + $1.duration } }
 }
 
 enum TripPurpose: String, Codable, CaseIterable, Identifiable, Sendable {

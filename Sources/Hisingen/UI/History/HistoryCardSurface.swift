@@ -23,11 +23,15 @@ struct HistorySectionHeading: View {
     let symbol: String
     let title: String
     let color: Color
+    /// Left out inside a group whose own heading already says it.
+    var repeatsGroup = false
 
     @Environment(\.historyCardEmbedded) private var embedded
 
     var body: some View {
-        if embedded {
+        if embedded, repeatsGroup {
+            EmptyView()
+        } else if embedded {
             Text(title)
                 .hisType(.subhead, weight: .semibold)
                 .foregroundStyle(HisingenTheme.ink)

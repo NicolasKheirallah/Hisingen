@@ -6,6 +6,8 @@ import OSLog
 /// The notifier calls the planner makes. `Notifier` conforms in its own file; tests supply a fake.
 @MainActor
 protocol ChargingPlannerNotifying {
+    func notifyPlanner(_ kind: AlertKind, title: String, body: String)
+    /// For a plan that failed or runs out of time, so silencing the window alert does not hide it.
     func notifyCommandNotice(title: String, body: String, subtitle: String?)
 }
 
@@ -395,11 +397,7 @@ final class ChargingPlannerController {
         default:
             body = L10n.format("Cheap charging window: %@.", window)
         }
-        notifier.notifyCommandNotice(
-            title: L10n.text("Charging Planner"),
-            body: body,
-            subtitle: nil
-        )
+        notifier.notifyPlanner(.plannerWindow, title: L10n.text("Charging Planner"), body: body)
     }
 
     // MARK: - Prices-published banner
@@ -442,11 +440,7 @@ final class ChargingPlannerController {
         } else {
             body = L10n.text("Tomorrow's spot prices have arrived.")
         }
-        notifier.notifyCommandNotice(
-            title: L10n.text("Tomorrow's electricity prices are in"),
-            body: body,
-            subtitle: nil
-        )
+        notifier.notifyPlanner(.plannerPrices, title: L10n.text("Tomorrow's electricity prices are in"), body: body)
     }
 
     // MARK: - Auto-start

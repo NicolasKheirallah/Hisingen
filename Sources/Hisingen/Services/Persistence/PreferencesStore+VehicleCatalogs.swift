@@ -167,6 +167,8 @@ extension PreferencesStore {
         if hidden { ids.insert(id) } else { ids.remove(id) }
         if ids.isEmpty { all.removeValue(forKey: key) } else { all[key] = Array(ids) }
         d.set(all, forKey: "history_hidden_trips_v1")
+        // A hidden trip leaves the search index too.
+        NotificationCenter.default.post(name: .historyRemovalChanged, object: nil)
     }
 
     func warrantyInServiceDate(for vin: String) -> Date? {

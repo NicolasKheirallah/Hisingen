@@ -294,6 +294,7 @@ final class GarageScanner {
         // Remember every discovered car, including a dormant account's, so a later sign-out can
         // tell a one-car account from one with a sibling even before this scan runs again.
         preferences.rememberKnownVINs(providerCars.map(\.vin), for: brand)
+        var firstCarFailure: (any Error)?
         for car in providerCars {
             guard !Task.isCancelled, preferences.activeBrand == originalBrand,
                   !context.commandPipelineIsBusy, !context.refreshPipelineIsBusy else { return .abort }
@@ -307,10 +308,21 @@ final class GarageScanner {
                now().timeIntervalSince(record.at) < asleepInterval { continue }
             // The checks above run before the request leaves. A command, a refresh or a vehicle
             // switch can start while it is in flight, so the request itself yields to them.
-            guard let state = try await fetchYieldingToInteractiveWork(
-                provider: provider, vin: car.vin, brand: brand, originalBrand: originalBrand,
-                selectedVIN: selectedVIN, context: context
-            ) else { return .abort }
+            let fetched: VehicleState?
+            do {
+                fetched = try await fetchYieldingToInteractiveWork(
+                    provider: provider, vin: car.vin, brand: brand, originalBrand: originalBrand,
+                    selectedVIN: selectedVIN, context: context
+                )
+            } catch {
+                // A car that fails every time must not keep the cars listed after it from being
+                // read. A failure the whole account shares would only repeat for each of them.
+                guard !Self.failureAffectsWholeBrand(error, brand: brand) else { throw error }
+                logger.debug("Background refresh of one \(brand.rawValue, privacy: .public) car failed: \(DiagnosticRedaction.describe(error), privacy: .public)")
+                if firstCarFailure == nil { firstCarFailure = error }
+                continue
+            }
+            guard let state = fetched else { return .abort }
             guard preferences.activeBrand == originalBrand,
                   preferences.vin(for: brand) == selectedVIN,
                   !Task.isCancelled, !context.commandPipelineIsBusy,
@@ -319,7 +331,20 @@ final class GarageScanner {
             lastFetch[car.vin] = FetchRecord(at: now(), asleep: state.hasOldData(at: now()))
             context.garageScanDidCaptureState(state)
         }
+        // The other cars were read, but diagnostics must still show that this brand had a failure.
+        if let firstCarFailure { throw firstCarFailure }
         return .completed
+    }
+
+    /// Whether a failed fetch says something about the account or the connection rather than the
+    /// one car. A timeout counts as the car's own: a single slow vehicle can cause it.
+    private static func failureAffectsWholeBrand(_ error: any Error, brand: VehicleBrand) -> Bool {
+        let mapped = VehicleServiceError.map(error, provider: brand)
+        switch mapped {
+        case .rateLimited: return true
+        case .network(let urlError): return urlError.code != .timedOut
+        default: return mapped.requiresAuthentication || !mapped.allowsAutomaticRetry
+        }
     }
 
     /// Fetches one sibling's state, cancelling the request as soon as interactive work needs the

@@ -32,7 +32,8 @@ struct GlobalHotkeyBinding: Codable, Equatable, Sendable {
         }
     }
 
-    /// Lowercased unmodified key character (e.g. `"p"`, `"k"`, `"d"`, `"["`, `"]"`).
+    /// Lowercased unmodified key character (e.g. `"p"`, `"k"`, `"d"`, `"["`, `"]"`). Empty turns the
+    /// shortcut off.
     var key: String
     var modifiers: Modifiers
 
@@ -40,6 +41,10 @@ struct GlobalHotkeyBinding: Codable, Equatable, Sendable {
         self.key = key.lowercased()
         self.modifiers = modifiers
     }
+
+    static let off = GlobalHotkeyBinding(key: "", modifiers: [])
+
+    var isOff: Bool { key.isEmpty }
 
     var isValidGlobal: Bool {
         key.count == 1 && modifiers.isSafeForGlobalMonitor
@@ -50,7 +55,7 @@ struct GlobalHotkeyBinding: Codable, Equatable, Sendable {
     }
 
     var displayLabel: String {
-        "\(modifiers.symbolString)\(key.uppercased())"
+        isOff ? "" : "\(modifiers.symbolString)\(key.uppercased())"
     }
 
     func matches(key incomingKey: String?, modifiers incomingModifiers: Modifiers) -> Bool {
@@ -77,4 +82,21 @@ struct GlobalHotkeySet: Codable, Equatable, Sendable {
         detachDashboard: GlobalHotkeyBinding(key: "d", modifiers: [.control, .option]),
         commandPalette: GlobalHotkeyBinding(key: "k", modifiers: [.command])
     )
+
+    /// The other shortcut these keys would also trigger, or be taken by. Matching accepts extra
+    /// modifiers, so ⌃⌥P and ⌃⌥⇧P collide as well.
+    func conflict(with binding: GlobalHotkeyBinding,
+                  excluding path: WritableKeyPath<GlobalHotkeySet, GlobalHotkeyBinding>)
+    -> WritableKeyPath<GlobalHotkeySet, GlobalHotkeyBinding>? {
+        guard !binding.isOff else { return nil }
+        return Self.all.first {
+            let other = self[keyPath: $0]
+            return $0 != path && other.key == binding.key
+                && (other.modifiers.isSuperset(of: binding.modifiers) || binding.modifiers.isSuperset(of: other.modifiers))
+        }
+    }
+
+    nonisolated(unsafe) static let all: [WritableKeyPath<GlobalHotkeySet, GlobalHotkeyBinding>] = [
+        \.togglePanel, \.detachDashboard, \.commandPalette, \.previousVehicle, \.nextVehicle
+    ]
 }

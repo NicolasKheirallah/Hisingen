@@ -1,9 +1,8 @@
 import SwiftUI
 @testable import HisingenSupport
 
-/// Accounts for the active brand, plus the demo switch. The list is deliberately small: one
-/// row per account, Switch and Remove on the ones not in use, and Add Account that starts the existing sign-in
-/// form against a fresh account record.
+/// Accounts for the active brand, plus the demo switch: one row per account, with Switch and Remove
+/// on the ones not in use.
 @MainActor
 struct SettingsAccountList: View {
     let onSettingsChanged: (SettingsChange) -> Void
@@ -20,65 +19,27 @@ struct SettingsAccountList: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(L10n.text("Accounts"))
-                    .hisType(.caption)
-                    .foregroundStyle(HisingenTheme.inkMuted)
-                Spacer()
-                Button(L10n.text("Add Account")) {
-                    addAccount()
-                }
-                .buttonStyle(.borderless)
-            }
+        VStack(alignment: .leading, spacing: 0) {
             ForEach(accounts) { account in
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(account.label)
-                            .hisType(.body)
-                            .foregroundStyle(HisingenTheme.ink)
-                            .lineLimit(1)
-                        if account.id == activeID {
-                            Text(L10n.text("Active"))
-                                .hisType(.caption)
-                                .foregroundStyle(HisingenTheme.inkMuted)
-                        }
-                    }
-                    Spacer(minLength: 8)
+                SettingsRow(account.label, detail: account.id == activeID ? L10n.text("Active") : nil) {
                     if account.id != activeID {
-                        Button(L10n.text("Switch")) {
-                            switchTo(account)
+                        HStack(spacing: 8) {
+                            Button(L10n.text("Switch")) { switchTo(account) }
+                                .buttonStyle(.hisSecondary)
+                                .accessibilityLabel(L10n.text("Switch") + ", " + account.label)
+                            Button(L10n.text("Remove"), role: .destructive) { removalCandidate = account }
+                                .buttonStyle(.hisSecondary(HisingenTheme.semanticCritical))
+                                .accessibilityLabel(L10n.text("Remove") + ", " + account.label)
                         }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel(L10n.text("Switch") + ", " + account.label)
-                        Button(L10n.text("Remove"), role: .destructive) {
-                            removalCandidate = account
-                        }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel(L10n.text("Remove") + ", " + account.label)
+                        .controlSize(.small)
                     }
                 }
-                Divider().opacity(HisingenTheme.dividerOpacity)
             }
-            if let errorMessage {
-                Text(errorMessage)
-                    .hisType(.caption)
-                    .foregroundStyle(HisingenTheme.semanticWarning)
-            }
-            Toggle(isOn: Binding(
-                get: { preferences.isDemoMode },
-                set: { onSettingsChanged(.demoMode($0)) }
-            )) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L10n.text("Demo mode"))
-                        .hisType(.body)
-                    Text(L10n.text("Shows an invented car. Hisingen restarts to switch."))
-                        .hisType(.caption)
-                        .foregroundStyle(HisingenTheme.inkMuted)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .toggleStyle(.switch)
+            if let errorMessage { InlineValidationLabel(message: errorMessage).padding(.vertical, 6) }
+            SettingsToggleRow(
+                L10n.text("Demo mode"),
+                detail: L10n.text("Shows an invented car. Hisingen restarts to switch."),
+                isOn: Binding(get: { preferences.isDemoMode }, set: { onSettingsChanged(.demoMode($0)) }))
         }
         .confirmationDialog(
             L10n.format("Remove %@ from Hisingen?", removalCandidate?.label ?? ""),
@@ -89,16 +50,6 @@ struct SettingsAccountList: View {
             Button(L10n.text("Cancel"), role: .cancel) {}
         } message: { _ in
             Text(L10n.text("The saved sign-in is deleted from this Mac. Vehicle history stays."))
-        }
-    }
-
-    private func addAccount() {
-        do {
-            _ = try preferences.accountStore.addAccount(
-                brand: preferences.activeBrand, label: "")
-            onSettingsChanged(.accountAdded)
-        } catch {
-            errorMessage = L10n.text("The account could not be added.")
         }
     }
 

@@ -21,6 +21,8 @@ struct PeriodReportCard: View {
     var revision = ""
     /// Owned by the dashboard: the Log's lazy stack may discard this card while it is off screen.
     @State var memory = PeriodReportMemory()
+    /// Tells the cards beside this one which week or month is on screen.
+    var onPeriodChange: (ReportPeriod) -> Void = { _ in }
 
     @Environment(\.preferencesStore) private var preferences
 
@@ -30,7 +32,6 @@ struct PeriodReportCard: View {
     @State private var periodsBack = 0
     @State private var showMaintenanceSheet = false
     @State private var showComparison = false
-    @State private var showYearInReview = false
     @State private var showHistoryQuery = false
     @State private var showOwnershipSheet = false
     @State private var saveNotice: String?
@@ -42,9 +43,6 @@ struct PeriodReportCard: View {
                 Button(L10n.text("Compare periods")) { showComparison = true }
                     .buttonStyle(.hisSecondary)
                     .keyboardShortcut("c", modifiers: [.command, .option])
-                Button(L10n.text("Year in review")) { showYearInReview = true }
-                    .buttonStyle(.hisSecondary)
-                    .disabled(state.identity.vin.isEmpty)
                 Button(L10n.text("Ask your history")) { showHistoryQuery = true }
                     .buttonStyle(.hisSecondary)
                     .disabled(state.identity.vin.isEmpty)
@@ -70,11 +68,9 @@ struct PeriodReportCard: View {
                     Divider().opacity(HisingenTheme.dividerOpacity)
                     actions(report)
                 } else {
-                    HisingenEmptyState(
-                        symbol: "doc.text",
-                        title: L10n.text("No report for this period"),
-                        message: L10n.text("Pick another week or month, or drive the car so there is something to report."),
-                        actions: { EmptyView() })
+                    Text(L10n.text("Pick another week or month, or drive the car so there is something to report."))
+                        .hisType(.label).foregroundStyle(HisingenTheme.inkMuted)
+                        .fixedSize(horizontal: false, vertical: true)
                     maintenanceLog
                     DueDatesSection(history: history, vin: state.identity.vin)
                     OwnershipRecordsSection(history: history, vin: state.identity.vin)
@@ -84,15 +80,13 @@ struct PeriodReportCard: View {
             }
         }
         .task(id: loadKey) { await load() }
+        .onChange(of: windowKey, initial: true) { onPeriodChange(selectedPeriod) }
         .sheet(isPresented: $showComparison) {
             ReportComparison(history: history, fleet: fleet, vin: state.identity.vin, period: selectedPeriod)
                 .defaultAppStorage(preferences.d)
         }
         .sheet(isPresented: $showHistoryQuery) {
             HistoryQuerySheet(history: history, vin: state.identity.vin)
-        }
-        .sheet(isPresented: $showYearInReview) {
-            YearInReviewSheet(history: history, vin: state.identity.vin)
         }
         .sheet(isPresented: $showMaintenanceSheet) { maintenanceSheet }
         .sheet(isPresented: $showOwnershipSheet) { ownershipSheet }
@@ -104,17 +98,8 @@ struct PeriodReportCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 CardHeader(symbol: "doc.text", title: L10n.text("Period Report"),
-                           color: HisingenTheme.chartAttention)
+                           color: HisingenTheme.chartPrimary)
                 Spacer()
-                Button {
-                    copyReport()
-                } label: {
-                    Image(systemName: "doc.on.doc").hisType(.label)
-                }
-                .buttonStyle(.pressable)
-                .disabled(report == nil)
-                .help(L10n.text("Copy report"))
-                .accessibilityLabel(L10n.text("Copy report"))
             }
             HStack(spacing: 8) {
                 Picker("", selection: Binding(
@@ -132,7 +117,7 @@ struct PeriodReportCard: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .controlSize(.small)
-                .frame(maxWidth: 180)
+                .fixedSize()
                 .accessibilityLabel(L10n.text("Report period"))
 
                 Spacer(minLength: 0)
@@ -163,7 +148,7 @@ struct PeriodReportCard: View {
             }
             if let saveNotice {
                 Text(saveNotice)
-                    .hisType(.micro)
+                    .hisType(.label)
                     .foregroundStyle(HisingenTheme.inkMuted)
                     .transition(.opacity)
             }
@@ -213,7 +198,7 @@ struct PeriodReportCard: View {
                 Spacer()
                 Button(L10n.text("Ownership figures")) { showOwnershipSheet = true }
                     .buttonStyle(.pressable)
-                    .hisType(.micro)
+                    .hisType(.label)
             }
             if let figure = report.depreciation {
                 figureRow(L10n.text("Value at Start"),
@@ -224,14 +209,14 @@ struct PeriodReportCard: View {
                           Format.currency(figure.periodLoss, symbol: report.currencySymbol, decimals: 0))
                 if let basis = report.depreciationBasis, !basis.isEmpty {
                     Text(basis)
-                        .hisType(.micro)
+                        .hisType(.label)
                         .foregroundStyle(HisingenTheme.inkMuted)
                         .hisCaptionLeading()
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else {
                 Text(Depreciation.emptyHint)
-                    .hisType(.micro)
+                    .hisType(.label)
                     .foregroundStyle(HisingenTheme.inkMuted)
                     .hisCaptionLeading()
                     .fixedSize(horizontal: false, vertical: true)
@@ -247,12 +232,12 @@ struct PeriodReportCard: View {
                 .accessibilityAddTraits(.isHeader)
             if report.trips.isEmpty {
                 Text(L10n.text("No trips in this period."))
-                    .hisType(.micro).foregroundStyle(.secondary)
+                    .hisType(.label).foregroundStyle(.secondary)
             } else {
                 ForEach(Array(report.trips.prefix(8).enumerated()), id: \.offset) { _, trip in
                     HStack(spacing: 8) {
                         Text(Format.shortDate(date: trip.endedAt))
-                            .hisType(.micro).foregroundStyle(.secondary)
+                            .hisType(.label).foregroundStyle(.secondary)
                         Text(Format.distance(km: trip.distanceKm, decimals: 1, unit: report.distanceUnit))
                             .hisType(.caption)
                         Spacer(minLength: 6)
@@ -263,7 +248,7 @@ struct PeriodReportCard: View {
                 }
                 if report.trips.count > 8 {
                     Text(L10n.format("%d more in the exported report", report.trips.count - 8))
-                        .hisType(.micro).foregroundStyle(.secondary)
+                        .hisType(.label).foregroundStyle(.secondary)
                 }
             }
         }
@@ -292,18 +277,18 @@ struct PeriodReportCard: View {
                     showMaintenanceSheet = true
                 }
                     .buttonStyle(.pressable)
-                    .hisType(.micro)
+                    .hisType(.label)
             }
             let entries = memory.maintenance(for: state.identity.vin).filter { selectedPeriod.contains($0.date) }
             if entries.isEmpty {
                 Text(L10n.text("No maintenance entries in this period."))
-                    .hisType(.micro).foregroundStyle(.secondary)
+                    .hisType(.label).foregroundStyle(.secondary)
             } else {
                 ForEach(entries) { entry in
                     HStack(spacing: 8) {
                         Text(Format.shortDate(date: entry.date))
-                            .hisType(.micro).foregroundStyle(.secondary)
-                        Text(entry.kind.title).hisType(.micro).foregroundStyle(.secondary)
+                            .hisType(.label).foregroundStyle(.secondary)
+                        Text(entry.kind.title).hisType(.label).foregroundStyle(.secondary)
                         if !redacted { Text(entry.title).hisType(.caption).lineLimit(1) }
                         Spacer(minLength: 6)
                         if let cost = entry.cost {
@@ -324,11 +309,16 @@ struct PeriodReportCard: View {
     private func actions(_ report: PeriodReportInput) -> some View {
         HStack(spacing: 10) {
             Button(L10n.text("Copy")) { copyReport() }
+                .help(L10n.text("Copy report"))
                 .buttonStyle(.pressable)
-                .hisType(.micro)
-            Button(L10n.text("Export…")) { export(report) }
-                .buttonStyle(.pressable)
-                .hisType(.micro)
+                .hisType(.label)
+            Menu(L10n.text("Export…")) {
+                Button("PDF") { exportPDF(report) }
+                Button(L10n.text("Plain Text")) { export(report) }
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .hisType(.label)
             Spacer(minLength: 0)
         }
     }
@@ -359,6 +349,14 @@ struct PeriodReportCard: View {
             } else {
                 announce(L10n.format("Report saved to %@", url.lastPathComponent))
             }
+        }
+    }
+
+    private func exportPDF(_ report: PeriodReportInput) {
+        let document = LogDocument.periodReport(report)
+        FileExport.save(document.pdfData(), type: .pdf, filename: document.fileName + ".pdf") { url, error in
+            announce(error == nil ? L10n.format("Report saved to %@", url.lastPathComponent)
+                     : L10n.text("The report could not be saved."))
         }
     }
 
@@ -414,7 +412,7 @@ struct PeriodReportCard: View {
                 .disabled(!validation.isValid)
             }
             Text(L10n.text("Maintenance entries stay on this Mac and appear in the period report."))
-                .hisType(.micro).foregroundStyle(.secondary)
+                .hisType(.label).foregroundStyle(.secondary)
         }
         .padding(16)
         .frame(width: 320)
@@ -443,7 +441,7 @@ struct PeriodReportCard: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(L10n.text("Ownership Figures")).hisType(.heading, weight: .semibold)
             Text(Depreciation.emptyHint)
-                .hisType(.micro).foregroundStyle(.secondary)
+                .hisType(.label).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HistoryDashboardView.LabeledField(
                 title: L10n.text("Purchase price"), text: $purchasePrice)
@@ -600,7 +598,7 @@ struct MaintenanceDeleteButton: View {
         Button {
             confirming = true
         } label: {
-            Image(systemName: "trash").hisType(.micro)
+            Image(systemName: "trash").hisType(.label)
                 .foregroundStyle(HisingenTheme.inkMuted)
                 .frame(width: 24, height: 24)
                 .contentShape(Rectangle())

@@ -55,12 +55,12 @@ struct LimitStepperCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .top, spacing: 4) {
+                HStack(alignment: .top, spacing: ControlCardMetrics.headSpacing) {
                     Text(name)
                         .hisType(.label)
                         .foregroundStyle(HisingenTheme.inkMuted)
                         .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 2)
+                    Spacer(minLength: ControlCardMetrics.headGap)
                     if sending {
                         ProgressView().controlSize(.mini)
                     } else {
@@ -103,7 +103,7 @@ struct LimitStepperCard: View {
             .padding(.top, 6)
         }
         .multilineTextAlignment(.leading)
-        .padding(12)
+        .padding(ControlCardMetrics.padding)
         .frame(maxWidth: .infinity, minHeight: typeSize.isAccessibilitySize ? 56 : 96, maxHeight: .infinity,
                alignment: .topLeading)
         .background(HisingenTheme.palette.studioFill)

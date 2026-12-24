@@ -3,7 +3,7 @@ import Foundation
 
 /// A spot the reader named. Trips and rules refer to it by identity or position, never by a copy
 /// of its name, so renaming it changes what history reads without rewriting it.
-struct NamedPlace: Equatable, Identifiable, Sendable {
+struct NamedPlace: Hashable, Identifiable, Sendable {
     static let locationIDPrefix = "place-"
     static let defaultRadiusMeters = 150.0
 
