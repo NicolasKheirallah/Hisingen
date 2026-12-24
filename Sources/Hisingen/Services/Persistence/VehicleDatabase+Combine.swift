@@ -173,14 +173,18 @@ extension VehicleDatabase {
     /// Two Macs watching one car record the same charge under different ids.
     private static func matchSessions(in working: SQLiteDatabase, report: inout CombineReport) throws {
         try working.execute(sql: """
-            CREATE TEMP TABLE session_map AS SELECT * FROM (SELECT o.id AS theirs, (
-                SELECT m.id FROM main.charging_sessions m WHERE
-                    (m.wallbox_session_key = o.wallbox_session_key) OR (m.vin = o.vin AND (
-                    m.id = o.id OR m.started_at = o.started_at OR (
-                        o.started_at < COALESCE(m.ended_at, m.started_at)
-                        AND m.started_at < COALESCE(o.ended_at, o.started_at))))
-                ORDER BY m.id = o.id DESC, m.started_at LIMIT 1) AS mine
-            FROM other.charging_sessions o) WHERE mine IS NOT NULL;
+            CREATE TEMP TABLE session_map AS
+            SELECT theirs, mine FROM (
+                SELECT o.id AS theirs, m.id AS mine,
+                       ROW_NUMBER() OVER (PARTITION BY o.id ORDER BY (m.id = o.id) DESC, m.started_at) AS pick
+                FROM other.charging_sessions o
+                JOIN main.charging_sessions m ON
+                    m.wallbox_session_key = o.wallbox_session_key
+                    OR (m.vin = o.vin AND (
+                        m.id = o.id OR m.started_at = o.started_at OR (
+                            o.started_at < COALESCE(m.ended_at, m.started_at)
+                            AND m.started_at < COALESCE(o.ended_at, o.started_at))))
+            ) WHERE pick = 1;
             """)
         report.conflicts += try dates(working, """
             SELECT m.started_at FROM temp.session_map s
