@@ -438,6 +438,8 @@ All notable changes to Hisingen are documented in this file. The project follows
 
 ### Fixed
 
+- **The app builds with Xcode 27.2 again.** Swift 6.4.2 aborted while compiling the Log dashboard's opaque column view inside its animated content; the column is now a named view.
+
 - **Changing the vehicle angle could slide the old picture the wrong way.** The outgoing picture
   used the direction of the previous change, so turning back moved both pictures to the same side.
 

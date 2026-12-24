@@ -1,1 +1,0 @@
-- **The app builds with Xcode 27.2 again.** Swift 6.4.2 aborted while compiling the Log dashboard's opaque column view inside its animated content; the column is now a named view.
