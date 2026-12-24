@@ -10,6 +10,8 @@ import Testing
 struct SettingsScrollTests {
     private func pageOffset(opening page: SettingsDestination) async throws -> CGFloat {
         let scoped = ScopedPreferences(label: "SettingsScroll")
+        // Price alerts exist only where prices do, and a new store takes the country from the Mac's region.
+        scoped.store.marketCountry = .sweden
         let database = VehicleDatabase.inMemory()
         let view = SettingsView(
             notificationPermission: .denied, state: nil, fleet: FleetSnapshot(), database: database,

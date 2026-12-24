@@ -199,10 +199,20 @@ struct PanelInspectionTests {
                     host.layoutSubtreeIfNeeded()
                     // Let startup transitions and history/art tasks settle on the AppKit run loop.
                     try await Task.sleep(for: .milliseconds(title.hasPrefix("now") || title == "log" ? 900 : 420))
-                    host.layoutSubtreeIfNeeded()
-                    let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: frame))
-                    appearance.performAsCurrentDrawingAppearance {
-                        host.cacheDisplay(in: frame, to: bitmap)
+                    func draw() throws -> NSBitmapImageRep {
+                        host.layoutSubtreeIfNeeded()
+                        let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: frame))
+                        appearance.performAsCurrentDrawingAppearance {
+                            host.cacheDisplay(in: frame, to: bitmap)
+                        }
+                        return bitmap
+                    }
+                    var bitmap = try draw()
+                    // The panel fades in, which a slow machine can still be doing after the wait.
+                    let limit = ContinuousClock.now + .seconds(10)
+                    while bitmap.colorAt(x: 4, y: 4)?.alphaComponent != 1, ContinuousClock.now < limit {
+                        try await Task.sleep(for: .milliseconds(200))
+                        bitmap = try draw()
                     }
                     #expect(bitmap.colorAt(x: 4, y: 4)?.alphaComponent == 1, "\(title)-\(name) has no background")
                     #expect(Self.drawnBands(bitmap) >= 3, "\(title)-\(name) drew little or nothing below its header")

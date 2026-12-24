@@ -86,11 +86,13 @@ struct WideLogTests {
         defer { controller.close() }
         controller.show(rootView: AnyView(root(panel(scoped, database: .inMemory(), detached: true), scoped, tab: .history)), appearance: nil)
         let window = try #require(NSApplication.shared.windows.first { $0.frameAutosaveName == name })
+        // Low enough for any screen: AppKit shortens a titled window that does not fit.
+        let height = 600.0
         for width in [1_100.0, 620.0] {
-            window.setContentSize(NSSize(width: width, height: 700))
+            window.setContentSize(NSSize(width: width, height: height))
             try await Task.sleep(for: .milliseconds(300))
             window.layoutIfNeeded()
-            #expect(window.contentView?.frame.size == NSSize(width: width, height: 700))
+            #expect(window.contentView?.frame.size == NSSize(width: width, height: height))
         }
         #expect(window.contentMinSize.width >= PanelLayout.minimumWidth || window.minSize.width >= PanelLayout.minimumWidth)
     }
