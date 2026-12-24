@@ -35,16 +35,16 @@ enum TripSpotlight {
     static func replace(_ entries: [Entry], vin: String) {
         guard CSSearchableIndex.isIndexingAvailable(), !vin.isEmpty else { return }
         let group = domain(vin)
-        let items = entries.map { entry in
-            let attributes = CSSearchableItemAttributeSet(contentType: .item)
-            attributes.title = entry.title
-            attributes.contentDescription = entry.detail
-            attributes.contentCreationDate = entry.endedAt
-            return CSSearchableItem(uniqueIdentifier: entry.identifier, domainIdentifier: group, attributeSet: attributes)
-        }
         // Emptied first, so a trip that was hidden, joined or split does not stay findable.
         CSSearchableIndex.default().deleteSearchableItems(withDomainIdentifiers: [group]) { _ in
-            guard !items.isEmpty else { return }
+            guard !entries.isEmpty else { return }
+            let items = entries.map { entry in
+                let attributes = CSSearchableItemAttributeSet(contentType: .item)
+                attributes.title = entry.title
+                attributes.contentDescription = entry.detail
+                attributes.contentCreationDate = entry.endedAt
+                return CSSearchableItem(uniqueIdentifier: entry.identifier, domainIdentifier: group, attributeSet: attributes)
+            }
             CSSearchableIndex.default().indexSearchableItems(items) { error in
                 guard let error else { return }
                 logger.warning("Trip indexing failed: \(DiagnosticRedaction.describe(error), privacy: .public)")

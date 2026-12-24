@@ -36,49 +36,8 @@ extension HistoryDashboardView {
                 } else {
                 ChartSwitcher(.tyres) {
                     leakNotice(leak)
-                    Chart {
-                        ForEach(positions, id: \.self) { position in
-                            ForEach(chronological.filter { $0.position == position }, id: \.id) { record in
-                                LineMark(
-                                    x: .value(L10n.text("Date"), record.timestamp),
-                                    y: .value(L10n.text("Tyre Pressure"), unit.convert(kilopascals: record.kilopascals)),
-                                    series: .value(L10n.text("Tyre"), position.displayName)
-                                )
-                                .foregroundStyle(tyreSeriesColors[position] ?? HisingenTheme.chartInfo)
-                                .lineStyle(tyreStroke(position, leaking: leak?.position == position))
-                                .interpolationMethod(.linear)
-                            }
-                        }
-                    }
-                    .chartYScale(domain: .automatic(includesZero: false))
-                    .historyTimeAxis(spanning: chronological.map(\.timestamp))
-                    .historyYAxis(unit.suffix)
-                    .frame(height: chartHeight)
-                    .accessibilityLabel(L10n.text("Tyre pressure trend chart"))
-                    .accessibilityValue(chartAccessibilityValue(points: chronological.map { unit.convert(kilopascals: $0.kilopascals) }))
-                    .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
-                        title: L10n.text("Tyre pressure trend chart"),
-                        yLabel: unit.suffix,
-                        series: positions.map { position in
-                            .init(name: position.displayName,
-                                  points: chronological.filter { $0.position == position }
-                                      .map { ($0.timestamp, unit.convert(kilopascals: $0.kilopascals)) })
-                        }
-                    ))
-                    .hisAnimation(Motion.progress, value: periodDataKey)
-                    // Each line's latest value stands with its name. Labels at the line ends would
-                    // overlap: four tyres sit within a few kilopascals of each other.
-                    Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 4) {
-                        ForEach(Array(stride(from: 0, to: positions.count, by: 2)), id: \.self) { row in
-                            GridRow {
-                                ForEach(positions[row..<min(row + 2, positions.count)], id: \.self) { position in
-                                    legendSwatch(tyreSeriesColors[position] ?? HisingenTheme.chartInfo,
-                                                 "\(position.displayName) \(latestPressure(position, in: chronological))",
-                                                 dashed: tyreIsRear(position))
-                                }
-                            }
-                        }
-                    }
+                    tyreTrendChart(chronological, positions: positions, leaking: leak?.position)
+                    tyreLegend(chronological, positions: positions)
                 } alternative: { view in
                     if view == .tyreMap {
                         tyreMap(records: chronological)
@@ -97,6 +56,57 @@ extension HistoryDashboardView {
 }
 
 extension HistoryDashboardView {
+    private func tyreTrendChart(_ chronological: [TyrePressureRecord], positions: [TyrePosition],
+                                leaking: TyrePosition?) -> some View {
+        let unit = preferences.pressureUnit
+        return Chart {
+            ForEach(positions, id: \.self) { position in
+                ForEach(chronological.filter { $0.position == position }, id: \.id) { record in
+                    LineMark(
+                        x: .value(L10n.text("Date"), record.timestamp),
+                        y: .value(L10n.text("Tyre Pressure"), unit.convert(kilopascals: record.kilopascals)),
+                        series: .value(L10n.text("Tyre"), position.displayName)
+                    )
+                    .foregroundStyle(tyreSeriesColors[position] ?? HisingenTheme.chartInfo)
+                    .lineStyle(tyreStroke(position, leaking: leaking == position))
+                    .interpolationMethod(.linear)
+                }
+            }
+        }
+        .chartYScale(domain: .automatic(includesZero: false))
+        .historyTimeAxis(spanning: chronological.map(\.timestamp))
+        .historyYAxis(unit.suffix)
+        .frame(height: chartHeight)
+        .accessibilityLabel(L10n.text("Tyre pressure trend chart"))
+        .accessibilityValue(chartAccessibilityValue(points: chronological.map { unit.convert(kilopascals: $0.kilopascals) }))
+        .accessibilityChartDescriptor(TimeSeriesAXDescriptor(
+            title: L10n.text("Tyre pressure trend chart"),
+            yLabel: unit.suffix,
+            series: positions.map { position in
+                .init(name: position.displayName,
+                      points: chronological.filter { $0.position == position }
+                          .map { ($0.timestamp, unit.convert(kilopascals: $0.kilopascals)) })
+            }
+        ))
+        .hisAnimation(Motion.progress, value: periodDataKey)
+    }
+
+    /// Each line's latest value stands with its name. Labels at the line ends would
+    /// overlap: four tyres sit within a few kilopascals of each other.
+    private func tyreLegend(_ chronological: [TyrePressureRecord], positions: [TyrePosition]) -> some View {
+        Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 4) {
+            ForEach(Array(stride(from: 0, to: positions.count, by: 2)), id: \.self) { row in
+                GridRow {
+                    ForEach(positions[row..<min(row + 2, positions.count)], id: \.self) { position in
+                        legendSwatch(tyreSeriesColors[position] ?? HisingenTheme.chartInfo,
+                                     "\(position.displayName) \(latestPressure(position, in: chronological))",
+                                     dashed: tyreIsRear(position))
+                    }
+                }
+            }
+        }
+    }
+
     @ViewBuilder
     private func leakNotice(_ leak: TyrePressureTrend.SlowLeak?) -> some View {
         if let leak {

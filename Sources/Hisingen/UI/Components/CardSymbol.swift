@@ -12,7 +12,7 @@ import SwiftUI
 /// swapping, and while a command waits for the car the symbol breathes, so control latency stays
 /// visible. Ambient motion stops under Reduce Motion and while the panel is hidden.
 struct CardSymbol: View {
-    static let size: CGFloat = 12
+    nonisolated static let size: CGFloat = 12
 
     enum Kind: Equatable { case still, spin, breathe }
 

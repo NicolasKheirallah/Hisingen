@@ -726,7 +726,12 @@ struct HistoryDashboardView: View {
         draws(.historyPeriodPicker) || initialSection == "export"
     }
 
+    // In parts, because the compiler gives up on one chain this long.
     var body: some View {
+        lifecycle(logDialogs(loading(entryDialogs(scrollingLog))))
+    }
+
+    private var scrollingLog: some View {
         ScrollViewReader { proxy in
             VStack(spacing: HisingenTheme.sectionSpacing) {
                 if draws(.historyPeriodPicker) {
@@ -772,7 +777,10 @@ struct HistoryDashboardView: View {
                 if !Task.isCancelled, self.requestedSection == requestedSection { self.requestedSection = nil }
             }
         }
+    }
 
+    private func entryDialogs(_ content: some View) -> some View {
+        content
         .background(exportAndReceiptDialogs)
         .sheet(isPresented: $showFuelSheet) { fuelEntrySheet }
         .sheet(isPresented: $showChargingSessionSheet) { chargingSessionEntrySheet }
@@ -829,6 +837,10 @@ struct HistoryDashboardView: View {
                              Format.dateFormatter.string(from: entry.date),
                              Format.fuelVolume(liters: entry.liters, unit: preferences.fuelVolumeUnit)))
         }
+    }
+
+    private func loading(_ content: some View) -> some View {
+        content
         .task(id: periodLoadKey) { await loadDashboardData() }
         .task(id: spotCostKey) { await backfillSpotCosts() }
         .task(id: tripPresentationKey) { await loadTripPresentation() }
@@ -848,6 +860,10 @@ struct HistoryDashboardView: View {
         .onChange(of: selectedSessionID) { _, newValue in
             preferences.setSelectedHistorySession(newValue, for: state.identity.vin)
         }
+    }
+
+    private func logDialogs(_ content: some View) -> some View {
+        content
         .sheet(item: $tripBeingSplit) { trip in
             TripSplitSheet(trip: trip, unit: preferences.distanceUnit) { split(trip, at: $0, firstKm: $1) }
         }
@@ -872,6 +888,10 @@ struct HistoryDashboardView: View {
                 refreshSearchLabels()
             }
         }
+    }
+
+    private func lifecycle(_ content: some View) -> some View {
+        content
         .task(id: spotlightKey) { publishTripsToSpotlight() }
         .onChange(of: LogDayRequest.shared.target) { _, _ in openRequestedDay() }
         .onChange(of: page) { _, page in preferences.logPage = page.rawValue }
