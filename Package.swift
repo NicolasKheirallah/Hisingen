@@ -53,16 +53,16 @@ let package = Package(
     dependencies: [
         // Sparkle supplies the hardened, signature-verifying installer rather than
         // treating a GitHub release asset as executable input in application code.
-        .package(url: "https://github.com/sparkle-project/Sparkle.git", exact: "2.10.1"),
+        .package(url: "https://github.com/sparkle-project/Sparkle.git", exact: "2.11.0"),
         .package(url: "https://github.com/grpc/grpc-swift-2.git", exact: "2.4.4"),
         .package(url: "https://github.com/grpc/grpc-swift-nio-transport.git", exact: "2.13.3"),
         .package(url: "https://github.com/apple/swift-async-algorithms.git", exact: "1.1.7"),
-        .package(url: "https://github.com/apple/swift-http-types.git", exact: "1.8.0"),
-        .package(url: "https://github.com/apple/swift-nio.git", exact: "2.106.0"),
+        .package(url: "https://github.com/apple/swift-http-types.git", exact: "1.9.0"),
+        .package(url: "https://github.com/apple/swift-nio.git", exact: "2.106.1"),
         .package(url: "https://github.com/apple/swift-log.git", exact: "1.18.0"),
-        .package(url: "https://github.com/apple/swift-collections.git", exact: "1.7.7"),
-        .package(url: "https://github.com/apple/swift-nio-http2.git", exact: "1.46.1"),
-        .package(url: "https://github.com/apple/swift-nio-ssl.git", exact: "2.38.1"),
+        .package(url: "https://github.com/apple/swift-collections.git", exact: "1.7.8"),
+        .package(url: "https://github.com/apple/swift-nio-http2.git", exact: "1.47.0"),
+        .package(url: "https://github.com/apple/swift-nio-ssl.git", exact: "2.39.1"),
     ],
     targets: [
         // Shared with the widget extension: the widget-facing AppIntent types and the seam the
