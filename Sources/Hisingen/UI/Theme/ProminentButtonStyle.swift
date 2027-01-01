@@ -7,7 +7,7 @@ import SwiftUI
 /// is what each fill is already gated against (4.5:1 for accent and status text on the canvas,
 /// and contrast is symmetric), so canvas-on-fill holds in every theme and appearance.
 struct HisProminentButtonStyle: ButtonStyle {
-    var fill: Color = HisingenTheme.accent
+    var fill: Color? = nil
 
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.controlSize) private var controlSize
@@ -15,15 +15,16 @@ struct HisProminentButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: HisingenTheme.keyRadius)
+        let tokens = HisingenTheme.palette.primaryButton(enabled: isEnabled, fill: fill)
         return configuration.label
             .hisType(controlSize == .large ? .subhead : .body)
-            .foregroundStyle(isEnabled ? HisingenTheme.canvas : HisingenTheme.inkMuted)
+            .foregroundStyle(tokens.label)
             .padding(.horizontal, horizontalPadding)
             .frame(minHeight: minHeight)
-            .background(shape.fill(isEnabled ? fill : HisingenTheme.chipFill))
+            .background(shape.fill(tokens.fill))
             .overlay {
                 if isEnabled && (hovering || configuration.isPressed) {
-                    shape.fill(HisingenTheme.canvas.opacity(configuration.isPressed ? 0.24 : 0.14))
+                    shape.fill(configuration.isPressed ? tokens.pressed : tokens.hover)
                 }
             }
             .contentShape(shape)
@@ -70,18 +71,23 @@ struct HisSecondaryButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: HisingenTheme.keyRadius)
+        let tokens = HisingenTheme.palette.secondaryButton(enabled: isEnabled, tint: tint)
         return configuration.label
             .hisType(controlSize == .large ? .subhead : .body)
-            .foregroundStyle(isEnabled ? (tint ?? HisingenTheme.ink) : HisingenTheme.inkMuted)
+            .foregroundStyle(tokens.label)
             .padding(.horizontal, controlSize == .small || controlSize == .mini ? 12 : 16)
             .frame(minHeight: controlSize == .small || controlSize == .mini ? 26 : 32)
-            .background(shape.fill(HisingenTheme.canvas))
+            .background(shape.fill(tokens.fill))
             .overlay {
                 if isEnabled && (hovering || configuration.isPressed) {
-                    shape.fill(HisingenTheme.ink.opacity(configuration.isPressed ? 0.10 : 0.05))
+                    shape.fill(configuration.isPressed ? tokens.pressed : tokens.hover)
                 }
             }
-            .overlay(shape.strokeBorder(isEnabled ? (tint ?? HisingenTheme.ink) : HisingenTheme.hairline, lineWidth: 1))
+            .overlay {
+                if let border = tokens.border {
+                    shape.strokeBorder(border, lineWidth: 1)
+                }
+            }
             .contentShape(shape)
             .onHover { hovering = $0 }
             .hisAnimation(Motion.interaction, value: hovering)
