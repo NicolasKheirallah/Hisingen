@@ -1,0 +1,1 @@
+- **macOS release checks can run for two hours.** The previous one-hour limit interrupted Apple Silicon packaging after the tests passed.

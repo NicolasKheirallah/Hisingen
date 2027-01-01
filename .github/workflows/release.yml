@@ -131,7 +131,7 @@ jobs:
             arch: x86_64
             package: false
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 120
     env:
       HISINGEN_CI_PACKAGE: ${{ matrix.package }}
       HISINGEN_CI_TARGET_ARCH: ${{ matrix.arch }}
