@@ -1,0 +1,1 @@
+- **Charging planner tests now have a one-minute limit per test.** A missing simulated event can no longer leave the suite waiting indefinitely for a stream update.

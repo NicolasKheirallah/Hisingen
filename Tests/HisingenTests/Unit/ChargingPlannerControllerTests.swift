@@ -4,7 +4,7 @@ import Testing
 @testable import HisingenDomain
 @testable import HisingenSupport
 
-@Suite(.serialized)
+@Suite(.serialized, .timeLimit(.minutes(1)))
 @MainActor
 struct ChargingPlannerControllerTests {
 
@@ -730,7 +730,7 @@ struct ChargingPlannerControllerTests {
 // MARK: - Home Assistant ownership
 
 /// The planner's commands go to one device only: the one the reader chose.
-@Suite(.serialized)
+@Suite(.serialized, .timeLimit(.minutes(1)))
 @MainActor
 struct ChargingPlannerExecutorTests {
     private let executor = PlannerExecutor.charger(identity: "easee|EH1|CAR")
@@ -838,7 +838,7 @@ struct ChargingPlannerExecutorTests {
     }
 }
 
-@Suite(.serialized)
+@Suite(.serialized, .timeLimit(.minutes(1)))
 @MainActor
 struct ChargingPlannerOwnershipTests {
     @Test
