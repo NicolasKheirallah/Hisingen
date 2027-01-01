@@ -519,6 +519,10 @@ def newest_checks(check_runs, required):
     for check in check_runs:
         if check.get("app") != GITHUB_ACTIONS_APP_ID or check.get("name") not in required:
             continue
+        # A skipped check in a diagnostic or scope-limited run did not inspect the commit.
+        # It must not replace an older applicable result for the same immutable SHA.
+        if check.get("conclusion") == "skipped":
+            continue
         order = (
             check.get("started_at") or check.get("completed_at") or "",
             check.get("id") or 0,

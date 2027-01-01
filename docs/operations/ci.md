@@ -47,7 +47,9 @@ only passed on retry is visible. Treat that as a bug to fix. A second failure is
 
 Release reads the same results: when CI's `ci-required`, both `build-and-test` jobs and
 `package` all succeeded for the tagged commit, Release skips its own repeat of the test
-suites. Anything less, including a documentation-only CI run, and Release runs them itself.
+suites. A skipped check from a diagnostic or scope-limited rerun is not a new result and does
+not replace an earlier applicable success for the same immutable commit. Anything less, and
+Release runs the fallback test suites itself.
 
 ## Shared local and hosted phases
 

@@ -251,6 +251,23 @@ class CiProofTests(unittest.TestCase):
         fixed_then_broken = self.runs() + [{"name": "package", "conclusion": "failure", "completed_at": "2026-11-22T11:00:00Z", "app": release.GITHUB_ACTIONS_APP_ID}]
         self.assertFalse(release.ci_proof_from(fixed_then_broken))
 
+    def test_a_newer_skipped_check_does_not_replace_green_proof(self):
+        skipped = {
+            "name": "package",
+            "conclusion": "skipped",
+            "completed_at": "2026-11-22T11:00:00Z",
+            "app": release.GITHUB_ACTIONS_APP_ID,
+        }
+        self.assertTrue(release.ci_proof_from(self.runs() + [skipped]))
+        combined = self.combined_runs()
+        skipped["id"] = 99
+        skipped["status"] = "completed"
+        skipped["started_at"] = "2026-11-22T11:00:00Z"
+        self.assertEqual(
+            release.combined_ci_proof_state_from(combined + [skipped])[0],
+            "success",
+        )
+
     def test_only_a_full_commit_sha_is_accepted(self):
         for value in ("", "main", "abc123", "g" * 40, "a" * 41):
             with self.subTest(value=value), self.assertRaises(ValueError):
@@ -1556,6 +1573,43 @@ class WorkflowGatingTests(unittest.TestCase):
         text = (ROOT / ".github/workflows/release.yml").read_text()
         self.assertIn("notarize", self.parse_jobs(text), "release.yml jobs were not parsed")
         self.assertEqual(self.ungated_jobs(text), [])
+
+    def test_release_fallback_tests_without_packaging_and_retries_a_stalled_run(self):
+        workflow = (ROOT / ".github/workflows/release.yml").read_text()
+        test = workflow.split("\n  test:\n", 1)[1].split("\n  build-arch:\n", 1)[0]
+        self.assertEqual(test.count("sh Scripts/ci-checks.sh macos-test"), 2)
+        self.assertNotIn("HISINGEN_CI_PACKAGE", test)
+        self.assertIn("continue-on-error: true", test)
+        self.assertIn("steps.release-tests.outcome != 'success'", test)
+
+    def test_release_proof_uses_trusted_workflow_tooling_for_existing_tags(self):
+        workflow = (ROOT / ".github/workflows/release.yml").read_text()
+        jobs = ("ci-proof", "windows-ci-proof", "publication-ci-proof")
+        for name in jobs:
+            block = workflow.split(f"\n  {name}:\n", 1)[1]
+            if name != "publication-ci-proof":
+                next_job = "  windows-ci-proof:" if name == "ci-proof" else "  test:"
+                block = block.split(f"\n{next_job}\n", 1)[0]
+            else:
+                block = block.split("\n  publish:\n", 1)[0]
+            with self.subTest(job=name):
+                self.assertIn("ref: ${{ github.workflow_sha }}", block)
+
+    def test_release_builds_each_architecture_once_then_signs_restored_binaries(self):
+        workflow = (ROOT / ".github/workflows/release.yml").read_text()
+        jobs = self.parse_jobs(workflow)
+        self.assertIn("build-arch", jobs)
+        architecture = workflow.split("\n  build-arch:\n", 1)[1].split("\n  build:\n", 1)[0]
+        signing = workflow.split("\n  build:\n", 1)[1].split("\n  notarize:\n", 1)[0]
+        self.assertEqual(architecture.count("make build-arch ARCH="), 1)
+        self.assertIn("release-arch-${{ matrix.arch }}.tar", architecture)
+        self.assertIn("dsymutil", architecture)
+        self.assertIn("download-artifact", signing)
+        self.assertIn("release-arch-*", signing)
+        self.assertIn("make package-universal", signing)
+        self.assertIn("Hisingen-symbols.zip", signing)
+        self.assertNotIn("release-build.sh build", signing)
+        self.assertIn("build-arch", jobs["build"]["needs"])
 
     def test_windows_build_joins_the_release_publication(self):
         text = (ROOT / ".github/workflows/release.yml").read_text()
