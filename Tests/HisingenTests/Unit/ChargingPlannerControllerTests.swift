@@ -63,7 +63,7 @@ struct ChargingPlannerControllerTests {
     }
 
     @Test
-    func vehicleStateUpdateEvaluatesOnlyWhileArmed() async {
+    func vehicleStateUpdateEvaluatesOnlyWhileArmed() async throws {
         let harness = PlannerHarness()
         var calls = harness.prices.calls.makeAsyncIterator()
 
@@ -73,6 +73,7 @@ struct ChargingPlannerControllerTests {
 
         harness.controller.start()
         _ = await calls.next()
+        try #require(await eventually { !harness.controller.evaluationInProgress })
         harness.controller.vehicleStateDidUpdate()
         _ = await calls.next()
         #expect(await harness.prices.callCount == 2)

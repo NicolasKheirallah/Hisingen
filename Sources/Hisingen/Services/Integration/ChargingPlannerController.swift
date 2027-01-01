@@ -95,7 +95,7 @@ final class ChargingPlannerController {
     private let now: @Sendable () -> Date
 
     private let scheduler: AsyncTimerLoop
-    private var evaluationInProgress = false
+    private(set) var evaluationInProgress = false
     private var generation = 0
     /// Auto-start fires at most once per planned window start, in memory. The persisted
     /// committed window carries the same fact across a relaunch; this map is what a terminal

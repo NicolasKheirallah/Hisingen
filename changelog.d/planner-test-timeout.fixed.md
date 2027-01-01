@@ -1,1 +1,1 @@
-- **Charging planner tests now have a one-minute limit per test.** A missing simulated event can no longer leave the suite waiting indefinitely for a stream update.
+- **The charging planner test waits for startup to finish before sending a vehicle update.** This prevents overlapping evaluations from stalling CI. Each planner test now has a one-minute limit.
