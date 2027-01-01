@@ -1,0 +1,1 @@
+- **The charging planner test waits for startup to finish before sending a vehicle update.** This prevents overlapping evaluations from stalling CI. Each planner test now has a one-minute limit.

@@ -1,0 +1,1 @@
+- **Buttons use semantic colour tokens.** Each theme now supplies the colours for primary and secondary buttons, including hover, pressed and disabled states.
