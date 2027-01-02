@@ -81,13 +81,14 @@ again from main.
 
 1. **Validate:** require workflow ref, tag, checkout, plist version, changelog,
    increasing build number and main ancestry to agree. Run portable checks.
-2. **Test:** reuse CI's result when every required check passed for the tagged commit;
-   otherwise run the credential-free deterministic tests and package validation here,
-   before production signing credentials become available.
-3. **Build:** import a Developer ID certificate, build/sign a universal app and
-   upload `signed-app.zip` plus its digest/identity checkpoint. The app is stripped, so the
-   job also uploads `release-symbols-<tag>`, which GitHub keeps for 90 days. Download it for any
-   release whose crash reports you expect to read later.
+2. **Test:** reuse CI's result when every required check passed for the tagged commit.
+   Otherwise run the credential-free deterministic tests before production signing credentials
+   become available. Each architecture gets one bounded retry for a stalled Swift test runner.
+3. **Build:** compile arm64 on macOS 15 and x86_64 on macOS 26 in parallel. The signing job
+   restores those outputs, merges and signs the universal app, and uploads `signed-app.zip` plus
+   its digest/identity checkpoint. The app is stripped, so the job also uploads
+   `release-symbols-<tag>`, which GitHub keeps for 90 days. Download it for any release whose
+   crash reports you expect to read later.
 4. **Notarize:** restore that checkpoint, submit/resume Apple's app request,
    staple and assess the app, package/sign the DMG, submit/resume its request,
    then staple/assess it. Each artifact has one notarization owner.

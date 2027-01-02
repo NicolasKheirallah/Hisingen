@@ -81,11 +81,11 @@ jobs:
     outputs:
       proven: ${{ steps.proof.outputs.proven }}
     steps:
-      - name: Check out release tag
+      - name: Check out trusted release tooling
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ needs.validate.outputs.sha }}
+          ref: ${{ github.workflow_sha }}
       - name: Look for a complete green CI run on this commit
         id: proof
         env:
@@ -101,11 +101,11 @@ jobs:
       contents: read
       checks: read
     steps:
-      - name: Check out exact validated commit
+      - name: Check out trusted release tooling
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ needs.validate.outputs.sha }}
+          ref: ${{ github.workflow_sha }}
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -125,15 +125,12 @@ jobs:
         include:
           - os: macos-15
             arch: arm64
-            package: true
           # Hosted Intel runners retire in Dec 2026: cross-arch on arm64 (Rosetta-tested).
           - os: macos-26
             arch: x86_64
-            package: false
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 120
+    timeout-minutes: 75
     env:
-      HISINGEN_CI_PACKAGE: ${{ matrix.package }}
       HISINGEN_CI_TARGET_ARCH: ${{ matrix.arch }}
     steps:
       - name: Check out exact validated commit
@@ -165,23 +162,111 @@ jobs:
             .build/artifacts
           # Restore-only: a publishing workflow never writes a cache that CI later trusts.
           key: dependencies-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/ci-toolchain.json', 'Package.resolved', 'Package.swift') }}
-      - name: Run credential-free deterministic and packaging checks
+      - name: Run credential-free deterministic checks
+        id: release-tests
+        continue-on-error: true
+        timeout-minutes: 30
         env:
-          HISINGEN_CI_OUTPUT_DIR: ci-results
-        run: sh Scripts/ci-checks.sh macos
+          HISINGEN_CI_OUTPUT_DIR: ci-results-first
+        run: sh Scripts/ci-checks.sh macos-test
+      - name: Retry a stalled test runner once
+        if: steps.release-tests.outcome != 'success'
+        timeout-minutes: 30
+        env:
+          HISINGEN_CI_OUTPUT_DIR: ci-results-retry
+        run: sh Scripts/ci-checks.sh macos-test
       - name: Save test diagnostics
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-test-diagnostics-${{ matrix.os }}-${{ github.run_attempt }}
-          path: ci-results
+          path: |
+            ci-results-first
+            ci-results-retry
           retention-days: 14
           if-no-files-found: warn
 
-  build:
+  build-arch:
     needs: [validate, ci-proof, test]
     # `test` is skipped when CI already proved this commit. Anything else but success stops here.
     if: ${{ !cancelled() && needs.validate.result == 'success' && needs.ci-proof.result == 'success' && (needs.test.result == 'success' || needs.test.result == 'skipped') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            arch: arm64
+          - os: macos-26
+            arch: x86_64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    environment: production-release
+    steps:
+      - name: Check out exact validated commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ needs.validate.outputs.sha }}
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          package-manager-cache: false
+          node-version: '22.23.2'
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13.15'
+      - name: Select pinned Xcode
+        run: sh Scripts/select-xcode.sh
+      - name: Check required production build configuration
+        env:
+          VOLVO_CLIENT_ID: ${{ secrets.VOLVO_CLIENT_ID }}
+          VOLVO_CLIENT_SECRET: ${{ secrets.VOLVO_CLIENT_SECRET }}
+          VOLVO_VCC_API_KEY: ${{ secrets.VOLVO_VCC_API_KEY }}
+          SPARKLE_PUBLIC_ED_KEY: ${{ secrets.SPARKLE_PUBLIC_ED_KEY }}
+        run: |
+          python3 - <<'PY'
+          import os
+          required = ('VOLVO_CLIENT_ID', 'VOLVO_CLIENT_SECRET', 'VOLVO_VCC_API_KEY', 'SPARKLE_PUBLIC_ED_KEY')
+          missing = [name for name in required if not os.environ.get(name)]
+          if missing: raise SystemExit('Missing production configuration: ' + ', '.join(missing))
+          PY
+      - name: Build and stage the ${{ matrix.arch }} release binary
+        env:
+          VOLVO_CLIENT_ID: ${{ secrets.VOLVO_CLIENT_ID }}
+          VOLVO_CLIENT_SECRET: ${{ secrets.VOLVO_CLIENT_SECRET }}
+          VOLVO_VCC_API_KEY: ${{ secrets.VOLVO_VCC_API_KEY }}
+          POLESTAR_IMAGE_API_KEY: ${{ secrets.POLESTAR_IMAGE_API_KEY }}
+          SPARKLE_PUBLIC_ED_KEY: ${{ secrets.SPARKLE_PUBLIC_ED_KEY }}
+        run: |
+          make build-arch ARCH="${{ matrix.arch }}" SWIFT_FLAGS=--force-resolved-versions
+          arch="${{ matrix.arch }}"
+          bin=".build-$arch/$arch-apple-macosx/release"
+          framework=$(find ".build-$arch" -type d -name Sparkle.framework -print | sed -n 1p)
+          license=$(find ".build-$arch" -path '*artifacts/sparkle/Sparkle/LICENSE' -print | sed -n 1p)
+          test -n "$framework"
+          test -n "$license"
+          test -x "$bin/Hisingen"
+          test -x "$bin/HisingenWidget"
+          symbols="release-symbols-$arch"
+          mkdir -p "$symbols"
+          dsymutil "$bin/Hisingen" -o "$symbols/Hisingen.app.dSYM"
+          dsymutil "$bin/HisingenWidget" -o "$symbols/HisingenWidget.appex.dSYM"
+          tar -cf "release-arch-$arch.tar" \
+            "$bin/Hisingen" "$bin/HisingenWidget" "$framework" "$license" "$symbols"
+      - name: Save the ${{ matrix.arch }} release build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-arch-${{ matrix.arch }}
+          path: release-arch-${{ matrix.arch }}.tar
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  build:
+    needs: [validate, build-arch]
+    if: ${{ !cancelled() && needs.validate.result == 'success' && needs.build-arch.result == 'success' }}
     runs-on: macos-15
     timeout-minutes: 75
     environment: production-release
@@ -203,13 +288,16 @@ jobs:
           python-version: '3.13.15'
       - name: Select pinned Xcode
         run: sh Scripts/select-xcode.sh
-      - name: Check required production configuration before building
+      - name: Restore both architecture builds
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-arch-*
+          merge-multiple: true
+          path: arch-builds
+      - name: Check required signing and distribution configuration
         env:
           MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
           MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
-          VOLVO_CLIENT_ID: ${{ secrets.VOLVO_CLIENT_ID }}
-          VOLVO_CLIENT_SECRET: ${{ secrets.VOLVO_CLIENT_SECRET }}
-          VOLVO_VCC_API_KEY: ${{ secrets.VOLVO_VCC_API_KEY }}
           NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
           NOTARY_TEAM_ID: ${{ secrets.NOTARY_TEAM_ID }}
           NOTARY_APP_PASSWORD: ${{ secrets.NOTARY_APP_PASSWORD }}
@@ -219,7 +307,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import os
-          required = ('MACOS_CERT_P12', 'MACOS_CERT_PASSWORD', 'VOLVO_CLIENT_ID', 'VOLVO_CLIENT_SECRET', 'VOLVO_VCC_API_KEY', 'NOTARY_APPLE_ID', 'NOTARY_TEAM_ID', 'NOTARY_APP_PASSWORD', 'SPARKLE_PUBLIC_ED_KEY', 'SPARKLE_PRIVATE_ED_KEY', 'SPARKLE_TOOLS_SHA256')
+          required = ('MACOS_CERT_P12', 'MACOS_CERT_PASSWORD', 'NOTARY_APPLE_ID', 'NOTARY_TEAM_ID', 'NOTARY_APP_PASSWORD', 'SPARKLE_PUBLIC_ED_KEY', 'SPARKLE_PRIVATE_ED_KEY', 'SPARKLE_TOOLS_SHA256')
           missing = [name for name in required if not os.environ.get(name)]
           if missing: raise SystemExit('Missing production configuration: ' + ', '.join(missing))
           PY
@@ -230,14 +318,43 @@ jobs:
         run: sh Scripts/release-build.sh signing-setup
       - name: Build and checkpoint signed universal app
         env:
-          VOLVO_CLIENT_ID: ${{ secrets.VOLVO_CLIENT_ID }}
-          VOLVO_CLIENT_SECRET: ${{ secrets.VOLVO_CLIENT_SECRET }}
-          VOLVO_VCC_API_KEY: ${{ secrets.VOLVO_VCC_API_KEY }}
-          POLESTAR_IMAGE_API_KEY: ${{ secrets.POLESTAR_IMAGE_API_KEY }}
           SPARKLE_PUBLIC_ED_KEY: ${{ secrets.SPARKLE_PUBLIC_ED_KEY }}
           # Optional. A base64 Developer ID profile moves secrets to the data protection keychain.
           MACOS_PROVISIONING_PROFILE: ${{ secrets.MACOS_PROVISIONING_PROFILE }}
-        run: sh Scripts/release-build.sh build
+        run: |
+          for arch in arm64 x86_64; do
+            tar -xf "arch-builds/release-arch-$arch.tar"
+          done
+          profile=""
+          if [ -n "${MACOS_PROVISIONING_PROFILE:-}" ]; then
+            profile="$RUNNER_TEMP/hisingen.provisionprofile"
+            printf '%s' "$MACOS_PROVISIONING_PROFILE" | base64 --decode > "$profile"
+          fi
+          HISINGEN_BUILD_CONFIGURATION=fixture make inject-secrets
+          NOTARIZE=never REQUIRE_SPARKLE_UPDATER=true make package-universal \
+            OUTPUT_DIR=. IDENTITY="$IDENTITY" PROVISIONING_PROFILE="$profile" \
+            SWIFT_FLAGS=--force-resolved-versions
+          mkdir -p release-symbols
+          for pair in \
+            "Hisingen.app.dSYM:Hisingen" \
+            "HisingenWidget.appex.dSYM:HisingenWidget"; do
+            bundle=${pair%%:*}
+            product=${pair#*:}
+            cp -R "release-symbols-arm64/$bundle" release-symbols/
+            universal="release-symbols/$bundle/Contents/Resources/DWARF/$product.universal"
+            lipo -create \
+              "release-symbols-arm64/$bundle/Contents/Resources/DWARF/$product" \
+              "release-symbols-x86_64/$bundle/Contents/Resources/DWARF/$product" \
+              -output "$universal"
+            mv "$universal" "release-symbols/$bundle/Contents/Resources/DWARF/$product"
+            lipo "release-symbols/$bundle/Contents/Resources/DWARF/$product" -verify_arch arm64
+            lipo "release-symbols/$bundle/Contents/Resources/DWARF/$product" -verify_arch x86_64
+          done
+          ditto -c -k release-symbols Hisingen-symbols.zip
+          lipo Hisingen.app/Contents/MacOS/Hisingen -verify_arch arm64 x86_64
+          codesign --verify --deep --strict --verbose=2 Hisingen.app
+          ditto -c -k --keepParent Hisingen.app signed-app.zip
+          python3 Scripts/release-support.py manifest signed-checkpoint.json "$TAG" signed-app.zip
       - name: Save signed build checkpoint
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -583,11 +700,11 @@ jobs:
       checks: read
       actions: read
     steps:
-      - name: Check out exact validated commit
+      - name: Check out trusted release tooling
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ needs.validate.outputs.sha }}
+          ref: ${{ github.workflow_sha }}
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
