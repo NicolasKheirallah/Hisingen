@@ -14,8 +14,9 @@ import tempfile
 import time
 from datetime import datetime, timezone
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "Scripts"))
+SCRIPT_ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(os.environ.get("HISINGEN_RELEASE_SOURCE_ROOT", SCRIPT_ROOT)).resolve()
+sys.path.insert(0, str(SCRIPT_ROOT / "Scripts"))
 import changelog  # noqa: E402  (Scripts/ is not a package; the path is set just above)
 VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\Z")
 

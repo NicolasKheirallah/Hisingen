@@ -96,7 +96,9 @@ again from main.
    download checksum-pinned Sparkle tools, generate notes/appcast, and verify
    signatures against the final embedded key. Save the complete publication input.
 6. **Publish:** attest provenance, create/reuse a draft release, upload assets,
-   download and compare their hashes, then publish the complete release.
+   download and compare their hashes, then publish the complete release. Publication uses
+   trusted `main` workflow tooling against the validated tag workspace, so an existing tag can
+   receive corrected release gates without changing the tag or its artifacts.
    Existing published releases are verified rather than overwritten.
 7. **Distribute:** call the reusable Pages workflow and update Homebrew under
    monotonic version guards. A release run remains incomplete if either fails.

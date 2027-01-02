@@ -273,6 +273,30 @@ class CiProofTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 release.ci_proof(value)
 
+    def test_trusted_release_tooling_can_target_another_source_checkout(self):
+        with tempfile.TemporaryDirectory(prefix="validated tag ") as directory:
+            script = ROOT / "Scripts/release-support.py"
+            probe = (
+                "import importlib.util, pathlib; "
+                f"spec=importlib.util.spec_from_file_location('probe', {str(script)!r}); "
+                "module=importlib.util.module_from_spec(spec); "
+                "spec.loader.exec_module(module); print(module.ROOT)"
+            )
+            completed = subprocess.run(
+                [sys.executable, "-c", probe],
+                capture_output=True,
+                check=True,
+                text=True,
+                env={
+                    **os.environ,
+                    "HISINGEN_RELEASE_SOURCE_ROOT": directory,
+                },
+            )
+            self.assertEqual(
+                Path(completed.stdout.strip()),
+                Path(directory).resolve(),
+            )
+
     def test_windows_proof_is_an_independent_exact_sha_aggregate(self):
         complete = [{
             "name": "windows-required",
@@ -1594,6 +1618,21 @@ class WorkflowGatingTests(unittest.TestCase):
                 block = block.split("\n  publish:\n", 1)[0]
             with self.subTest(job=name):
                 self.assertIn("ref: ${{ github.workflow_sha }}", block)
+
+    def test_release_publish_uses_trusted_tooling_against_the_tag_workspace(self):
+        workflow = (ROOT / ".github/workflows/release.yml").read_text()
+        publish = workflow.split("\n  publish:\n", 1)[1].split(
+            "\n  deploy-pages:\n", 1)[0]
+        self.assertIn("path: .release-tools", publish)
+        self.assertIn("ref: ${{ github.workflow_sha }}", publish)
+        self.assertIn(
+            "HISINGEN_RELEASE_SOURCE_ROOT: ${{ github.workspace }}",
+            publish,
+        )
+        self.assertIn(
+            'python3 .release-tools/Scripts/release-support.py publish "$TAG"',
+            publish,
+        )
 
     def test_release_builds_each_architecture_once_then_signs_restored_binaries(self):
         workflow = (ROOT / ".github/workflows/release.yml").read_text()
