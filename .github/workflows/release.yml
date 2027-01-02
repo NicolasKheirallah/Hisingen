@@ -734,6 +734,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
           ref: ${{ needs.validate.outputs.sha }}
+      - name: Check out trusted release tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.workflow_sha }}
+          path: .release-tools
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -772,7 +778,8 @@ jobs:
       - name: Draft, upload, download-verify and publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: sh Scripts/release-publish.sh publish
+          HISINGEN_RELEASE_SOURCE_ROOT: ${{ github.workspace }}
+        run: python3 .release-tools/Scripts/release-support.py publish "$TAG"
 
   deploy-pages:
     needs: [validate, notarize, publish]
